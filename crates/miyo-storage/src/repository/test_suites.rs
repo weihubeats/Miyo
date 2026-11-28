@@ -22,7 +22,8 @@ const BATCH_COLUMNS: &str = "id, project_id, suite_id, parent_batch_id, environm
      failed_count, skipped_count, cancelled_count, running_count, pending_count, started_at, \
      finished_at, duration_ms, created_at";
 const BATCH_ITEM_COLUMNS: &str = "id, batch_id, scenario_id, scenario_name, status, sort_order, \
-     attempt, duration_ms, error_message, execution_record_id, started_at, finished_at";
+     attempt, duration_ms, error_message, execution_record_id, failed_step_index, failed_step_name, \
+     failure_kind, started_at, finished_at";
 
 #[derive(sqlx::FromRow)]
 struct TestSuiteRow {
@@ -145,6 +146,9 @@ struct TestRunBatchItemRow {
     duration_ms: Option<f64>,
     error_message: Option<String>,
     execution_record_id: Option<String>,
+    failed_step_index: Option<i64>,
+    failed_step_name: Option<String>,
+    failure_kind: Option<String>,
     started_at: Option<String>,
     finished_at: Option<String>,
 }
@@ -168,6 +172,9 @@ impl TestRunBatchItemRow {
                 .as_deref()
                 .map(parse_uuid)
                 .transpose()?,
+            failed_step_index: self.failed_step_index,
+            failed_step_name: self.failed_step_name,
+            failure_kind: self.failure_kind,
             started_at: self.started_at.as_deref().map(parse_time).transpose()?,
             finished_at: self.finished_at.as_deref().map(parse_time).transpose()?,
         })
@@ -428,8 +435,9 @@ pub async fn create_test_batch(
         sqlx::query(
             "INSERT INTO test_run_batch_items
              (id, batch_id, scenario_id, scenario_name, status, sort_order, attempt, duration_ms,
-              error_message, execution_record_id, started_at, finished_at)
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+              error_message, execution_record_id, failed_step_index, failed_step_name,
+              failure_kind, started_at, finished_at)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
         )
         .bind(item.id.to_string())
         .bind(batch.id.to_string())
@@ -441,6 +449,9 @@ pub async fn create_test_batch(
         .bind(item.duration_ms)
         .bind(item.error_message.as_deref())
         .bind(item.execution_record_id.map(|v| v.to_string()))
+        .bind(item.failed_step_index)
+        .bind(item.failed_step_name.as_deref())
+        .bind(item.failure_kind.as_deref())
         .bind(item.started_at.map(|v| v.to_rfc3339()))
         .bind(item.finished_at.map(|v| v.to_rfc3339()))
         .execute(&mut *tx)
@@ -538,7 +549,8 @@ pub async fn update_test_batch_item(db: &SqlitePool, item: &TestRunBatchItem) ->
     sqlx::query(
         "UPDATE test_run_batch_items SET
            scenario_name = ?, status = ?, sort_order = ?, attempt = ?, duration_ms = ?,
-           error_message = ?, execution_record_id = ?, started_at = ?, finished_at = ?
+           error_message = ?, execution_record_id = ?, failed_step_index = ?,
+           failed_step_name = ?, failure_kind = ?, started_at = ?, finished_at = ?
          WHERE id = ?",
     )
     .bind(&item.scenario_name)
@@ -548,6 +560,9 @@ pub async fn update_test_batch_item(db: &SqlitePool, item: &TestRunBatchItem) ->
     .bind(item.duration_ms)
     .bind(item.error_message.as_deref())
     .bind(item.execution_record_id.map(|v| v.to_string()))
+    .bind(item.failed_step_index)
+    .bind(item.failed_step_name.as_deref())
+    .bind(item.failure_kind.as_deref())
     .bind(item.started_at.map(|v| v.to_rfc3339()))
     .bind(item.finished_at.map(|v| v.to_rfc3339()))
     .bind(item.id.to_string())
@@ -734,6 +749,9 @@ mod tests {
             duration_ms: Some(8.0),
             error_message: None,
             execution_record_id: Some(Uuid::new_v4()),
+            failed_step_index: None,
+            failed_step_name: None,
+            failure_kind: None,
             started_at: Some(Utc::now()),
             finished_at: Some(Utc::now()),
         };
@@ -755,6 +773,9 @@ mod tests {
             duration_ms: Some(9.0),
             error_message: None,
             execution_record_id: None,
+            failed_step_index: None,
+            failed_step_name: None,
+            failure_kind: None,
             started_at: Some(Utc::now()),
             finished_at: Some(Utc::now()),
         };
@@ -792,6 +813,9 @@ mod tests {
                 duration_ms: Some(12.0),
                 error_message: None,
                 execution_record_id: Some(Uuid::new_v4()),
+                failed_step_index: None,
+                failed_step_name: None,
+                failure_kind: None,
                 started_at: Some(Utc::now()),
                 finished_at: Some(Utc::now()),
             },
@@ -806,6 +830,9 @@ mod tests {
                 duration_ms: None,
                 error_message: None,
                 execution_record_id: None,
+                failed_step_index: None,
+                failed_step_name: None,
+                failure_kind: None,
                 started_at: Some(Utc::now()),
                 finished_at: None,
             },

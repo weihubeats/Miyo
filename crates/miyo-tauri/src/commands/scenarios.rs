@@ -612,6 +612,8 @@ pub async fn run_scenario(
             total_enabled,
             &result,
             None,
+            "manual",
+            None,
         )
         .await
         {
@@ -859,6 +861,8 @@ pub async fn run_scenario_matrix(
                         "total": total,
                         "groupId": args.group_id,
                     })),
+                    "matrix",
+                    None,
                 )
                 .await
                 {
@@ -1008,6 +1012,8 @@ pub async fn run_scenario_matrix(
                         "total": total,
                         "groupId": args.group_id,
                     })),
+                    "matrix",
+                    None,
                 )
                 .await
                 {
@@ -1365,6 +1371,8 @@ pub(crate) async fn persist_scenario_run(
     total_steps: usize,
     result: &miyo_test::runner::ScenarioRunResult,
     matrix: Option<serde_json::Value>,
+    trigger: &str,
+    batch_id: Option<Uuid>,
 ) -> CommandResult<()> {
     // 结果行 = setup(phase=setup) + 主步骤 + teardown(phase=teardown)：
     // 同一 results_json 承载全生命周期（旧读取端按 Vec<EndpointResult> 兼容）；
@@ -1441,6 +1449,9 @@ pub(crate) async fn persist_scenario_run(
     if let Some(m) = matrix {
         meta["matrix"] = m;
     }
+    // 运行时的场景快照（改名 / 移动目录后历史仍可读）+ 失败分类。
+    let scenario_meta = repo::get_scenario(db, scenario_id).await.ok();
+    let failure_kind = miyo_test::failure::classify_run(&result.results).map(str::to_string);
     let record = ScenarioRun {
         // id 即前端生成的 run_id（同一次重试覆盖旧行，不膨胀）。
         id: run_id
@@ -1448,6 +1459,7 @@ pub(crate) async fn persist_scenario_run(
             .unwrap_or_else(Uuid::new_v4),
         scenario_id,
         environment_id,
+        started_at: Some(started_at),
         finished_at: chrono::Utc::now(),
         duration_ms: Some(results.iter().filter_map(|r| r.duration_ms).sum()),
         total_steps: total_steps as i64,
@@ -1460,6 +1472,14 @@ pub(crate) async fn persist_scenario_run(
             .map_err(|e| CommandError::validation(format!("运行结果序列化失败：{e}")))?,
         variables_json: serde_json::to_string(&redact_vars(&result.variables))
             .map_err(|e| CommandError::validation(format!("变量池序列化失败：{e}")))?,
+        scenario_name: scenario_meta
+            .as_ref()
+            .map(|s| s.name.clone())
+            .unwrap_or_default(),
+        folder_id: scenario_meta.as_ref().and_then(|s| s.folder_id),
+        trigger: trigger.to_string(),
+        batch_id,
+        failure_kind,
         meta_json: Some(meta.to_string()),
     };
     repo::save_scenario_run(db, &record).await?;

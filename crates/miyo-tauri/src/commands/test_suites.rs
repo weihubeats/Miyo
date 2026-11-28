@@ -335,6 +335,9 @@ pub async fn run_test_batch(
             duration_ms: None,
             error_message: skipped.then(|| "场景已禁用（已跳过）".to_string()),
             execution_record_id: None,
+            failed_step_index: None,
+            failed_step_name: None,
+            failure_kind: None,
             started_at: None,
             finished_at: skipped.then_some(now),
         });
@@ -692,6 +695,9 @@ async fn run_batch_engine(
                         duration_ms: None,
                         error_message: None,
                         execution_record_id: None,
+                        failed_step_index: None,
+                        failed_step_name: None,
+                        failure_kind: None,
                         started_at: None,
                         finished_at: None,
                     });
@@ -900,6 +906,9 @@ async fn execute_batch_item(
             duration_ms: 0.0,
             error: Some(message),
             run_id: None,
+            failed_step_index: None,
+            failed_step_name: None,
+            failure_kind: None,
         },
     };
 
@@ -916,6 +925,9 @@ async fn execute_batch_item(
         .run_id
         .as_deref()
         .and_then(|s| Uuid::parse_str(s).ok());
+    item.failed_step_index = outcome.failed_step_index;
+    item.failed_step_name = outcome.failed_step_name.clone();
+    item.failure_kind = outcome.failure_kind.clone();
     item.finished_at = Some(finished_at);
     let _ = repo::update_test_batch_item(db, &item).await;
     let _ = app.emit(
@@ -997,6 +1009,8 @@ async fn load_and_run_scenario(
         result.results.len(),
         &result,
         Some(meta),
+        "batch",
+        Some(batch.id),
     )
     .await
     {
@@ -1017,6 +1031,16 @@ async fn load_and_run_scenario(
     };
     let error =
         (status == miyo_test::batch::ItemStatus::Failed).then(|| first_failure_reason(main));
+    let failed_step = main
+        .iter()
+        .find(|r| matches!(r.effective_status(), "failed" | "blocked"));
+    let failed_step_index = failed_step.and_then(|r| r.step_index).map(|i| i as i64);
+    let failed_step_name = failed_step.map(|r| r.endpoint_name.clone());
+    let failure_kind = if status == miyo_test::batch::ItemStatus::Failed {
+        miyo_test::failure::classify_run(main).map(str::to_string)
+    } else {
+        None
+    };
     let duration_ms = result
         .setup_results
         .iter()
@@ -1032,6 +1056,9 @@ async fn load_and_run_scenario(
         duration_ms,
         error,
         run_id: Some(run_id.to_string()),
+        failed_step_index,
+        failed_step_name,
+        failure_kind,
     })
 }
 

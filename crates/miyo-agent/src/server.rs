@@ -1889,6 +1889,7 @@ async fn execute_scenario(
         teardown: &teardown_steps,
         teardown_enabled: scenario.teardown_enabled,
     };
+    let run_started_at = chrono::Utc::now();
     let result = miyo_test::runner::run_scenario_lifecycle(
         &lifecycle,
         steps,
@@ -1984,6 +1985,7 @@ async fn execute_scenario(
         id: uuid::Uuid::parse_str(run_id).unwrap_or_else(|_| uuid::Uuid::new_v4()),
         scenario_id: scenario.id,
         environment_id: req.environment_id,
+        started_at: Some(run_started_at),
         finished_at: chrono::Utc::now(),
         duration_ms: Some(
             result
@@ -2002,6 +2004,15 @@ async fn execute_scenario(
         results_json: serde_json::to_string(&history_results).unwrap_or_else(|_| "[]".into()),
         variables_json: serde_json::to_string(&redact_vars(&result.variables))
             .unwrap_or_else(|_| "{}".into()),
+        scenario_name: scenario.name.clone(),
+        folder_id: scenario.folder_id,
+        trigger: if matrix.is_some() {
+            "matrix".into()
+        } else {
+            "manual".into()
+        },
+        batch_id: None,
+        failure_kind: None,
         // 矩阵行标注（数据驱动 / 环境维度），包装为 {"matrix": {...}}——
         // 与 Tauri 侧 meta.matrix 同形状（前端 detail.meta.matrix 单一读取路径）；
         // 单场景运行为 None。

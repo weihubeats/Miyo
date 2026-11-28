@@ -186,6 +186,10 @@ fn default_fault_status() -> u16 {
     500
 }
 
+fn default_trigger() -> String {
+    "manual".to_string()
+}
+
 fn default_true() -> bool {
     true
 }
@@ -1592,8 +1596,8 @@ pub struct TestRun {
 /// `results_json` / `variables_json` / `meta_json` 为 JSON 透传（与 IPC
 /// 形状一致），schema 演进无需迁移；响应正文保留（64KB 上限，超限标记
 /// `history_truncated`），敏感头 / 敏感变量落库前脱敏。
-/// `meta_json`（迁移 0024）：`{started_at, scenario（配置快照）,
-/// initial_vars（脱敏）, stop_on_failure, warnings}` —— 历史基于当时配置
+/// `meta_json`（迁移 0024）：`{startedAt, steps（配置快照）,
+/// initialVars（脱敏）, stopOnFailure, warnings}` —— 历史基于当时配置
 /// 快照回看 / 重跑；旧行 NULL 视为无快照。
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS))]
@@ -1601,6 +1605,9 @@ pub struct ScenarioRun {
     pub id: Uuid,
     pub scenario_id: Uuid,
     pub environment_id: Option<Uuid>,
+    /// 开始时刻（迁移 0038；旧行为 None）。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub started_at: Option<DateTime<Utc>>,
     /// 完成时刻（落库前取 now）。
     pub finished_at: DateTime<Utc>,
     /// 步骤耗时合计（毫秒）。
@@ -1613,6 +1620,21 @@ pub struct ScenarioRun {
     pub stopped_on_failure: bool,
     pub results_json: String,
     pub variables_json: String,
+    /// 运行时的场景名快照（场景改名后历史仍可读；迁移 0037）。
+    #[serde(default)]
+    pub scenario_name: String,
+    /// 运行时的业务目录快照（迁移 0037）。
+    #[serde(default)]
+    pub folder_id: Option<Uuid>,
+    /// 触发方式：manual / matrix / batch（迁移 0037）。
+    #[serde(default = "default_trigger")]
+    pub trigger: String,
+    /// 所属批次（batch 触发；迁移 0037）。
+    #[serde(default)]
+    pub batch_id: Option<Uuid>,
+    /// 失败分类（迁移 0037；无失败为 None）。
+    #[serde(default)]
+    pub failure_kind: Option<String>,
     /// 运行元信息（迁移 0024；旧行为 NULL）。
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub meta_json: Option<String>,
@@ -1868,8 +1890,62 @@ pub struct TestRunBatchItem {
     pub error_message: Option<String>,
     /// 对应的单场景执行记录（scenario_runs.id）。
     pub execution_record_id: Option<Uuid>,
+    /// 首个失败步骤位次（启用步骤 0-based；迁移 0037）。
+    #[serde(default)]
+    pub failed_step_index: Option<i64>,
+    /// 首个失败步骤名称（迁移 0037）。
+    #[serde(default)]
+    pub failed_step_name: Option<String>,
+    /// 失败分类（迁移 0037；无失败为 None）。
+    #[serde(default)]
+    pub failure_kind: Option<String>,
     pub started_at: Option<DateTime<Utc>>,
     pub finished_at: Option<DateTime<Utc>>,
+}
+
+/// 统一执行历史行（项目级 / 场景级历史页；不含完整 results_json）。
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+pub struct RunHistoryRow {
+    pub id: Uuid,
+    pub scenario_id: Uuid,
+    /// 运行时的场景名快照（场景改名后历史仍可读）。
+    pub scenario_name: String,
+    /// 运行时所属业务目录快照。
+    pub folder_id: Option<Uuid>,
+    pub environment_id: Option<Uuid>,
+    /// manual / matrix / batch。
+    pub trigger: String,
+    /// 所属批次（batch 触发）。
+    pub batch_id: Option<Uuid>,
+    /// ok / fail / cancelled。
+    pub status: String,
+    /// 开始时刻（旧行为 None）。
+    pub started_at: Option<DateTime<Utc>>,
+    pub finished_at: DateTime<Utc>,
+    pub duration_ms: Option<f64>,
+    pub total_steps: i64,
+    pub ok_count: i64,
+    pub fail_count: i64,
+    pub skipped_count: i64,
+    /// 失败分类（无失败为 None）。
+    pub failure_kind: Option<String>,
+    /// 失败后是否已有更新的成功运行（「失败场景是否已修复」）。
+    #[serde(default)]
+    pub recovered: bool,
+}
+
+/// 执行历史分页结果 + 当前筛选下的聚合统计。
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+pub struct RunHistoryPage {
+    pub rows: Vec<RunHistoryRow>,
+    pub total: i64,
+    pub ok_count: i64,
+    pub fail_count: i64,
+    pub cancelled_count: i64,
+    pub page: i64,
+    pub page_size: i64,
 }
 
 /// 请求历史。

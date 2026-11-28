@@ -4,6 +4,7 @@ pub mod assert;
 pub mod batch;
 pub mod config;
 pub mod extract;
+pub mod failure;
 pub mod load;
 pub mod materialize;
 pub mod report;

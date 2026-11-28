@@ -58,6 +58,7 @@ const COMMANDS: &[&str] = &[
     "get_scenario_run",
     "list_recent_scenario_runs",
     "project_scenario_run_stats",
+    "list_run_history",
     "list_scenario_summaries",
     "list_scenario_folders",
     "save_scenario_folder",

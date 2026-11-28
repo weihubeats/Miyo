@@ -110,6 +110,12 @@ pub struct ItemOutcome {
     pub error: Option<String>,
     /// 单场景执行记录 id（scenario_runs.id）。
     pub run_id: Option<String>,
+    /// 首个失败步骤位次（启用步骤 0-based；无失败为 None）。
+    pub failed_step_index: Option<i64>,
+    /// 首个失败步骤名称。
+    pub failed_step_name: Option<String>,
+    /// 失败分类（失败分析口径；无失败为 None）。
+    pub failure_kind: Option<String>,
 }
 
 impl ItemOutcome {
@@ -122,6 +128,9 @@ impl ItemOutcome {
             duration_ms: 0.0,
             error: None,
             run_id: None,
+            failed_step_index: None,
+            failed_step_name: None,
+            failure_kind: None,
         }
     }
 
@@ -134,6 +143,9 @@ impl ItemOutcome {
             duration_ms: 0.0,
             error: Some(error.into()),
             run_id: None,
+            failed_step_index: None,
+            failed_step_name: None,
+            failure_kind: None,
         }
     }
 }
@@ -246,6 +258,9 @@ where
                             duration_ms: 0.0,
                             error: None,
                             run_id: None,
+                            failed_step_index: None,
+                            failed_step_name: None,
+                            failure_kind: None,
                         };
                     }
                     let mut out = execute(item.clone(), attempt).await;
@@ -286,6 +301,9 @@ where
                 duration_ms: 0.0,
                 error: None,
                 run_id: None,
+                failed_step_index: None,
+                failed_step_name: None,
+                failure_kind: None,
             });
         }
     } else if stop_triggered {
@@ -298,6 +316,9 @@ where
                 duration_ms: 0.0,
                 error: None,
                 run_id: None,
+                failed_step_index: None,
+                failed_step_name: None,
+                failure_kind: None,
             });
         }
     }
@@ -533,6 +554,9 @@ mod tests {
                         duration_ms: 0.0,
                         error: None,
                         run_id: None,
+                        failed_step_index: None,
+                        failed_step_name: None,
+                        failure_kind: None,
                     }
                 }
             },

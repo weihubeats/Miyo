@@ -550,6 +550,7 @@ mod tests {
             id: Uuid::new_v4(),
             scenario_id,
             environment_id: None,
+            started_at: None,
             finished_at: chrono::Utc::now(),
             duration_ms: Some(10.0),
             total_steps: ok + fail,
@@ -560,6 +561,11 @@ mod tests {
             stopped_on_failure: false,
             results_json: "{}".into(),
             variables_json: "{}".into(),
+            scenario_name: String::new(),
+            folder_id: None,
+            trigger: "manual".into(),
+            batch_id: None,
+            failure_kind: None,
             meta_json: None,
         };
         tokio::time::sleep(std::time::Duration::from_millis(5)).await;

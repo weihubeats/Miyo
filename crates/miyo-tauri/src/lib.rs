@@ -598,6 +598,7 @@ pub mod plugin {
                 commands::get_scenario_run,
                 commands::list_recent_scenario_runs,
                 commands::project_scenario_run_stats,
+                commands::list_run_history,
                 commands::list_scenario_summaries,
                 commands::list_scenario_folders,
                 commands::save_scenario_folder,

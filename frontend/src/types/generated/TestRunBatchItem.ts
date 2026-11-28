@@ -16,4 +16,16 @@ attempt: number, duration_ms: number | null, error_message: string | null,
 /**
  * 对应的单场景执行记录（scenario_runs.id）。
  */
-execution_record_id: string | null, started_at: string | null, finished_at: string | null, };
+execution_record_id: string | null, 
+/**
+ * 首个失败步骤位次（启用步骤 0-based；迁移 0037）。
+ */
+failed_step_index: number | null, 
+/**
+ * 首个失败步骤名称（迁移 0037）。
+ */
+failed_step_name: string | null, 
+/**
+ * 失败分类（迁移 0037；无失败为 None）。
+ */
+failure_kind: string | null, started_at: string | null, finished_at: string | null, };

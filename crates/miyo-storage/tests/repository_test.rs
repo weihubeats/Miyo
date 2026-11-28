@@ -1073,6 +1073,7 @@ fn scenario_run(scenario_id: Uuid, id: Uuid, offset_min: i64) -> miyo_core::mode
         id,
         scenario_id,
         environment_id: None,
+        started_at: None,
         finished_at: chrono::Utc::now() + chrono::Duration::minutes(offset_min),
         duration_ms: Some(120.5),
         total_steps: 3,
@@ -1083,6 +1084,11 @@ fn scenario_run(scenario_id: Uuid, id: Uuid, offset_min: i64) -> miyo_core::mode
         stopped_on_failure: true,
         results_json: r#"[{"endpoint_id":"0b3f4a2e-6d1a-4c6e-9a6f-111111111111","endpoint_name":"登录","method":"POST","path":"/login","ok":false,"status":500,"duration_ms":60.0,"request_error":null,"outcomes":[]}]"#.into(),
         variables_json: r#"{"token":"abc"}"#.into(),
+        scenario_name: String::new(),
+        folder_id: None,
+        trigger: "manual".into(),
+        batch_id: None,
+        failure_kind: None,
         meta_json: None,
     }
 }
@@ -1254,6 +1260,7 @@ async fn latest_run_summaries_for_project_one_row_per_scenario() {
         id: Uuid::new_v4(),
         scenario_id: sid,
         environment_id: None,
+        started_at: None,
         finished_at: chrono::Utc::now() + chrono::Duration::minutes(offset),
         duration_ms: Some(10.0),
         total_steps: 1,
@@ -1264,6 +1271,11 @@ async fn latest_run_summaries_for_project_one_row_per_scenario() {
         stopped_on_failure: false,
         results_json: "[]".into(),
         variables_json: "{}".into(),
+        scenario_name: String::new(),
+        folder_id: None,
+        trigger: "manual".into(),
+        batch_id: None,
+        failure_kind: None,
         meta_json: None,
     };
     let a = scenarios[0].id;
@@ -1353,6 +1365,7 @@ async fn project_recent_runs_and_stats() {
             id: Uuid::new_v4(),
             scenario_id: sid,
             environment_id: Some(env_id),
+            started_at: None,
             finished_at: chrono::Utc::now() + chrono::Duration::minutes(offset),
             duration_ms: Some(10.0),
             total_steps: 2,
@@ -1363,6 +1376,11 @@ async fn project_recent_runs_and_stats() {
             stopped_on_failure: false,
             results_json: "[]".into(),
             variables_json: "{}".into(),
+            scenario_name: String::new(),
+            folder_id: None,
+            trigger: "manual".into(),
+            batch_id: None,
+            failure_kind: None,
             meta_json: None,
         }
     };

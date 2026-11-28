@@ -61,6 +61,7 @@ Miyo 核心插件的默认权限：允许前端调用全部 miyo 命令
 - `allow-list-scenario-runs`
 - `allow-list-recent-scenario-runs`
 - `allow-project-scenario-run-stats`
+- `allow-list-run-history`
 - `allow-list-scenario-summaries`
 - `allow-list-scenario-folders`
 - `allow-save-scenario-folder`
@@ -3757,6 +3758,32 @@ Enables the list_request_histories command without any pre-configured scope.
 <td>
 
 Denies the list_request_histories command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`miyo-tauri:allow-list-run-history`
+
+</td>
+<td>
+
+Enables the list_run_history command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`miyo-tauri:deny-list-run-history`
+
+</td>
+<td>
+
+Denies the list_run_history command without any pre-configured scope.
 
 </td>
 </tr>

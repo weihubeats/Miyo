@@ -230,6 +230,7 @@ pub(crate) struct ScenarioRunRow {
     pub(crate) id: String,
     pub(crate) scenario_id: String,
     pub(crate) environment_id: Option<String>,
+    pub(crate) started_at: Option<String>,
     pub(crate) finished_at: String,
     pub(crate) duration_ms: Option<f64>,
     pub(crate) total_steps: i64,
@@ -240,6 +241,11 @@ pub(crate) struct ScenarioRunRow {
     pub(crate) stopped_on_failure: i64,
     pub(crate) results_json: String,
     pub(crate) variables_json: String,
+    pub(crate) scenario_name: String,
+    pub(crate) folder_id: Option<String>,
+    pub(crate) trigger: String,
+    pub(crate) batch_id: Option<String>,
+    pub(crate) failure_kind: Option<String>,
     pub(crate) meta_json: Option<String>,
 }
 
@@ -249,6 +255,7 @@ impl ScenarioRunRow {
             id: model.id.to_string(),
             scenario_id: model.scenario_id.to_string(),
             environment_id: model.environment_id.map(|e| e.to_string()),
+            started_at: model.started_at.map(|t| t.to_rfc3339()),
             finished_at: model.finished_at.to_rfc3339(),
             duration_ms: model.duration_ms,
             total_steps: model.total_steps,
@@ -259,6 +266,11 @@ impl ScenarioRunRow {
             stopped_on_failure: model.stopped_on_failure as i64,
             results_json: model.results_json.clone(),
             variables_json: model.variables_json.clone(),
+            scenario_name: model.scenario_name.clone(),
+            folder_id: model.folder_id.map(|f| f.to_string()),
+            trigger: model.trigger.clone(),
+            batch_id: model.batch_id.map(|b| b.to_string()),
+            failure_kind: model.failure_kind.clone(),
             meta_json: model.meta_json.clone(),
         }
     }
@@ -268,6 +280,7 @@ impl ScenarioRunRow {
             id: parse_uuid(&self.id)?,
             scenario_id: parse_uuid(&self.scenario_id)?,
             environment_id: self.environment_id.as_deref().map(parse_uuid).transpose()?,
+            started_at: self.started_at.as_deref().map(parse_time).transpose()?,
             finished_at: parse_time(&self.finished_at)?,
             duration_ms: self.duration_ms,
             total_steps: self.total_steps,
@@ -278,6 +291,11 @@ impl ScenarioRunRow {
             stopped_on_failure: self.stopped_on_failure != 0,
             results_json: self.results_json,
             variables_json: self.variables_json,
+            scenario_name: self.scenario_name,
+            folder_id: self.folder_id.as_deref().map(parse_uuid).transpose()?,
+            trigger: self.trigger,
+            batch_id: self.batch_id.as_deref().map(parse_uuid).transpose()?,
+            failure_kind: self.failure_kind,
             meta_json: self.meta_json,
         })
     }

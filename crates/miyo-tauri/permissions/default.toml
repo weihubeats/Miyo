@@ -62,6 +62,7 @@ permissions = [
     "allow-list-scenario-runs",
     "allow-list-recent-scenario-runs",
     "allow-project-scenario-run-stats",
+    "allow-list-run-history",
     "allow-list-scenario-summaries",
     "allow-list-scenario-folders",
     "allow-save-scenario-folder",
