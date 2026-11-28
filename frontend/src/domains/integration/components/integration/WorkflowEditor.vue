@@ -1560,14 +1560,17 @@ function applyScriptToSteps(): void {
   }
 }
 
-/** 导出执行结果 Markdown 报告（目录选择 + 写文件）。 */
-async function exportRunReport(markdown: string): Promise<void> {
+/** 导出执行结果（Markdown / CSV / JSON；目录选择 + 写文件）。 */
+async function exportRunReport(payload: {
+  format: 'md' | 'csv' | 'json'
+  content: string
+}): Promise<void> {
   try {
     const dir = await openDialog({ directory: true, title: t('integration.resultExport') })
     if (!dir || Array.isArray(dir)) return
     const base = (name.value.trim() || t('integration.newName')).replace(/[\\/:*?"<>|\s]+/g, '_') || 'run'
-    const path = await api.joinPath(dir, `${base}-report.md`)
-    await api.writeTextFile(path, markdown)
+    const path = await api.joinPath(dir, `${base}-report.${payload.format}`)
+    await api.writeTextFile(path, payload.content)
     toast.success(t('integration.resultExported'), { message: path })
   } catch (err) {
     toast.error(t('integration.exportFail'), {

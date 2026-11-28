@@ -20,7 +20,12 @@ import { toneOf } from '@/domains/integration/composables/useScenarioRun'
 import type { ScenarioRunDetail, ScenarioRunSummary, ScenarioStepResult } from '@/types/miyoApi.d'
 import { errorText } from '@/utils/errorText'
 
-const props = defineProps<{ scenarioId: string }>()
+const props = defineProps<{
+  scenarioId: string
+  /** 从历史页预选的两次运行。 */
+  initialRunA?: string | null
+  initialRunB?: string | null
+}>()
 const open = defineModel<boolean>('open', { default: false })
 
 const t = useLocaleStore().t
@@ -43,6 +48,14 @@ async function loadRuns(): Promise<void> {
   if (!open.value) return
   try {
     runs.value = await api.listScenarioRuns(props.scenarioId)
+    // 历史页可能选到最近 20 条之外的运行：按 id 回读并补进下拉。
+    for (const id of [props.initialRunA, props.initialRunB]) {
+      if (!id || runs.value.some((r) => r.id === id)) continue
+      const detail = await api.getScenarioRun(id)
+      if (detail) runs.value = [detail, ...runs.value]
+    }
+    runAId.value = props.initialRunA ?? runAId.value
+    runBId.value = props.initialRunB ?? runBId.value
     if (!runAId.value && runs.value[1]) runAId.value = runs.value[1].id
     if (!runBId.value && runs.value[0]) runBId.value = runs.value[0].id
   } catch {
@@ -104,6 +117,13 @@ interface CompareRow {
   codeB: number | null
   timeA: number | null
   timeB: number | null
+  responseA: string
+  responseB: string
+  varsA: string
+  varsB: string
+  varsChanged: number
+  bodySame: boolean
+  perf: string
 }
 
 const rows = computed<CompareRow[]>(() => {
@@ -122,13 +142,26 @@ const rows = computed<CompareRow[]>(() => {
       nameB: b?.endpoint_name ?? '',
       statusA,
       statusB,
-      diff: statusA !== statusB || (a?.status ?? null) !== (b?.status ?? null),
+      diff:
+        statusA !== statusB ||
+        (a?.status ?? null) !== (b?.status ?? null) ||
+        assertText(a) !== assertText(b) ||
+        responseText(a) !== responseText(b) ||
+        bodyOf(a) !== bodyOf(b) ||
+        varsChanged(a, b) > 0,
       assertA: assertText(a),
       assertB: assertText(b),
       codeA: a?.status ?? null,
       codeB: b?.status ?? null,
       timeA: a?.duration_ms ?? null,
       timeB: b?.duration_ms ?? null,
+      responseA: responseText(a),
+      responseB: responseText(b),
+      varsA: String(a?.extracted ? Object.keys(a.extracted).length : 0),
+      varsB: String(b?.extracted ? Object.keys(b.extracted).length : 0),
+      varsChanged: varsChanged(a, b),
+      bodySame: bodyOf(a) === bodyOf(b),
+      perf: perfHint(a?.duration_ms ?? null, b?.duration_ms ?? null),
     })
   }
   return out
@@ -148,6 +181,37 @@ function statusLabel(s: string): string {
   if (s === 'skipped') return t('integration.statusSkipped')
   if (s === 'cancelled') return t('scenario.stepStatusCancelled')
   return s
+}
+
+/** 响应摘要（状态码 + 正文长度；不渲染正文，避免对比表膨胀）。 */
+function responseText(r: ScenarioStepResult | undefined): string {
+  if (!r?.response) return r?.status != null ? `HTTP ${r.status}` : '—'
+  const size = r.response.size_bytes ?? r.response.body?.length ?? 0
+  return `HTTP ${r.response.status} · ${size}B`
+}
+
+/** 响应正文（未截断时比较全文；历史行最多 64KB）。 */
+function bodyOf(r: ScenarioStepResult | undefined): string {
+  return r?.response?.body ?? ''
+}
+
+/** 提取变量值变化数（键相同值不同 / 键增删均计入）。 */
+function varsChanged(a: ScenarioStepResult | undefined, b: ScenarioStepResult | undefined): number {
+  const ea = a?.extracted ?? {}
+  const eb = b?.extracted ?? {}
+  const keys = new Set([...Object.keys(ea), ...Object.keys(eb)])
+  let n = 0
+  for (const k of keys) if (ea[k] !== eb[k]) n += 1
+  return n
+}
+
+/** 性能变化提示：耗时明显增加（>20% 且 >50ms）才提示。 */
+function perfHint(a: number | null, b: number | null): string {
+  if (a == null || b == null) return ''
+  const delta = b - a
+  if (delta <= 50 || b <= a * 1.2) return ''
+  const pct = Math.round((delta / Math.max(a, 1)) * 100)
+  return `+${Math.round(delta)}ms (+${pct}%)`
 }
 
 const summary = computed(() => {
@@ -203,6 +267,8 @@ void workspace
         <span class="c-status">{{ t('integration.compareStatusCol') }}</span>
         <span class="c-code">{{ t('integration.assertType.status') }}</span>
         <span class="c-assert">{{ t('integration.compareAssertCol') }}</span>
+        <span class="c-response">{{ t('integration.compareResponse') }}</span>
+        <span class="c-vars">{{ t('integration.compareVars') }}</span>
         <span class="c-time">{{ t('integration.compareTimeCol') }}</span>
       </div>
       <div
@@ -224,9 +290,17 @@ void workspace
         <span class="c-assert num" :class="{ bad: r.assertA !== r.assertB }">
           {{ r.assertA }} → {{ r.assertB }}
         </span>
+        <span class="c-response" :class="{ bad: r.responseA !== r.responseB || !r.bodySame }">
+          {{ r.responseA }} → {{ r.responseB }}
+          <span v-if="!r.bodySame" class="cmp-perf">{{ t('integration.compareBodyChanged') }}</span>
+        </span>
+        <span class="c-vars num" :class="{ bad: r.varsChanged > 0 }">
+          {{ r.varsA }} → {{ r.varsB }}<template v-if="r.varsChanged"> ({{ t('integration.compareVarsChanged', { n: r.varsChanged }) }})</template>
+        </span>
         <span class="c-time num">
           {{ r.timeA != null ? formatDurationShort(r.timeA) : '—' }} →
           {{ r.timeB != null ? formatDurationShort(r.timeB) : '—' }}
+          <span v-if="r.perf" class="cmp-perf" :title="t('integration.comparePerf', { delta: r.perf })">{{ r.perf }}</span>
         </span>
       </div>
       <p v-if="!rows.length && !loading" class="cmp-empty">{{ t('integration.compareEmpty') }}</p>
@@ -342,6 +416,8 @@ void workspace
 
 .c-code,
 .c-assert,
+.c-response,
+.c-vars,
 .c-time {
   flex: none;
   font-family: var(--font-mono);
@@ -349,8 +425,31 @@ void workspace
 }
 
 .c-code.bad,
-.c-assert.bad {
+.c-assert.bad,
+.c-response.bad,
+.c-vars.bad {
   color: var(--warning);
+}
+
+.c-response {
+  flex: 0 0 150px;
+  font-family: var(--font-mono);
+  color: var(--text-2);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.c-vars {
+  flex: 0 0 90px;
+  font-family: var(--font-mono);
+  color: var(--text-2);
+}
+
+.cmp-perf {
+  margin-left: 5px;
+  color: var(--warning);
+  font-size: var(--fs-2xxs);
 }
 
 .c-time {

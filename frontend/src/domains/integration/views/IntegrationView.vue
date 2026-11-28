@@ -32,6 +32,7 @@ import TestSuitePanel from '@/domains/integration/components/integration/TestSui
 import BatchRunDialog from '@/domains/integration/components/integration/BatchRunDialog.vue'
 import BatchReportPanel from '@/domains/integration/components/integration/BatchReportPanel.vue'
 import WorkflowEditor from '@/domains/integration/components/integration/WorkflowEditor.vue'
+import ExecutionHistoryView from '@/domains/integration/views/ExecutionHistoryView.vue'
 import { useTestSuitesStore } from '@/domains/integration/stores/testSuites'
 import type { TestBatchProgressEvent } from '@/types/miyoApi.d'
 
@@ -45,12 +46,13 @@ const suites = useTestSuitesStore()
 /** 列表态页签：场景库 / 测试套件（存 store，返回列表时保持离开前的页签）。 */
 const listTab = computed({
   get: () => store.listTab,
-  set: (v: 'library' | 'suites') => (store.listTab = v),
+  set: (v: 'library' | 'suites' | 'history') => (store.listTab = v),
 })
 
 const listTabOptions = computed(() => [
   { value: 'library', label: t('integration.tabLibrary') },
   { value: 'suites', label: t('integration.tabSuites') },
+  { value: 'history', label: t('history.title') },
 ])
 
 // 批量执行进度：事件驱动（所有入口统一从 Rust 批量引擎推送），按批次隔离。
@@ -331,7 +333,7 @@ watch(
           :model-value="listTab"
           :options="listTabOptions"
           size="sm"
-          @update:model-value="(v: string) => (listTab = v as 'library' | 'suites')"
+          @update:model-value="(v: string) => (listTab = v as 'library' | 'suites' | 'history')"
         />
         <CustomSelect
           class="it-project"
@@ -358,6 +360,7 @@ watch(
         @back="onEditorBack"
       />
       <TestSuitePanel v-else-if="listTab === 'suites'" />
+      <ExecutionHistoryView v-else-if="listTab === 'history'" />
       <ScenarioLibrary v-else />
     </main>
 

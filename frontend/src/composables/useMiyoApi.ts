@@ -111,6 +111,8 @@ import type {
   TestRunBatch,
   TestBatchDetail,
   RunTestBatchArgs,
+  RunHistoryPage,
+  RunHistoryArgs,
   BackupExportDoc,
   SeqCounter,
   ServiceCatalog,
@@ -621,6 +623,10 @@ export function useMiyoApi() {
       call<ScenarioRunSummary[]>('list_recent_scenario_runs', { projectId, limit }),
     )
 
+  /** 统一执行历史（筛选 + 分页 + 当前筛选聚合）。 */
+  const listRunHistory = (args: RunHistoryArgs) =>
+    run(() => call<RunHistoryPage>('list_run_history', { args }))
+
   /** 项目级运行聚合统计（历史面板统计条：总数 / 成功 / 失败 / 取消）。 */
   const projectScenarioRunStats = (projectId: string) =>
     run(() =>
@@ -1126,6 +1132,7 @@ export function useMiyoApi() {
     clearScenarioRuns,
     listRecentScenarioRuns,
     projectScenarioRunStats,
+    listRunHistory,
     listTestSuites,
     saveTestSuite,
     deleteTestSuite,

@@ -11,10 +11,10 @@
  * 批次明细里的 `execution_record_id` 指向单场景运行历史，点击可跳转回看。
  */
 import { computed } from 'vue'
+import { open as openDialog } from '@tauri-apps/plugin-dialog'
 import { useLocaleStore } from '@/stores/locale'
-import {
-  useTestSuitesStore,
-} from '@/domains/integration/stores/testSuites'
+import { useTestSuitesStore } from '@/domains/integration/stores/testSuites'
+import { useMiyoApi } from '@/composables/useMiyoApi'
 import { useToast } from '@/composables/useToast'
 import { errorText } from '@/utils/errorText'
 import { formatDateTime } from '@/utils/dateTime'
@@ -25,10 +25,13 @@ import Icon from '@/components/ui/Icon.vue'
 import IconButton from '@/components/ui/IconButton.vue'
 import Popconfirm from '@/components/ui/Popconfirm.vue'
 import IntegrationNavBar from '@/domains/integration/components/integration/IntegrationNavBar.vue'
+import { buildBatchReportCsv, buildBatchReportJson } from '@/utils/batchReport'
+import { failureKindKey } from '@/utils/failureAnalysis'
 import type { TestBatchItemStatus, TestBatchStatus } from '@/types/miyoApi.d'
 
 const t = useLocaleStore().t
 const store = useTestSuitesStore()
+const api = useMiyoApi()
 const toast = useToast()
 
 const emit = defineEmits<{
@@ -215,6 +218,33 @@ async function onDeleteBatch(id: string): Promise<void> {
   }
 }
 
+/** 导出批次报告（CSV / JSON；摘要级，不含完整响应正文）。 */
+function exportBatch(format: 'csv' | 'json'): void {
+  const detail = batch.value
+  if (!detail) {
+    toast.warning(t('testSuite.exportEmpty'))
+    return
+  }
+  const content =
+    format === 'csv' ? buildBatchReportCsv(detail) : buildBatchReportJson(detail)
+  const filename = `batch-${detail.id.slice(0, 8)}.${format}`
+  void (async () => {
+    try {
+      const dir = await openDialog({ directory: true, title: t('testSuite.exportReport') })
+      if (!dir || Array.isArray(dir)) return
+      const path = await api.joinPath(dir, filename)
+      await api.writeTextFile(path, content)
+      toast.success(t('testSuite.exported'), { message: path })
+    } catch (err) {
+      toast.error(t('testSuite.exportReport'), { message: errorText(err) })
+    }
+  })()
+}
+
+function failureLabel(kind: string | null | undefined): string {
+  return kind ? t(failureKindKey(kind)) : ''
+}
+
 function close(): void {
   store.closePanel()
 }
@@ -309,6 +339,22 @@ function close(): void {
             >
               <Icon name="refresh" :size="12" />{{ t('testSuite.rerun') }}
             </button>
+            <button
+              v-if="store.hasReport"
+              class="miyo-btn miyo-btn-sm"
+              type="button"
+              @click="exportBatch('csv')"
+            >
+              <Icon name="download" :size="12" />{{ t('testSuite.exportCsv') }}
+            </button>
+            <button
+              v-if="store.hasReport"
+              class="miyo-btn miyo-btn-sm"
+              type="button"
+              @click="exportBatch('json')"
+            >
+              <Icon name="download" :size="12" />{{ t('testSuite.exportJson') }}
+            </button>
           </div>
         </section>
 
@@ -328,6 +374,13 @@ function close(): void {
               </span>
               <span v-if="item.duration_ms != null" class="brp-item-meta">
                 {{ formatDurationShort(item.duration_ms) }}
+              </span>
+              <span v-if="item.failed_step_name" class="brp-item-meta">
+                {{ t('testSuite.failedStep') }}:
+                #{{ (item.failed_step_index ?? 0) + 1 }} {{ item.failed_step_name }}
+              </span>
+              <span v-if="item.failure_kind" class="brp-item-meta" :title="failureLabel(item.failure_kind)">
+                {{ failureLabel(item.failure_kind) }}
               </span>
               <span v-if="item.error_message" class="brp-item-error" :title="item.error_message">
                 {{ item.error_message }}

@@ -19,6 +19,7 @@ import { useLocaleStore } from '@/stores/locale'
 import Icon from '@/components/ui/Icon.vue'
 import IconButton from '@/components/ui/IconButton.vue'
 import Tabs, { type TabItem } from '@/components/ui/Tabs.vue'
+import Menu, { type MenuItem } from '@/components/ui/Menu.vue'
 import RequestDetail from '@/domains/endpoint/components/RequestDetail.vue'
 import ResponsePanel from '@/domains/endpoint/components/ResponsePanel.vue'
 import { methodBadgeTone } from '@/utils/methodTone'
@@ -26,7 +27,8 @@ import { useOverlayFullscreen } from '@/composables/useOverlayFullscreen'
 import { formatDateTime } from '@/utils/dateTime'
 import { formatDurationShort } from '@/utils/format'
 import { isSensitiveVarName } from '@/utils/scenarioVars'
-import { buildRunReportMarkdown } from '@/utils/runReport'
+import { buildRunReportCsv, buildRunReportJson, buildRunReportMarkdown } from '@/utils/runReport'
+import { classifyStepFailure, failureKindKey } from '@/utils/failureAnalysis'
 import { toneOf, type StepTone } from '@/domains/integration/composables/useScenarioRun'
 import type { ScenarioRunResult, ScenarioStepResult } from '@/types/miyoApi.d'
 import type { VarChainEntry } from '@/utils/scenarioVars'
@@ -53,7 +55,7 @@ const { fullscreen, toggle: toggleFullscreen } = useOverlayFullscreen()
 const emit = defineEmits<{
   (e: 'back'): void
   (e: 'rerun'): void
-  (e: 'export', markdown: string): void
+  (e: 'export', payload: { format: 'md' | 'csv' | 'json'; content: string }): void
 }>()
 
 const t = useLocaleStore().t
@@ -197,8 +199,9 @@ const failureInfo = computed(() => {
     const failed = (r.outcomes ?? []).filter((o) => !o.passed).length
     raw = `${failed} / ${(r.outcomes ?? []).length}`
   }
-  if (!labelKey) return null
-  return { labelKey, raw }
+  const kind = classifyStepFailure(r)
+  if (!labelKey && !kind) return null
+  return { labelKey, raw, kind }
 })
 
 // ---------- 右侧 Tab ----------
@@ -301,17 +304,36 @@ const logs = computed<LogLine[]>(() => {
   return out
 })
 
-// ---------- 导出报告 ----------
-function onExport(): void {
-  const md = buildRunReportMarkdown({
+// ---------- 导出报告（Markdown / CSV / JSON） ----------
+const exportMenu = ref<InstanceType<typeof Menu> | null>(null)
+
+function onExport(e: MouseEvent): void {
+  if (!props.result) return
+  const items: MenuItem[] = [
+    { key: 'md', label: t('integration.exportMarkdown'), icon: 'file' },
+    { key: 'csv', label: t('integration.exportCsv'), icon: 'download' },
+    { key: 'json', label: t('integration.exportJson'), icon: 'code' },
+  ]
+  exportMenu.value?.openAt(e.currentTarget as HTMLElement, items)
+}
+
+function onExportSelect(item: MenuItem): void {
+  const result = props.result
+  if (!result) return
+  const base = {
     scenarioName: props.scenarioName,
     runId: props.runId,
     startedAt: props.startedAt,
     finishedAt: props.finishedAt,
-    result: props.result!,
-    t,
-  })
-  emit('export', md)
+    result,
+  }
+  const content =
+    item.key === 'csv'
+      ? buildRunReportCsv({ ...base, t })
+      : item.key === 'json'
+        ? buildRunReportJson(base)
+        : buildRunReportMarkdown({ ...base, t })
+  emit('export', { format: item.key as 'md' | 'csv' | 'json', content })
 }
 
 // ---------- 模板辅助 ----------
@@ -335,6 +357,7 @@ const varTag = (n: string) => `{{${n}}}`
 
 <template>
   <div class="rv-root" :class="{ fullscreen }">
+    <Menu ref="exportMenu" @select="onExportSelect" />
     <!-- ===== 顶部执行概览 ===== -->
     <header class="rv-overview">
       <IconButton name="chevron-right" :size="14" :title="t('integration.resultBackToEdit')" @click="emit('back')" />
@@ -408,7 +431,9 @@ const varTag = (n: string) => `{{${n}}}`
           <Icon name="alert-triangle" :size="14" />
           <div class="rv-fail-text">
             <div class="rv-fail-title">
-              {{ t('integration.failTypeTitle') }} · {{ t(failureInfo.labelKey) }}
+              {{ t('integration.failTypeTitle')
+              }}<template v-if="failureInfo.labelKey"> · {{ t(failureInfo.labelKey) }}</template>
+              <span v-if="failureInfo.kind" class="rv-fail-kind">{{ t(failureKindKey(failureInfo.kind)) }}</span>
               <span v-if="failureInfo.raw" class="rv-fail-raw">{{ failureInfo.raw }}</span>
             </div>
             <div class="rv-fail-hint">{{ t('integration.failTypeHint') }}</div>
@@ -859,6 +884,15 @@ const varTag = (n: string) => `{{${n}}}`
 .rv-fail-title {
   font-size: var(--fs-xs);
   font-weight: 600;
+}
+
+.rv-fail-kind {
+  margin-left: 6px;
+  padding: 0 6px;
+  border-radius: var(--radius-pill);
+  background: var(--danger-tint);
+  color: var(--danger);
+  font-size: var(--fs-2xxs);
 }
 
 .rv-fail-raw {

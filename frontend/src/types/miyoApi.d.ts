@@ -351,6 +351,58 @@ export interface ScenarioRunResult {
   teardown_results?: ScenarioStepResult[]
 }
 
+/** 统一执行历史行（Rust `RunHistoryRow`）。 */
+export interface RunHistoryRow {
+  id: string
+  scenario_id: string
+  scenario_name: string
+  folder_id?: string | null
+  environment_id?: string | null
+  /** manual / matrix / batch。 */
+  trigger: string
+  batch_id?: string | null
+  /** ok / fail / cancelled。 */
+  status: string
+  started_at?: string | null
+  finished_at: string
+  duration_ms?: number | null
+  total_steps: number
+  ok_count: number
+  fail_count: number
+  skipped_count: number
+  failure_kind?: string | null
+  /** 失败后是否已有更新的成功运行（失败已修复）。 */
+  recovered: boolean
+}
+
+/** 执行历史分页 + 当前筛选聚合（Rust `RunHistoryPage`）。 */
+export interface RunHistoryPage {
+  rows: RunHistoryRow[]
+  total: number
+  ok_count: number
+  fail_count: number
+  cancelled_count: number
+  page: number
+  page_size: number
+}
+
+/** 执行历史筛选入参（嵌套结构走 serde snake_case）。 */
+export interface RunHistoryArgs {
+  project_id: string
+  scenario_id?: string | null
+  folder_id?: string | null
+  /** 仅未分类场景。 */
+  uncategorized?: boolean
+  suite_id?: string | null
+  batch_id?: string | null
+  environment_id?: string | null
+  status?: string | null
+  from?: string | null
+  to?: string | null
+  page?: number
+  page_size?: number
+}
+
 /** 场景运行历史（Rust `ScenarioRunSummary`；命令层已剥 results/variables 正文）。 */
 
 /** 运行元信息（meta_json；历史重跑的配置真源）。 */
@@ -1351,6 +1403,12 @@ export interface TestRunBatchItem {
   error_message?: string | null
   /** 对应的单场景执行记录（scenario_runs.id）。 */
   execution_record_id?: string | null
+  /** 首个失败步骤位次（启用步骤 0-based）。 */
+  failed_step_index?: number | null
+  /** 首个失败步骤名称。 */
+  failed_step_name?: string | null
+  /** 失败分类（http_request / http_status / assertion / ...）。 */
+  failure_kind?: string | null
   started_at?: string | null
   finished_at?: string | null
 }
