@@ -317,6 +317,23 @@ pub mod plugin {
                     {
                         tracing::warn!("开发种子数据写入失败（不影响应用使用）：{e}");
                     }
+                    // 电商业务 Demo：补种幂等（固定 UUID upsert；用户改过的
+                    // 场景跳过不覆盖）。有状态 Demo API 在 manage(state) 之后
+                    // 启动（handle 挂 AppState.demo）。仅开发构建编译该分支。
+                    #[cfg(debug_assertions)]
+                    match tauri::async_runtime::block_on(
+                        miyo_storage::seed::ecom::seed_ecom_demo(&db),
+                    ) {
+                        Ok(report) => tracing::info!(
+                            "[demo] 电商 Demo seed：目录 {} · 场景 新建 {} / 更新 {} / 跳过(用户已改) {} · 套件 {}",
+                            report.folders,
+                            report.scenarios_created,
+                            report.scenarios_updated,
+                            report.scenarios_skipped_user_modified,
+                            report.suites
+                        ),
+                        Err(e) => tracing::warn!("[demo] 电商 Demo seed 失败：{e}"),
+                    }
                     // 四项互不依赖（各只读 settings、各自恢复自己的全局态）：
                     // 代理设置（失败静默保持直连）/ 自增序列 `{{$seq:key}}`
                     // （失败静默从 1 起）/ MCP 开关（控制面是否随应用自启）/
@@ -370,6 +387,17 @@ pub mod plugin {
                     });
                     let _ = tauri::async_runtime::block_on(state.restore_active());
                     app.manage(state);
+                    // 电商业务 Demo API 随 dev 应用自动启动（127.0.0.1:4050 起
+                    // 探测；幂等，失败仅记日志不阻断启动）。仅开发构建编译。
+                    #[cfg(debug_assertions)]
+                    {
+                        let state_for_demo: tauri::State<AppState> = app.state();
+                        if let Err(e) = tauri::async_runtime::block_on(
+                            crate::commands::demo::demo_start(state_for_demo),
+                        ) {
+                            tracing::warn!("[demo] 电商 Demo API 启动失败：{e}");
+                        }
+                    }
                     // Agent 控制面随应用自动拉起（幂等；失败仅记日志不阻断启动）；
                     // 用户在设置中关闭 MCP 后跳过自动拉起
                     if mcp_enabled {
@@ -599,6 +627,8 @@ pub mod plugin {
                 commands::list_recent_scenario_runs,
                 commands::project_scenario_run_stats,
                 commands::list_run_history,
+                commands::run_history_trend,
+                commands::list_test_batches_total,
                 commands::list_scenario_summaries,
                 commands::list_scenario_folders,
                 commands::save_scenario_folder,
@@ -623,6 +653,9 @@ pub mod plugin {
                 commands::pause_test_batch,
                 commands::cancel_test_batch,
                 commands::list_test_batches,
+                commands::demo_start,
+                commands::demo_stop,
+                commands::demo_status,
                 commands::get_test_batch,
                 commands::delete_test_batch,
                 commands::recover_test_batches,

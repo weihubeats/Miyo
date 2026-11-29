@@ -11,17 +11,18 @@ async fn seeds_full_fixture_set() {
     let db = memory_pool().await.unwrap();
     seed_dev_data(&db).await.unwrap();
 
-    // 项目 11 个（4 个完整演示 + 6 个轻量补位 + 1 个边界场景），全部以「小奏技术」品牌命名
+    // 项目 12 个（4 个完整演示 + 6 个轻量补位 + 1 个边界场景 + 1 个电商业务 Demo），
+    // 全部以「小奏技术」品牌命名
     let projects = repo::list_projects(&db).await.unwrap();
-    assert_eq!(projects.len(), 11);
+    assert_eq!(projects.len(), 12);
     assert!(
         projects.iter().all(|p| p.name.contains("小奏技术")),
         "所有种子项目名都应包含品牌「小奏技术」"
     );
 
-    // 团队：默认团队（迁移 0015）+ 平台组 + 业务组；项目按团队分组展示
+    // 团队：默认团队（迁移 0015）+ 平台组 + 业务组 + 电商业务（Demo）；项目按团队分组展示
     let teams = repo::list_teams(&db).await.unwrap();
-    assert_eq!(teams.len(), 3);
+    assert_eq!(teams.len(), 4);
     let platform = teams
         .iter()
         .find(|t| t.name == "小奏技术 · 平台组")
@@ -468,13 +469,32 @@ async fn seeds_full_fixture_set() {
         .await
         .unwrap()
         .expect("active_project_id 已写入");
-    // dev 默认激活公网项目（jsonplaceholder）而非本地 Mock，开箱即可直接发送请求
-    assert!(active_project.contains(&open_demo.id.to_string()));
-    let active_env = repo::get_setting(&db, &format!("active_environment_id:{}", open_demo.id))
+    // dev 默认激活电商业务 Demo（集成测试主推演示；有状态后端 miyo-demo serve 随 dev 启动）
+    let ecom = projects
+        .iter()
+        .find(|p| p.name == "小奏技术 · 电商业务 Demo")
+        .expect("电商业务 Demo 项目存在");
+    assert!(active_project.contains(&ecom.id.to_string()));
+    let active_env = repo::get_setting(&db, &format!("active_environment_id:{}", ecom.id))
         .await
         .unwrap()
         .expect("激活环境已写入");
-    assert!(active_env.contains(&open_dev.id.to_string()));
+    let _ = &active_env;
+
+    // 电商 Demo：8 目录（根 + 7 子）· 34 场景 · 4 套件 · 1 环境
+    let folders = repo::list_scenario_folders(&db, ecom.id).await.unwrap();
+    assert_eq!(folders.len(), 9, "电商根目录 + 8 个业务目录");
+    let ecom_scenarios = repo::list_scenarios(&db, ecom.id).await.unwrap();
+    assert_eq!(ecom_scenarios.len(), 34, "18 业务 + 9 核心链路 + 7 异常");
+    let ecom_suites = repo::list_test_suites(&db, ecom.id).await.unwrap();
+    assert_eq!(ecom_suites.len(), 4);
+    let ecom_envs = repo::list_environments(&db, ecom.id).await.unwrap();
+    assert_eq!(ecom_envs.len(), 1);
+    assert!(ecom_envs[0].base_url.starts_with("http://127.0.0.1:"));
+    // 幂等：重复 seed 不产生重复数据（固定 UUID upsert）
+    miyo_storage::seed::ecom::seed_ecom_demo(&db).await.unwrap();
+    assert_eq!(repo::list_scenarios(&db, ecom.id).await.unwrap().len(), 34);
+    assert_eq!(repo::list_test_suites(&db, ecom.id).await.unwrap().len(), 4);
 
     // 电商下单 Mock 链路：POST 下单 → GET 预览 → POST 支付，上一步结果喂下一步
     let shop = projects

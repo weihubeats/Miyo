@@ -226,6 +226,8 @@ scripts/package-tauri.sh                # package distributables in one step
 | [docs/en/MIGRATION.md](docs/en/MIGRATION.md) | Migration from Apifox / Postman |
 | [docs/CLI.md](docs/CLI.md) | Headless CLI test runner (Chinese) |
 | [docs/TEST-SUITES.md](docs/TEST-SUITES.md) | Test suites & batch runs (Chinese) |
+| [docs/TEST-HISTORY.md](docs/TEST-HISTORY.md) | Run history, batch reports & failure analysis (Chinese) |
+| [docs/ECOM-DEMO.md](docs/ECOM-DEMO.md) | E-commerce demo: local API, seed & suites (Chinese) |
 | [CHANGELOG.md](CHANGELOG.md) | Version highlights (Chinese) |
 | [docs/README.md](docs/README.md) | Docs index (Chinese) |
 | [docs/SPEC.md](docs/SPEC.md) | Historical spec, frozen (Chinese) |

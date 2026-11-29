@@ -18,6 +18,7 @@ links = "miyo"
 miyo-core = { path = "../miyo-core" }
 miyo-ai = { path = "../miyo-ai" }
 miyo-storage = { path = "../miyo-storage" }
+miyo-demo = { path = "../miyo-demo" }
 miyo-http = { path = "../miyo-http" }
 miyo-oauth = { path = "../miyo-oauth" }
 miyo-codegen = { path = "../miyo-codegen" }

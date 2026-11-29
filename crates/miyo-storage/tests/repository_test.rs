@@ -1089,6 +1089,8 @@ fn scenario_run(scenario_id: Uuid, id: Uuid, offset_min: i64) -> miyo_core::mode
         trigger: "manual".into(),
         batch_id: None,
         failure_kind: None,
+        failed_step_index: None,
+        failed_step_name: None,
         meta_json: None,
     }
 }
@@ -1276,6 +1278,8 @@ async fn latest_run_summaries_for_project_one_row_per_scenario() {
         trigger: "manual".into(),
         batch_id: None,
         failure_kind: None,
+        failed_step_index: None,
+        failed_step_name: None,
         meta_json: None,
     };
     let a = scenarios[0].id;
@@ -1381,6 +1385,8 @@ async fn project_recent_runs_and_stats() {
             trigger: "manual".into(),
             batch_id: None,
             failure_kind: None,
+            failed_step_index: None,
+            failed_step_name: None,
             meta_json: None,
         }
     };

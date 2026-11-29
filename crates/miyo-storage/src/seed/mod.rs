@@ -26,6 +26,8 @@
 //! - 环境：每个项目各自的「开发环境 / 测试环境」（单一 Base URL + 变量）、
 //!   全局参数、激活项 settings。
 
+pub mod ecom;
+
 use std::collections::HashMap;
 
 use chrono::Utc;
@@ -45,8 +47,8 @@ use crate::repository as repo;
 /// 与 miyo-tauri/src/state.rs 的 KEY_ACTIVE_PROJECT 一致；
 /// state.rs 未导出常量，此处保持字面量同步。
 /// 激活环境按项目记忆：键为 `active_environment_id:{project_id}`。
-const KEY_ACTIVE_PROJECT: &str = "active_project_id";
-const KEY_ACTIVE_ENVIRONMENT_PREFIX: &str = "active_environment_id:";
+pub(crate) const KEY_ACTIVE_PROJECT: &str = "active_project_id";
+pub(crate) const KEY_ACTIVE_ENVIRONMENT_PREFIX: &str = "active_environment_id:";
 
 /// 开发启动时清库后的种子写入入口。
 pub async fn seed_dev_data(db: &SqlitePool) -> Result<()> {
@@ -2995,6 +2997,21 @@ pm.test('确实打到了改写后的地址', () => {
         &setting_id(&open_dev.id),
     )
     .await?;
+
+    // ---- 电商业务 Demo（独立项目；激活项指向它，dev 打开即进入）----
+    // 有状态的电商后端由 miyo-demo serve 提供（127.0.0.1:4050，随应用 dev 启动）；
+    // seed 失败仅告警，不阻塞应用启动（与本函数既有 seed 段落同口径）。
+    match ecom::seed_ecom_demo(db).await {
+        Ok(report) => tracing::info!(
+            "[seed] 电商 Demo：目录 {} · 场景 新建 {} / 更新 {} / 跳过(用户已改) {} · 套件 {}",
+            report.folders,
+            report.scenarios_created,
+            report.scenarios_updated,
+            report.scenarios_skipped_user_modified,
+            report.suites
+        ),
+        Err(e) => tracing::warn!("[seed] 电商 Demo seed 失败（不影响应用启动）：{e}"),
+    }
 
     Ok(())
 }

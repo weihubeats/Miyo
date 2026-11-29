@@ -79,6 +79,8 @@ pub struct AppState {
     pub mock: AsyncRwLock<Option<miyo_mock::server::MockServer>>,
     /// 正在运行的 Agent 控制面服务（未启动为 `None`）。
     pub agent: AsyncRwLock<Option<miyo_agent::server::AgentServer>>,
+    /// 电商 Demo API 服务（仅 dev 构建自动启动；未启动为 `None`）。
+    pub demo: AsyncRwLock<Option<miyo_demo::DemoHandle>>,
     /// WebSocket 会话（connection_id → 会话；含事件转发任务句柄）。
     pub ws: AsyncRwLock<HashMap<String, crate::commands::ws::WsSession>>,
     /// 被 IPC 预览截断（>2MB）的响应全文缓存（request_id → 全文）：
@@ -218,6 +220,7 @@ impl AppState {
             active: AsyncRwLock::new(ActiveContext::default()),
             mock: AsyncRwLock::new(None),
             agent: AsyncRwLock::new(None),
+            demo: AsyncRwLock::new(None),
 
             ws: AsyncRwLock::new(HashMap::new()),
             response_bodies: Mutex::new(ResponseBodyCache::new()),

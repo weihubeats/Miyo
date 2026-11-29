@@ -62,6 +62,10 @@ Miyo 核心插件的默认权限：允许前端调用全部 miyo 命令
 - `allow-list-recent-scenario-runs`
 - `allow-project-scenario-run-stats`
 - `allow-list-run-history`
+- `allow-run-history-trend`
+- `allow-demo-start`
+- `allow-demo-stop`
+- `allow-demo-status`
 - `allow-list-scenario-summaries`
 - `allow-list-scenario-folders`
 - `allow-save-scenario-folder`
@@ -86,6 +90,7 @@ Miyo 核心插件的默认权限：允许前端调用全部 miyo 命令
 - `allow-pause-test-batch`
 - `allow-cancel-test-batch`
 - `allow-list-test-batches`
+- `allow-list-test-batches-total`
 - `allow-get-test-batch`
 - `allow-delete-test-batch`
 - `allow-recover-test-batches`
@@ -1730,6 +1735,84 @@ Enables the delete_test_suite command without any pre-configured scope.
 <td>
 
 Denies the delete_test_suite command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`miyo-tauri:allow-demo-start`
+
+</td>
+<td>
+
+Enables the demo_start command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`miyo-tauri:deny-demo-start`
+
+</td>
+<td>
+
+Denies the demo_start command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`miyo-tauri:allow-demo-status`
+
+</td>
+<td>
+
+Enables the demo_status command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`miyo-tauri:deny-demo-status`
+
+</td>
+<td>
+
+Denies the demo_status command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`miyo-tauri:allow-demo-stop`
+
+</td>
+<td>
+
+Enables the demo_stop command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`miyo-tauri:deny-demo-stop`
+
+</td>
+<td>
+
+Denies the demo_stop command without any pre-configured scope.
 
 </td>
 </tr>
@@ -3973,6 +4056,32 @@ Denies the list_test_batches command without any pre-configured scope.
 <tr>
 <td>
 
+`miyo-tauri:allow-list-test-batches-total`
+
+</td>
+<td>
+
+Enables the list_test_batches_total command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`miyo-tauri:deny-list-test-batches-total`
+
+</td>
+<td>
+
+Denies the list_test_batches_total command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
 `miyo-tauri:allow-list-test-case-runs`
 
 </td>
@@ -5630,6 +5739,32 @@ Enables the resume_test_batch command without any pre-configured scope.
 <td>
 
 Denies the resume_test_batch command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`miyo-tauri:allow-run-history-trend`
+
+</td>
+<td>
+
+Enables the run_history_trend command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`miyo-tauri:deny-run-history-trend`
+
+</td>
+<td>
+
+Denies the run_history_trend command without any pre-configured scope.
 
 </td>
 </tr>

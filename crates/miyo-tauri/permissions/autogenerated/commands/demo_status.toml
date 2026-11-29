@@ -1,0 +1,13 @@
+# Automatically generated - DO NOT EDIT!
+
+"$schema" = "../../schemas/schema.json"
+
+[[permission]]
+identifier = "allow-demo-status"
+description = "Enables the demo_status command without any pre-configured scope."
+commands.allow = ["demo_status"]
+
+[[permission]]
+identifier = "deny-demo-status"
+description = "Denies the demo_status command without any pre-configured scope."
+commands.deny = ["demo_status"]

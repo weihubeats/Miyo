@@ -566,6 +566,8 @@ mod tests {
             trigger: "manual".into(),
             batch_id: None,
             failure_kind: None,
+            failed_step_index: None,
+            failed_step_name: None,
             meta_json: None,
         };
         tokio::time::sleep(std::time::Duration::from_millis(5)).await;

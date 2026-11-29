@@ -21,7 +21,11 @@
     "clean:cache": "node ../scripts/clean-target.mjs incremental && node ../scripts/clean-target.mjs stale",
     "clean": "node ../scripts/clean-target.mjs full",
     "test:watch": "vitest",
-    "lint": "eslint ."
+    "lint": "eslint .",
+    "demo": "cargo run -p miyo-demo -- serve",
+    "demo:seed": "cargo run -p miyo-demo -- seed",
+    "demo:reset": "cargo run -p miyo-demo -- seed --reset",
+    "demo:reset-data": "cargo run -p miyo-demo -- reset-data"
   },
   "dependencies": {
     "@codemirror/autocomplete": "^6.20.4",

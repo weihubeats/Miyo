@@ -26,6 +26,7 @@ pub mod java_gate;
 pub mod java_stub_commands;
 #[cfg(not(feature = "java"))]
 pub use java_stub_commands::*;
+pub mod demo;
 pub mod load_test;
 pub mod log;
 pub mod mock;
@@ -53,6 +54,7 @@ pub use clipboard::*;
 pub use codegen::*;
 pub use cookie::*;
 pub use curl::*;
+pub use demo::*;
 pub use diagnostics::*;
 pub use endpoint::*;
 pub use environment::*;

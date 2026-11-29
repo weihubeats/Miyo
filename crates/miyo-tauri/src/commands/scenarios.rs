@@ -1449,9 +1449,10 @@ pub(crate) async fn persist_scenario_run(
     if let Some(m) = matrix {
         meta["matrix"] = m;
     }
-    // 运行时的场景快照（改名 / 移动目录后历史仍可读）+ 失败分类。
+    // 运行时的场景快照（改名 / 移动目录后历史仍可读）+ 失败分类与失败步骤定位。
     let scenario_meta = repo::get_scenario(db, scenario_id).await.ok();
-    let failure_kind = miyo_test::failure::classify_run(&result.results).map(str::to_string);
+    let failed_step = miyo_test::failure::first_failed_step(&result.results);
+    let failure_kind = failed_step.as_ref().map(|f| f.kind.to_string());
     let record = ScenarioRun {
         // id 即前端生成的 run_id（同一次重试覆盖旧行，不膨胀）。
         id: run_id
@@ -1480,6 +1481,11 @@ pub(crate) async fn persist_scenario_run(
         trigger: trigger.to_string(),
         batch_id,
         failure_kind,
+        failed_step_index: failed_step
+            .as_ref()
+            .and_then(|f| f.step_index)
+            .map(|i| i as i64),
+        failed_step_name: failed_step.as_ref().map(|f| f.name.clone()),
         meta_json: Some(meta.to_string()),
     };
     repo::save_scenario_run(db, &record).await?;
@@ -1777,5 +1783,173 @@ mod java_step_tests {
         });
         let args: ScenarioStepArgs = serde_json::from_value(json).unwrap();
         assert!(args.java_invocation.is_none());
+    }
+}
+
+#[cfg(test)]
+mod persist_tests {
+    use super::*;
+
+    use std::collections::HashMap;
+
+    use miyo_core::model::Scenario;
+    use miyo_test::runner::{EndpointResult, ScenarioRunResult};
+    use uuid::Uuid;
+
+    fn scenario(project_id: Uuid) -> Scenario {
+        Scenario {
+            setup: Vec::new(),
+            teardown: Vec::new(),
+            teardown_enabled: true,
+            data_sets: Vec::new(),
+            id: Uuid::new_v4(),
+            project_id,
+            name: "落库场景".into(),
+            description: String::new(),
+            category: String::new(),
+            sort_order: 0,
+            steps: vec![],
+            script: None,
+            folder_id: None,
+            tags: Vec::new(),
+            favorite: false,
+            created_at: chrono::Utc::now(),
+            updated_at: chrono::Utc::now(),
+        }
+    }
+
+    fn step(name: &str, index: usize, status: Option<&str>, error: Option<&str>) -> EndpointResult {
+        EndpointResult {
+            endpoint_id: Uuid::new_v4(),
+            endpoint_name: name.into(),
+            method: "POST".into(),
+            path: "/login".into(),
+            ok: status == Some("success"),
+            status: Some(200),
+            duration_ms: Some(2.0),
+            request_error: error.map(str::to_string),
+            outcomes: Vec::new(),
+            extracted: HashMap::new(),
+            url: None,
+            step_index: Some(index),
+            cancelled: false,
+            response: None,
+            step_status: status.map(str::to_string),
+            blocked_reason: None,
+            loop_runs: None,
+            phase: None,
+            started_at: None,
+            retry_log: Vec::new(),
+        }
+    }
+
+    /// 落库链路端到端：失败分类 + 失败步骤位次 / 名称写入执行历史
+    /// （Tauri run_scenario 的 persist_scenario_run 路径）。
+    #[tokio::test]
+    async fn persist_writes_failure_kind_and_step() {
+        let db = miyo_storage::db::memory_pool().await.unwrap();
+        let project = repo::create_project(&db, "落库", "").await.unwrap();
+        let s = scenario(project.id);
+        repo::save_scenario(&db, &s).await.unwrap();
+
+        let result = ScenarioRunResult {
+            results: vec![
+                step("登录", 0, Some("success"), None),
+                step("支付", 1, Some("failed"), Some("请求超时（30s）")),
+            ],
+            cancelled: false,
+            stopped_on_failure: false,
+            variables: HashMap::new(),
+            vars_snapshots: vec![],
+            warnings: vec![],
+            setup_results: vec![],
+            teardown_results: vec![],
+        };
+        let run_id = Uuid::new_v4();
+        persist_scenario_run(
+            &db,
+            s.id,
+            None,
+            Some(&run_id.to_string()),
+            chrono::Utc::now(),
+            false,
+            "{}",
+            &HashMap::new(),
+            2,
+            &result,
+            None,
+            "manual",
+            None,
+        )
+        .await
+        .unwrap();
+
+        let saved = repo::get_scenario_run(&db, run_id).await.unwrap().unwrap();
+        assert_eq!(saved.failure_kind.as_deref(), Some("timeout"));
+        assert_eq!(saved.failed_step_index, Some(1));
+        assert_eq!(saved.failed_step_name.as_deref(), Some("支付"));
+        assert_eq!(saved.fail_count, 1);
+        assert_eq!(saved.ok_count, 1);
+        assert_eq!(saved.trigger, "manual");
+    }
+}
+
+#[cfg(test)]
+mod ipc_contract_tests {
+    use super::*;
+
+    /// IPC 键名契约：args 结构体走 serde 默认 snake_case（与 RunHistoryArgs /
+    /// RunTestBatchArgs 一致），前端 useMiyoApi 必须以 snake_case 传参。
+    /// 回归背景：run_scenario 曾被前端以 camelCase（scenarioId 等）传参，
+    /// serde 读不到 → scenario_id=None → **运行历史永远不落库**、run_id /
+    /// initial_vars 同步失效（静默，因 Option + serde default 吞掉不匹配键）。
+    #[test]
+    fn run_scenario_args_uses_snake_case_keys() {
+        let json = serde_json::json!({
+            "steps": [],
+            "environment_id": null,
+            "stop_on_failure": true,
+            "run_id": "run-abc",
+            "scenario_id": "00000000-0000-0000-0000-000000000001",
+            "initial_vars": { "token": "t" },
+            "teardown_enabled": false
+        });
+        let args: RunScenarioArgs = serde_json::from_value(json).expect("snake_case 契约解析");
+        assert_eq!(args.run_id.as_deref(), Some("run-abc"));
+        assert!(
+            args.scenario_id.is_some(),
+            "scenario_id 必须解析成功（落库依赖）"
+        );
+        assert!(args.stop_on_failure);
+        assert!(!args.teardown_enabled);
+        assert_eq!(
+            args.initial_vars.as_ref().and_then(|v| v.get("token")),
+            Some(&"t".to_string())
+        );
+        // 防御：camelCase 键不得误匹配（Option 字段会静默吞掉不匹配键）。
+        let camel = serde_json::json!({
+            "steps": [],
+            "environmentId": null,
+            "scenarioId": "00000000-0000-0000-0000-000000000001"
+        });
+        let args_camel: RunScenarioArgs = serde_json::from_value(camel).unwrap();
+        assert!(args_camel.scenario_id.is_none(), "camelCase 键不应被接受");
+    }
+
+    #[test]
+    fn run_scenario_matrix_args_uses_snake_case_keys() {
+        let json = serde_json::json!({
+            "steps": [],
+            "teardown_enabled": true,
+            "rows": [{ "key": "k", "label": "l", "environment_id": null, "vars": null }],
+            "stop_on_failure": true,
+            "group_id": "g1",
+            "scenario_id": "00000000-0000-0000-0000-000000000002"
+        });
+        let args: RunScenarioMatrixArgs =
+            serde_json::from_value(json).expect("snake_case 契约解析");
+        assert_eq!(args.group_id, "g1");
+        assert!(args.scenario_id.is_some());
+        assert!(args.stop_on_failure);
     }
 }
