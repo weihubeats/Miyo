@@ -18,9 +18,9 @@ use super::rows::{parse_time, parse_uuid};
 const SUITE_COLUMNS: &str = "id, project_id, name, description, folder_id, created_at, updated_at";
 const SUITE_ITEM_COLUMNS: &str = "id, suite_id, scenario_id, sort_order, enabled";
 const BATCH_COLUMNS: &str = "id, project_id, suite_id, parent_batch_id, environment_id, status, \
-     mode, concurrency, failure_policy, retry_count, skip_disabled, total_count, passed_count, \
-     failed_count, skipped_count, cancelled_count, running_count, pending_count, started_at, \
-     finished_at, duration_ms, created_at";
+     mode, concurrency, failure_policy, retry_count, skip_disabled, pass_vars, total_count, \
+     passed_count, failed_count, skipped_count, cancelled_count, running_count, pending_count, \
+     started_at, finished_at, duration_ms, created_at";
 const BATCH_ITEM_COLUMNS: &str = "id, batch_id, scenario_id, scenario_name, status, sort_order, \
      attempt, duration_ms, error_message, execution_record_id, failed_step_index, failed_step_name, \
      failure_kind, started_at, finished_at";
@@ -84,6 +84,7 @@ struct TestRunBatchRow {
     failure_policy: String,
     retry_count: i64,
     skip_disabled: bool,
+    pass_vars: bool,
     total_count: i64,
     passed_count: i64,
     failed_count: i64,
@@ -119,6 +120,7 @@ impl TestRunBatchRow {
             })?,
             retry_count: self.retry_count,
             skip_disabled: self.skip_disabled,
+            pass_vars: self.pass_vars,
             total_count: self.total_count,
             passed_count: self.passed_count,
             failed_count: self.failed_count,
@@ -401,10 +403,10 @@ pub async fn create_test_batch(
     sqlx::query(
         "INSERT INTO test_run_batches
          (id, project_id, suite_id, parent_batch_id, environment_id, status, mode, concurrency,
-          failure_policy, retry_count, skip_disabled, total_count, passed_count, failed_count,
-          skipped_count, cancelled_count, running_count, pending_count, started_at, finished_at,
-          duration_ms, created_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+          failure_policy, retry_count, skip_disabled, pass_vars, total_count, passed_count,
+          failed_count, skipped_count, cancelled_count, running_count, pending_count, started_at,
+          finished_at, duration_ms, created_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
     )
     .bind(batch.id.to_string())
     .bind(batch.project_id.to_string())
@@ -417,6 +419,7 @@ pub async fn create_test_batch(
     .bind(batch.failure_policy.as_str())
     .bind(batch.retry_count)
     .bind(batch.skip_disabled)
+    .bind(batch.pass_vars)
     .bind(batch.total_count)
     .bind(batch.passed_count)
     .bind(batch.failed_count)
@@ -475,21 +478,73 @@ pub async fn get_test_batch(db: &SqlitePool, id: Uuid) -> Result<Option<TestRunB
 }
 
 /// 项目最近批次（新→旧；列表页）。
+///
+/// `suite_id` / `status` 可选筛选；`limit` + `offset` 支持分页
+/// （`list_test_batches_total` 取总数）。
 pub async fn list_test_batches(
     db: &SqlitePool,
     project_id: Uuid,
+    suite_id: Option<Uuid>,
+    status: Option<&str>,
     limit: i64,
+    offset: i64,
 ) -> Result<Vec<TestRunBatch>> {
-    let rows: Vec<TestRunBatchRow> = sqlx::query_as(&format!(
-        "SELECT {BATCH_COLUMNS} FROM test_run_batches
-         WHERE project_id = ? ORDER BY created_at DESC LIMIT ?"
-    ))
-    .bind(project_id.to_string())
-    .bind(limit)
-    .fetch_all(db)
-    .await
-    .map_err(db_err)?;
+    let mut where_parts: Vec<String> = vec!["project_id = ?".to_string()];
+    let mut binds: Vec<String> = vec![project_id.to_string()];
+    if let Some(suite_id) = suite_id {
+        where_parts.push("suite_id = ?".to_string());
+        binds.push(suite_id.to_string());
+    }
+    if let Some(status) = status.filter(|s| !s.is_empty()) {
+        where_parts.push("status = ?".to_string());
+        binds.push(status.to_string());
+    }
+    let rows: Vec<TestRunBatchRow> = {
+        let sql = format!(
+            "SELECT {BATCH_COLUMNS} FROM test_run_batches
+             WHERE {} ORDER BY created_at DESC LIMIT ? OFFSET ?",
+            where_parts.join(" AND ")
+        );
+        let mut q = sqlx::query_as::<_, TestRunBatchRow>(&sql);
+        for b in &binds {
+            q = q.bind(b);
+        }
+        q.bind(limit)
+            .bind(offset)
+            .fetch_all(db)
+            .await
+            .map_err(db_err)?
+    };
     rows.into_iter().map(TestRunBatchRow::into_model).collect()
+}
+
+/// 项目批次总数（可选套件 / 状态筛选；与 [`list_test_batches`] 同口径）。
+pub async fn list_test_batches_total(
+    db: &SqlitePool,
+    project_id: Uuid,
+    suite_id: Option<Uuid>,
+    status: Option<&str>,
+) -> Result<i64> {
+    let mut where_parts: Vec<String> = vec!["project_id = ?".to_string()];
+    let mut binds: Vec<String> = vec![project_id.to_string()];
+    if let Some(suite_id) = suite_id {
+        where_parts.push("suite_id = ?".to_string());
+        binds.push(suite_id.to_string());
+    }
+    if let Some(status) = status.filter(|s| !s.is_empty()) {
+        where_parts.push("status = ?".to_string());
+        binds.push(status.to_string());
+    }
+    let sql = format!(
+        "SELECT COUNT(*) FROM test_run_batches WHERE {}",
+        where_parts.join(" AND ")
+    );
+    let mut q = sqlx::query_as::<_, (i64,)>(&sql);
+    for b in &binds {
+        q = q.bind(b);
+    }
+    let (n,): (i64,) = q.fetch_one(db).await.map_err(db_err)?;
+    Ok(n)
 }
 
 /// 批次明细（编排序）。
@@ -666,6 +721,7 @@ mod tests {
             failure_policy: TestFailurePolicy::Continue,
             retry_count: 0,
             skip_disabled: true,
+            pass_vars: false,
             total_count: 0,
             passed_count: 0,
             failed_count: 0,
@@ -781,8 +837,23 @@ mod tests {
         };
         create_test_batch(&db, &b2, &[item2]).await.unwrap();
 
-        let all = list_test_batches(&db, project.id, 10).await.unwrap();
+        let all = list_test_batches(&db, project.id, None, None, 10, 0)
+            .await
+            .unwrap();
         assert_eq!(all.len(), 2);
+        // 套件筛选：两条批次都属该套件；不存在的套件 → 空列表。
+        let by_suite = list_test_batches(&db, project.id, Some(s.id), None, 10, 0)
+            .await
+            .unwrap();
+        assert_eq!(by_suite.len(), 2);
+        let none = list_test_batches(&db, project.id, Some(Uuid::new_v4()), None, 10, 0)
+            .await
+            .unwrap();
+        assert!(none.is_empty());
+        let total = list_test_batches_total(&db, project.id, Some(s.id), None)
+            .await
+            .unwrap();
+        assert_eq!(total, 2);
         let reloaded = get_test_batch(&db, b2.id).await.unwrap().unwrap();
         assert_eq!(reloaded.parent_batch_id, Some(b1.id));
         assert_ne!(reloaded.environment_id, b1.environment_id);

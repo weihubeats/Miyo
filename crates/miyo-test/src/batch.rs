@@ -47,6 +47,10 @@ pub struct BatchPolicy {
     pub failure_policy: FailurePolicy,
     /// 失败后额外重试次数（策略为 Retry 时生效）。
     pub retry_count: u32,
+    /// 套件级变量上下文：把前一个场景提取的变量合并进下一个场景的初始
+    /// 变量表（电商链路「登录 → 下单 → 支付」跨场景传递）。仅串行有严格
+    /// 顺序语义；并行时退化为「波次开始时的快照」。默认关闭。
+    pub pass_vars: bool,
 }
 
 impl BatchPolicy {
@@ -57,6 +61,7 @@ impl BatchPolicy {
             concurrency: 1,
             failure_policy: FailurePolicy::Continue,
             retry_count: 0,
+            pass_vars: false,
         }
     }
 
@@ -116,6 +121,8 @@ pub struct ItemOutcome {
     pub failed_step_name: Option<String>,
     /// 失败分类（失败分析口径；无失败为 None）。
     pub failure_kind: Option<String>,
+    /// 最终变量池（`pass_vars` 时回灌套件上下文；仅内存流转，不落库）。
+    pub vars: Option<std::collections::HashMap<String, String>>,
 }
 
 impl ItemOutcome {
@@ -131,6 +138,7 @@ impl ItemOutcome {
             failed_step_index: None,
             failed_step_name: None,
             failure_kind: None,
+            vars: None,
         }
     }
 
@@ -146,6 +154,7 @@ impl ItemOutcome {
             failed_step_index: None,
             failed_step_name: None,
             failure_kind: None,
+            vars: None,
         }
     }
 }
@@ -188,7 +197,9 @@ pub struct BatchSummary {
 /// 执行批次。
 ///
 /// * `items`：按套件顺序排列的待执行场景；
-/// * `execute(item, attempt)`：执行单个场景（attempt 从 1 起；重试时递增）；
+/// * `execute(item, attempt, suite_vars)`：执行单个场景（attempt 从 1 起；
+///   重试时递增；`suite_vars` = 套件级变量上下文，`policy.pass_vars` 关闭
+///   或首项时为空表）；
 /// * `on_start`：每个场景进入执行前回调（发「当前正在执行」事件）；
 /// * `on_progress`：每个波次结束后回调（发批次进度事件）。
 pub async fn execute_batch<F, Fut, S, P>(
@@ -201,7 +212,7 @@ pub async fn execute_batch<F, Fut, S, P>(
     mut on_progress: P,
 ) -> BatchSummary
 where
-    F: Fn(BatchPlanItem, u32) -> Fut + Clone,
+    F: Fn(BatchPlanItem, u32, std::collections::HashMap<String, String>) -> Fut + Clone,
     Fut: Future<Output = ItemOutcome>,
     S: FnMut(&BatchPlanItem),
     P: FnMut(BatchProgress),
@@ -213,6 +224,10 @@ where
     let mut paused_out = false;
     let mut cancelled_out = false;
     let mut stop_triggered = false;
+    // 套件级变量上下文（pass_vars）：串行时前一项的最终变量池回灌下一项；
+    // 并行时按波次快照传递（波内并发场景共享同一份，无严格顺序）。
+    let suite_vars: Arc<std::sync::Mutex<std::collections::HashMap<String, String>>> =
+        Arc::new(std::sync::Mutex::new(std::collections::HashMap::new()));
 
     loop {
         if cancel.is_cancelled() {
@@ -241,10 +256,18 @@ where
         }
         on_progress(progress_of(&outcomes, total, wave.len()));
 
+        // 本波次的套件上下文快照（波前取，波内共享）。
+        let wave_vars: std::collections::HashMap<String, String> = if policy.pass_vars {
+            suite_vars.lock().expect("suite_vars").clone()
+        } else {
+            std::collections::HashMap::new()
+        };
+
         let futs = wave.into_iter().map(|item| {
             let cancel = cancel.clone();
             let policy = policy.clone();
             let execute = execute.clone();
+            let wave_vars = wave_vars.clone();
             async move {
                 let mut attempt = 0u32;
                 loop {
@@ -261,9 +284,10 @@ where
                             failed_step_index: None,
                             failed_step_name: None,
                             failure_kind: None,
+                            vars: None,
                         };
                     }
-                    let mut out = execute(item.clone(), attempt).await;
+                    let mut out = execute(item.clone(), attempt, wave_vars.clone()).await;
                     out.attempts = attempt;
                     let retryable = out.status == ItemStatus::Failed
                         && policy.failure_policy == FailurePolicy::Retry
@@ -283,6 +307,14 @@ where
                 )
             {
                 stop_triggered = true;
+            }
+            // 最终变量池回灌套件上下文（失败 / 取消场景的已提取变量同样
+            // 有效——失败恢复链路依赖部分产物）。
+            if let Some(vars) = &out.vars {
+                suite_vars
+                    .lock()
+                    .expect("suite_vars")
+                    .extend(vars.iter().map(|(k, v)| (k.clone(), v.clone())));
             }
         }
         outcomes.extend(wave_outcomes);
@@ -304,6 +336,7 @@ where
                 failed_step_index: None,
                 failed_step_name: None,
                 failure_kind: None,
+                vars: None,
             });
         }
     } else if stop_triggered {
@@ -319,6 +352,7 @@ where
                 failed_step_index: None,
                 failed_step_name: None,
                 failure_kind: None,
+                vars: None,
             });
         }
     }
@@ -375,7 +409,7 @@ mod tests {
             BatchPolicy::serial(),
             CancellationToken::new(),
             Arc::new(AtomicBool::new(false)),
-            |item, _attempt| async move { ItemOutcome::passed(&item) },
+            |item, _attempt, _suite_vars| async move { ItemOutcome::passed(&item) },
             |_| {},
             |_p| {},
         )
@@ -408,13 +442,14 @@ mod tests {
                 concurrency: 3,
                 failure_policy: FailurePolicy::Continue,
                 retry_count: 0,
+                pass_vars: false,
             },
             CancellationToken::new(),
             Arc::new(AtomicBool::new(false)),
             {
                 let in_flight = in_flight.clone();
                 let peak = peak.clone();
-                move |item, _attempt| {
+                move |item, _attempt, _suite_vars| {
                     let in_flight = in_flight.clone();
                     let peak = peak.clone();
                     async move {
@@ -446,7 +481,7 @@ mod tests {
             BatchPolicy::serial(),
             CancellationToken::new(),
             Arc::new(AtomicBool::new(false)),
-            |item, _attempt| async move {
+            |item, _attempt, _suite_vars| async move {
                 if item.item_id == "item-1" {
                     ItemOutcome::failed(&item, "boom")
                 } else {
@@ -474,7 +509,7 @@ mod tests {
             },
             CancellationToken::new(),
             Arc::new(AtomicBool::new(false)),
-            |item, _attempt| async move {
+            |item, _attempt, _suite_vars| async move {
                 if item.item_id == "item-1" {
                     ItemOutcome::failed(&item, "boom")
                 } else {
@@ -509,7 +544,7 @@ mod tests {
             Arc::new(AtomicBool::new(false)),
             {
                 let attempts = attempts.clone();
-                move |item, attempt| {
+                move |item, attempt, _suite_vars| {
                     let attempts = attempts.clone();
                     async move {
                         attempts.lock().unwrap().push(attempt);
@@ -540,7 +575,7 @@ mod tests {
             BatchPolicy::serial(),
             cancel.clone(),
             Arc::new(AtomicBool::new(false)),
-            |item, _attempt| {
+            |item, _attempt, _suite_vars| {
                 let cancel = cancel.clone();
                 async move {
                     // 第一个场景执行时触发取消：当前项由执行器返回 cancelled，
@@ -557,6 +592,7 @@ mod tests {
                         failed_step_index: None,
                         failed_step_name: None,
                         failure_kind: None,
+                        vars: None,
                     }
                 }
             },
@@ -580,7 +616,7 @@ mod tests {
             BatchPolicy::serial(),
             CancellationToken::new(),
             paused,
-            |item, _attempt| async move { ItemOutcome::passed(&item) },
+            |item, _attempt, _suite_vars| async move { ItemOutcome::passed(&item) },
             |_| {},
             |_p| {},
         )
@@ -600,7 +636,7 @@ mod tests {
             },
             CancellationToken::new(),
             Arc::new(AtomicBool::new(false)),
-            |item, _attempt| async move {
+            |item, _attempt, _suite_vars| async move {
                 if item.item_id == "item-0" {
                     ItemOutcome::failed(&item, "boom")
                 } else {
@@ -625,7 +661,7 @@ mod tests {
             BatchPolicy::serial(),
             CancellationToken::new(),
             Arc::new(AtomicBool::new(false)),
-            |item, _attempt| async move { ItemOutcome::passed(&item) },
+            |item, _attempt, _suite_vars| async move { ItemOutcome::passed(&item) },
             |_| {},
             {
                 let seen = seen.clone();
@@ -637,5 +673,87 @@ mod tests {
         assert_eq!(seen.last().unwrap().done, 2);
         assert_eq!(seen.last().unwrap().passed, 2);
         assert_eq!(seen.last().unwrap().percent(), 100);
+    }
+
+    #[tokio::test]
+    async fn pass_vars_chains_runtime_across_serial_items() {
+        let summary = execute_batch(
+            plan(3),
+            BatchPolicy {
+                pass_vars: true,
+                ..BatchPolicy::serial()
+            },
+            CancellationToken::new(),
+            Arc::new(AtomicBool::new(false)),
+            |item, _attempt, suite_vars| {
+                let n = item
+                    .item_id
+                    .trim_start_matches("item-")
+                    .parse::<usize>()
+                    .unwrap();
+                async move {
+                    // 每个场景应看到前序场景的变量（首项为空）。
+                    let seen = suite_vars.get("last").cloned();
+                    match n {
+                        0 => assert_eq!(seen, None),
+                        1 => assert_eq!(seen.as_deref(), Some("0")),
+                        _ => assert_eq!(seen.as_deref(), Some("1")),
+                    }
+                    let mut vars = std::collections::HashMap::new();
+                    vars.insert("last".to_string(), n.to_string());
+                    ItemOutcome {
+                        item_id: item.item_id.clone(),
+                        scenario_id: item.scenario_id,
+                        status: ItemStatus::Passed,
+                        attempts: 1,
+                        duration_ms: 0.0,
+                        error: None,
+                        run_id: None,
+                        failed_step_index: None,
+                        failed_step_name: None,
+                        failure_kind: None,
+                        vars: Some(vars),
+                    }
+                }
+            },
+            |_| {},
+            |_| {},
+        )
+        .await;
+        assert_eq!(summary.outcomes.len(), 3);
+        assert!(summary
+            .outcomes
+            .iter()
+            .all(|o| o.status == ItemStatus::Passed));
+    }
+
+    #[tokio::test]
+    async fn pass_vars_disabled_leaves_context_empty() {
+        let summary = execute_batch(
+            plan(2),
+            BatchPolicy::serial(),
+            CancellationToken::new(),
+            Arc::new(AtomicBool::new(false)),
+            |_item, _attempt, suite_vars| async move {
+                assert!(suite_vars.is_empty(), "关闭 pass_vars 时上下文必须为空");
+                ItemOutcome {
+                    item_id: _item.item_id.clone(),
+                    scenario_id: _item.scenario_id,
+                    status: ItemStatus::Passed,
+                    attempts: 1,
+                    duration_ms: 0.0,
+                    error: None,
+                    run_id: None,
+                    failed_step_index: None,
+                    failed_step_name: None,
+                    failure_kind: None,
+                    vars: None,
+                }
+            },
+            |_| {},
+            |_| {},
+        )
+        .await;
+        assert_eq!(summary.outcomes.len(), 2);
     }
 }

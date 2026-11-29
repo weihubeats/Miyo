@@ -246,6 +246,10 @@ pub struct RunTestBatchArgs {
     /// 重跑来源批次（失败场景重试 / 整批重跑；新批次不覆盖历史）。
     #[serde(default)]
     pub parent_batch_id: Option<Uuid>,
+    /// 套件级变量上下文：串行执行时把前一个场景提取的变量合并进下一个
+    /// 场景（电商链路「登录 → 下单 → 支付」跨场景传递）。默认关闭。
+    #[serde(default)]
+    pub pass_vars: bool,
 }
 
 /// 批次详情（批次 + 明细）。
@@ -362,6 +366,7 @@ pub async fn run_test_batch(
         failure_policy,
         retry_count,
         skip_disabled: args.skip_disabled,
+        pass_vars: args.pass_vars,
         total_count: items.len() as i64,
         passed_count: 0,
         failed_count: 0,
@@ -460,14 +465,36 @@ pub async fn cancel_test_batch(state: State<'_, AppState>, batch_id: Uuid) -> Co
     Ok(true)
 }
 
-/// 项目最近批次列表（新→旧；不含明细）。
+/// 项目最近批次列表（新→旧；不含明细；支持套件 / 状态筛选与分页）。
 #[tauri::command(rename_all = "camelCase")]
 pub async fn list_test_batches(
     state: State<'_, AppState>,
     project_id: Uuid,
+    suite_id: Option<Uuid>,
+    status: Option<String>,
     limit: Option<i64>,
+    offset: Option<i64>,
 ) -> CommandResult<Vec<TestRunBatch>> {
-    Ok(repo::list_test_batches(&state.db, project_id, limit.unwrap_or(50).clamp(1, 200)).await?)
+    Ok(repo::list_test_batches(
+        &state.db,
+        project_id,
+        suite_id,
+        status.as_deref(),
+        limit.unwrap_or(50).clamp(1, 200),
+        offset.unwrap_or(0).max(0),
+    )
+    .await?)
+}
+
+/// 项目批次总数（与 list_test_batches 同筛选口径；分页统计用）。
+#[tauri::command(rename_all = "camelCase")]
+pub async fn list_test_batches_total(
+    state: State<'_, AppState>,
+    project_id: Uuid,
+    suite_id: Option<Uuid>,
+    status: Option<String>,
+) -> CommandResult<i64> {
+    Ok(repo::list_test_batches_total(&state.db, project_id, suite_id, status.as_deref()).await?)
 }
 
 /// 批次详情（批次 + 明细）。
@@ -655,6 +682,7 @@ async fn run_batch_engine(
             TestFailurePolicy::SkipDependents => miyo_test::batch::FailurePolicy::SkipDependents,
         },
         retry_count: batch.retry_count.max(0) as u32,
+        pass_vars: batch.pass_vars,
     };
 
     let db = state.db.clone();
@@ -676,7 +704,7 @@ async fn run_batch_engine(
         policy,
         cancel.clone(),
         paused.clone(),
-        |item, attempt| {
+        |item, attempt, suite_vars| {
             let app = app.clone();
             let db = db.clone();
             let batch = batch_ref.clone();
@@ -701,7 +729,10 @@ async fn run_batch_engine(
                         started_at: None,
                         finished_at: None,
                     });
-            let vars = vars_ref.clone();
+            // 初始变量 = 整批快照（环境 > 项目 > 全局）⊕ 套件上下文
+            // （pass_vars 时为前序场景提取的 runtime；runtime 值优先）。
+            let mut vars = vars_ref.clone();
+            vars.extend(suite_vars);
             let params = params_ref.to_vec();
             let java_hook = java_hook.clone();
             let cancel = cancel_ref.clone();
@@ -909,6 +940,7 @@ async fn execute_batch_item(
             failed_step_index: None,
             failed_step_name: None,
             failure_kind: None,
+            vars: None,
         },
     };
 
@@ -1059,6 +1091,14 @@ async fn load_and_run_scenario(
         failed_step_index,
         failed_step_name,
         failure_kind,
+        // 最终变量池回灌套件上下文（pass_vars 时传递给下一场景；仅内存流转）。
+        // result.variables 以静态环境为底（传入的套件上下文不进 runtime），
+        // 需要把合并后的 vars 一并延续，否则跨场景链路会断。
+        vars: Some({
+            let mut all = vars.clone();
+            all.extend(result.variables);
+            all
+        }),
     })
 }
 

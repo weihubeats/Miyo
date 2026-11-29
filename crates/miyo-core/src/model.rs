@@ -1635,6 +1635,12 @@ pub struct ScenarioRun {
     /// 失败分类（迁移 0037；无失败为 None）。
     #[serde(default)]
     pub failure_kind: Option<String>,
+    /// 首个失败步骤位次（启用步骤 0-based；迁移 0039；旧行 / 成功为 None）。
+    #[serde(default)]
+    pub failed_step_index: Option<i64>,
+    /// 首个失败步骤名称（迁移 0039；旧行 / 成功为 None）。
+    #[serde(default)]
+    pub failed_step_name: Option<String>,
     /// 运行元信息（迁移 0024；旧行为 NULL）。
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub meta_json: Option<String>,
@@ -1858,6 +1864,10 @@ pub struct TestRunBatch {
     pub failure_policy: TestFailurePolicy,
     pub retry_count: i64,
     pub skip_disabled: bool,
+    /// 套件级变量上下文（迁移 0040）：串行执行时前一个场景提取的变量
+    /// 合并进下一个场景；默认 false（旧行为）。
+    #[serde(default)]
+    pub pass_vars: bool,
     pub total_count: i64,
     pub passed_count: i64,
     pub failed_count: i64,
@@ -1930,6 +1940,12 @@ pub struct RunHistoryRow {
     pub skipped_count: i64,
     /// 失败分类（无失败为 None）。
     pub failure_kind: Option<String>,
+    /// 首个失败步骤位次（迁移 0039；旧行 / 成功为 None）。
+    #[serde(default)]
+    pub failed_step_index: Option<i64>,
+    /// 首个失败步骤名称（迁移 0039；旧行 / 成功为 None）。
+    #[serde(default)]
+    pub failed_step_name: Option<String>,
     /// 失败后是否已有更新的成功运行（「失败场景是否已修复」）。
     #[serde(default)]
     pub recovered: bool,

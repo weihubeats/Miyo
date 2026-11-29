@@ -246,6 +246,8 @@ pub(crate) struct ScenarioRunRow {
     pub(crate) trigger: String,
     pub(crate) batch_id: Option<String>,
     pub(crate) failure_kind: Option<String>,
+    pub(crate) failed_step_index: Option<i64>,
+    pub(crate) failed_step_name: Option<String>,
     pub(crate) meta_json: Option<String>,
 }
 
@@ -271,6 +273,8 @@ impl ScenarioRunRow {
             trigger: model.trigger.clone(),
             batch_id: model.batch_id.map(|b| b.to_string()),
             failure_kind: model.failure_kind.clone(),
+            failed_step_index: model.failed_step_index,
+            failed_step_name: model.failed_step_name.clone(),
             meta_json: model.meta_json.clone(),
         }
     }
@@ -296,6 +300,8 @@ impl ScenarioRunRow {
             trigger: self.trigger,
             batch_id: self.batch_id.as_deref().map(parse_uuid).transpose()?,
             failure_kind: self.failure_kind,
+            failed_step_index: self.failed_step_index,
+            failed_step_name: self.failed_step_name,
             meta_json: self.meta_json,
         })
     }

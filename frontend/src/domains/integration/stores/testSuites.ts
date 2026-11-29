@@ -257,6 +257,10 @@ export const useTestSuitesStore = defineStore('testSuites', () => {
       retry_count: opts.retry_count,
       skip_disabled: opts.skip_disabled,
       parent_batch_id: preset.parent_batch_id ?? null,
+      // 套件级变量上下文：串行执行时前一个场景提取的变量传入下一个场景
+      // （电商链路「登录 → 下单 → 支付」跨场景传递）。并行模式无顺序语义，
+      // 不传递。失败场景重试 / 整批重跑沿用同一开关。
+      pass_vars: opts.mode === 'serial',
     }
     try {
       const detail = await api.runTestBatch(args)
