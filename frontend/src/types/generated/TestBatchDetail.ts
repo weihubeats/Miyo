@@ -15,4 +15,9 @@ suite_id?: string | null,
 /**
  * 重跑来源批次（失败重试 / 整批重跑都会新建批次，不覆盖原记录）。
  */
-parent_batch_id?: string | null, environment_id: string | null, status: TestBatchStatus, mode: TestBatchMode, concurrency: number, failure_policy: TestFailurePolicy, retry_count: number, skip_disabled: boolean, total_count: number, passed_count: number, failed_count: number, skipped_count: number, cancelled_count: number, running_count: number, pending_count: number, started_at: string | null, finished_at: string | null, duration_ms: number | null, created_at: string, };
+parent_batch_id?: string | null, environment_id: string | null, status: TestBatchStatus, mode: TestBatchMode, concurrency: number, failure_policy: TestFailurePolicy, retry_count: number, skip_disabled: boolean, 
+/**
+ * 套件级变量上下文（迁移 0040）：串行执行时前一个场景提取的变量
+ * 合并进下一个场景；默认 false（旧行为）。
+ */
+pass_vars: boolean, total_count: number, passed_count: number, failed_count: number, skipped_count: number, cancelled_count: number, running_count: number, pending_count: number, started_at: string | null, finished_at: string | null, duration_ms: number | null, created_at: string, };
