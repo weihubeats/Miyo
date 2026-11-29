@@ -45,6 +45,14 @@ batch_id: string | null,
  */
 failure_kind: string | null, 
 /**
+ * 首个失败步骤位次（启用步骤 0-based；迁移 0039；旧行 / 成功为 None）。
+ */
+failed_step_index: number | null, 
+/**
+ * 首个失败步骤名称（迁移 0039；旧行 / 成功为 None）。
+ */
+failed_step_name: string | null, 
+/**
  * 运行元信息（迁移 0024；旧行为 NULL）。
  */
 meta_json?: string | null, };

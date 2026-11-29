@@ -83,6 +83,28 @@ pub fn classify_run(results: &[EndpointResult]) -> Option<&'static str> {
     results.iter().find_map(classify_step)
 }
 
+/// 首个失败步骤明细（落库到执行历史 / 批次明细，报告定位「哪一步失败」）。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct FailedStep {
+    /// 步骤位次（`EndpointResult.step_index`，启用步骤 0-based；单接口运行为 None）。
+    pub step_index: Option<usize>,
+    /// 步骤名称（`endpoint_name`）。
+    pub name: String,
+    /// 失败分类。
+    pub kind: &'static str,
+}
+
+/// 整轮首个失败步骤（位次 / 名称 / 分类）；与 [`classify_run`] 同一步骤口径。
+pub fn first_failed_step(results: &[EndpointResult]) -> Option<FailedStep> {
+    results.iter().find_map(|r| {
+        classify_step(r).map(|kind| FailedStep {
+            step_index: r.step_index,
+            name: r.endpoint_name.clone(),
+            kind,
+        })
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -173,5 +195,20 @@ mod tests {
             step("failed", Some("connection refused"), vec![]),
         ];
         assert_eq!(classify_run(&results), Some(TIMEOUT));
+    }
+
+    #[test]
+    fn first_failed_step_returns_index_name_and_kind() {
+        let results = vec![step("success", None, vec![]), {
+            let mut s = step("failed", Some("connection refused"), vec![]);
+            s.step_index = Some(3);
+            s
+        }];
+        let failed = first_failed_step(&results).expect("应有失败步骤");
+        assert_eq!(failed.step_index, Some(3));
+        assert_eq!(failed.name, "步骤");
+        assert_eq!(failed.kind, HTTP_REQUEST);
+        assert_eq!(classify_run(&results), Some(failed.kind));
+        assert_eq!(first_failed_step(&[step("success", None, vec![])]), None);
     }
 }

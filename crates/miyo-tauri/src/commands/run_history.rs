@@ -36,6 +36,12 @@ pub struct RunHistoryArgs {
     /// ok / fail / cancelled。
     #[serde(default)]
     pub status: Option<String>,
+    /// 失败分类（与 miyo_test::failure 常量一致；空 = 不限）。
+    #[serde(default)]
+    pub failure_kind: Option<String>,
+    /// 修复状态：recovered / unrecovered（空 = 不限）。
+    #[serde(default)]
+    pub recovery: Option<String>,
     /// RFC3339 起始 / 结束（含边界）。
     #[serde(default)]
     pub from: Option<chrono::DateTime<chrono::Utc>>,
@@ -67,27 +73,27 @@ fn folder_scope(folders: &[ScenarioFolder], root: Uuid) -> HashSet<Uuid> {
     scope
 }
 
-/// 项目执行历史（分页 + 当前筛选聚合）。
-#[tauri::command(rename_all = "camelCase")]
-pub async fn list_run_history(
-    state: State<'_, AppState>,
-    args: RunHistoryArgs,
-) -> CommandResult<RunHistoryPage> {
-    repo::get_project(&state.db, args.project_id).await?;
-
-    let folder_ids = match args.folder_id {
+/// 目录筛选 → 子树展开（含归属校验）；与历史页 / 趋势统计共用。
+async fn folder_scope_for_args(
+    state: &AppState,
+    args: &RunHistoryArgs,
+) -> CommandResult<Option<Vec<Uuid>>> {
+    match args.folder_id {
         Some(id) => {
             let folder = repo::get_scenario_folder(&state.db, id).await?;
             if folder.project_id != args.project_id {
                 return Err(crate::error::CommandError::validation("目录不属于当前项目"));
             }
             let folders = repo::list_scenario_folders(&state.db, args.project_id).await?;
-            Some(folder_scope(&folders, id).into_iter().collect())
+            Ok(Some(folder_scope(&folders, id).into_iter().collect()))
         }
-        None => None,
-    };
+        None => Ok(None),
+    }
+}
 
-    let filter = repo::RunHistoryFilter {
+/// 入参 → 筛选结构（趋势统计共用；page / page_size 只对历史列表有意义）。
+fn filter_from_args(args: RunHistoryArgs, folder_ids: Option<Vec<Uuid>>) -> repo::RunHistoryFilter {
+    repo::RunHistoryFilter {
         project_id: args.project_id,
         scenario_id: args.scenario_id,
         folder_ids,
@@ -96,12 +102,64 @@ pub async fn list_run_history(
         batch_id: args.batch_id,
         environment_id: args.environment_id,
         status: args.status,
+        failure_kind: args.failure_kind,
+        recovery: args.recovery,
         from: args.from,
         to: args.to,
         page: args.page.unwrap_or(1),
         page_size: args.page_size.unwrap_or(20),
-    };
+    }
+}
+
+/// 项目执行历史（分页 + 当前筛选聚合）。
+#[tauri::command(rename_all = "camelCase")]
+pub async fn list_run_history(
+    state: State<'_, AppState>,
+    args: RunHistoryArgs,
+) -> CommandResult<RunHistoryPage> {
+    repo::get_project(&state.db, args.project_id).await?;
+    let folder_ids = folder_scope_for_args(&state, &args).await?;
+    let filter = filter_from_args(args, folder_ids);
     Ok(repo::list_run_history(&state.db, &filter).await?)
+}
+
+/// 执行历史趋势分桶（成功率时间序列；与历史页同筛选口径）。
+#[derive(Debug, serde::Serialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+pub struct RunTrendBucketDto {
+    /// 分桶键：day = 'YYYY-MM-DD'（UTC）；hour = 'MM-DD HH:00'。
+    pub bucket: String,
+    pub total: i64,
+    pub ok_count: i64,
+    pub fail_count: i64,
+    pub cancelled_count: i64,
+}
+
+/// 执行历史成功率趋势（`bucket`：day / hour，默认 day；空桶不返回）。
+#[tauri::command(rename_all = "camelCase")]
+pub async fn run_history_trend(
+    state: State<'_, AppState>,
+    args: RunHistoryArgs,
+    bucket: Option<String>,
+) -> CommandResult<Vec<RunTrendBucketDto>> {
+    repo::get_project(&state.db, args.project_id).await?;
+    let folder_ids = folder_scope_for_args(&state, &args).await?;
+    let filter = filter_from_args(args, folder_ids);
+    let bucket = match bucket.as_deref() {
+        Some("hour") => "hour",
+        _ => "day",
+    };
+    let rows = repo::run_history_trend(&state.db, &filter, bucket).await?;
+    Ok(rows
+        .into_iter()
+        .map(|r| RunTrendBucketDto {
+            bucket: r.bucket,
+            total: r.total,
+            ok_count: r.ok_count,
+            fail_count: r.fail_count,
+            cancelled_count: r.cancelled_count,
+        })
+        .collect())
 }
 
 #[cfg(test)]

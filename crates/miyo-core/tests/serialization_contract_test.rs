@@ -265,6 +265,8 @@ fn ipc_models_serialize_snake_case_keys() {
             trigger: "manual".into(),
             batch_id: None,
             failure_kind: None,
+            failed_step_index: None,
+            failed_step_name: None,
             meta_json: Some(r#"{"startedAt":"2026-11-01T00:00:00Z"}"#.into()),
         },
     );

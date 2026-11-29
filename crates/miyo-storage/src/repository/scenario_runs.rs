@@ -20,8 +20,9 @@ pub async fn save_scenario_run(db: &SqlitePool, run: &ScenarioRun) -> Result<()>
          (id, scenario_id, environment_id, started_at, finished_at, duration_ms,
           total_steps, ok_count, fail_count, skipped_count,
           cancelled, stopped_on_failure, results_json, variables_json,
-          scenario_name, folder_id, trigger, batch_id, failure_kind, meta_json)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+          scenario_name, folder_id, trigger, batch_id, failure_kind,
+          failed_step_index, failed_step_name, meta_json)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
     )
     .bind(&row.id)
     .bind(&row.scenario_id)
@@ -42,6 +43,8 @@ pub async fn save_scenario_run(db: &SqlitePool, run: &ScenarioRun) -> Result<()>
     .bind(&row.trigger)
     .bind(&row.batch_id)
     .bind(&row.failure_kind)
+    .bind(row.failed_step_index)
+    .bind(&row.failed_step_name)
     .bind(&row.meta_json)
     .execute(db)
     .await
@@ -59,7 +62,8 @@ pub async fn list_scenario_runs(
         "SELECT id, scenario_id, environment_id, started_at, finished_at, duration_ms,
                 total_steps, ok_count, fail_count, skipped_count,
                 cancelled, stopped_on_failure, results_json, variables_json,
-                scenario_name, folder_id, trigger, batch_id, failure_kind, meta_json
+                scenario_name, folder_id, trigger, batch_id, failure_kind,
+                failed_step_index, failed_step_name, meta_json
          FROM scenario_runs WHERE scenario_id = ? ORDER BY finished_at DESC LIMIT ?",
     )
     .bind(scenario_id.to_string())
@@ -142,7 +146,8 @@ pub async fn get_scenario_run(db: &SqlitePool, id: Uuid) -> Result<Option<Scenar
         "SELECT id, scenario_id, environment_id, started_at, finished_at, duration_ms,
                 total_steps, ok_count, fail_count, skipped_count,
                 cancelled, stopped_on_failure, results_json, variables_json,
-                scenario_name, folder_id, trigger, batch_id, failure_kind, meta_json
+                scenario_name, folder_id, trigger, batch_id, failure_kind,
+                failed_step_index, failed_step_name, meta_json
          FROM scenario_runs WHERE id = ?",
     )
     .bind(id.to_string())
@@ -159,9 +164,11 @@ pub async fn get_scenario_runs_by_ids(db: &SqlitePool, ids: &[Uuid]) -> Result<V
     }
     let placeholders = ids.iter().map(|_| "?").collect::<Vec<_>>().join(", ");
     let sql = format!(
-        "SELECT id, scenario_id, environment_id, finished_at, duration_ms,
+        "SELECT id, scenario_id, environment_id, started_at, finished_at, duration_ms,
                 total_steps, ok_count, fail_count, skipped_count,
-                cancelled, stopped_on_failure, results_json, variables_json, meta_json
+                cancelled, stopped_on_failure, results_json, variables_json,
+                scenario_name, folder_id, trigger, batch_id, failure_kind,
+                failed_step_index, failed_step_name, meta_json
          FROM scenario_runs WHERE id IN ({placeholders})"
     );
     let mut query = sqlx::query_as::<_, ScenarioRunRow>(&sql);
@@ -286,6 +293,11 @@ pub struct RunHistoryFilter {
     pub environment_id: Option<Uuid>,
     /// ok / fail / cancelled。
     pub status: Option<String>,
+    /// 失败分类（http_request / http_status / assertion / extract / script /
+    /// environment / timeout / other）。
+    pub failure_kind: Option<String>,
+    /// 修复状态：recovered（失败后已有成功运行）/ unrecovered（仍失败）。
+    pub recovery: Option<String>,
     pub from: Option<chrono::DateTime<chrono::Utc>>,
     pub to: Option<chrono::DateTime<chrono::Utc>>,
     pub page: i64,
@@ -310,15 +322,13 @@ struct RunHistoryRaw {
     fail_count: i64,
     skipped_count: i64,
     failure_kind: Option<String>,
+    failed_step_index: Option<i64>,
+    failed_step_name: Option<String>,
 }
 
-/// 项目级执行历史（分页 + 当前筛选聚合）。
-pub async fn list_run_history(
-    db: &SqlitePool,
-    filter: &RunHistoryFilter,
-) -> Result<miyo_core::model::RunHistoryPage> {
-    use miyo_core::model::{RunHistoryPage, RunHistoryRow};
-
+/// 执行历史筛选 → WHERE 片段 + 绑定值（历史页 / 趋势统计共用；不含分页）。
+/// `r` = scenario_runs，`s` = scenarios（JOIN 取项目归属）。
+fn history_where(filter: &RunHistoryFilter) -> (Vec<String>, Vec<String>) {
     let mut where_parts: Vec<String> = vec!["s.project_id = ?".to_string()];
     let mut binds: Vec<String> = vec![filter.project_id.to_string()];
 
@@ -366,6 +376,25 @@ pub async fn list_run_history(
         Some("cancelled") => where_parts.push("r.cancelled = 1".to_string()),
         _ => {}
     }
+    if let Some(kind) = filter.failure_kind.as_deref().filter(|s| !s.is_empty()) {
+        where_parts.push("r.failure_kind = ?".to_string());
+        binds.push(kind.to_string());
+    }
+    match filter.recovery.as_deref() {
+        // 失败且此后同场景已有成功运行（已修复）/ 尚无成功运行（仍失败）。
+        Some("recovered") | Some("unrecovered") => {
+            const EXISTS: &str = "EXISTS (SELECT 1 FROM scenario_runs r2
+                 WHERE r2.scenario_id = r.scenario_id
+                   AND r2.fail_count = 0 AND r2.cancelled = 0
+                   AND r2.finished_at > r.finished_at)";
+            let negated = filter.recovery.as_deref() == Some("unrecovered");
+            where_parts.push(format!(
+                "r.fail_count > 0 AND r.cancelled = 0 AND {}{EXISTS}",
+                if negated { "NOT " } else { "" }
+            ));
+        }
+        _ => {}
+    }
     if let Some(from) = filter.from {
         where_parts.push("r.finished_at >= ?".to_string());
         binds.push(from.to_rfc3339());
@@ -374,7 +403,17 @@ pub async fn list_run_history(
         where_parts.push("r.finished_at <= ?".to_string());
         binds.push(to.to_rfc3339());
     }
+    (where_parts, binds)
+}
 
+/// 项目级执行历史（分页 + 当前筛选聚合）。
+pub async fn list_run_history(
+    db: &SqlitePool,
+    filter: &RunHistoryFilter,
+) -> Result<miyo_core::model::RunHistoryPage> {
+    use miyo_core::model::{RunHistoryPage, RunHistoryRow};
+
+    let (where_parts, binds) = history_where(filter);
     let where_sql = where_parts.join(" AND ");
     let from_join = "FROM scenario_runs r JOIN scenarios s ON s.id = r.scenario_id";
 
@@ -401,7 +440,7 @@ pub async fn list_run_history(
                      WHEN r.fail_count > 0 THEN 'fail'
                      ELSE 'ok' END AS status,
                 r.started_at, r.finished_at, r.duration_ms, r.total_steps, r.ok_count, r.fail_count,
-                r.skipped_count, r.failure_kind
+                r.skipped_count, r.failure_kind, r.failed_step_index, r.failed_step_name
          {from_join} WHERE {where_sql}
          ORDER BY r.finished_at DESC, r.id DESC LIMIT ? OFFSET ?"
     );
@@ -469,6 +508,8 @@ pub async fn list_run_history(
                 fail_count: r.fail_count,
                 skipped_count: r.skipped_count,
                 failure_kind: r.failure_kind,
+                failed_step_index: r.failed_step_index,
+                failed_step_name: r.failed_step_name,
                 recovered,
             })
         })
@@ -483,4 +524,46 @@ pub async fn list_run_history(
         page,
         page_size,
     })
+}
+
+/// 执行历史趋势分桶（成功率时间序列；无新表，与历史页同筛选口径）。
+#[derive(Debug, Clone, PartialEq, sqlx::FromRow)]
+pub struct RunTrendBucketRow {
+    pub bucket: String,
+    pub total: i64,
+    pub ok_count: i64,
+    pub fail_count: i64,
+    pub cancelled_count: i64,
+}
+
+/// 按时间分桶聚合执行历史（成功率趋势）。
+///
+/// `bucket`：`day` = 'YYYY-MM-DD'（UTC 日）；`hour` = 'MM-DD HH:00'（近 24h）。
+/// 空桶不返回；分桶键升序。
+pub async fn run_history_trend(
+    db: &SqlitePool,
+    filter: &RunHistoryFilter,
+    bucket: &str,
+) -> Result<Vec<RunTrendBucketRow>> {
+    let bucket_expr = match bucket {
+        "hour" => "strftime('%m-%d %H:00', r.finished_at)",
+        _ => "strftime('%Y-%m-%d', r.finished_at)",
+    };
+    let (where_parts, binds) = history_where(filter);
+    let where_sql = where_parts.join(" AND ");
+    let sql = format!(
+        "SELECT {bucket_expr} AS bucket,
+                COUNT(*) AS total,
+                COALESCE(SUM(CASE WHEN r.fail_count = 0 AND r.cancelled = 0 THEN 1 ELSE 0 END), 0) AS ok_count,
+                COALESCE(SUM(CASE WHEN r.fail_count > 0 AND r.cancelled = 0 THEN 1 ELSE 0 END), 0) AS fail_count,
+                COALESCE(SUM(CASE WHEN r.cancelled = 1 THEN 1 ELSE 0 END), 0) AS cancelled_count
+         FROM scenario_runs r JOIN scenarios s ON s.id = r.scenario_id
+         WHERE {where_sql}
+         GROUP BY bucket ORDER BY bucket ASC"
+    );
+    let mut q = sqlx::query_as::<_, RunTrendBucketRow>(&sql);
+    for b in &binds {
+        q = q.bind(b);
+    }
+    q.fetch_all(db).await.map_err(db_err)
 }

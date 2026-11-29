@@ -28,9 +28,21 @@ import Icon from '@/components/ui/Icon.vue'
 import IconButton from '@/components/ui/IconButton.vue'
 import StatusBadge, { type StatusTone } from '@/components/ui/StatusBadge.vue'
 import RunCompareModal from '@/domains/integration/components/integration/RunCompareModal.vue'
-import type { RunHistoryPage, RunHistoryRow } from '@/types/miyoApi.d'
+import type { RunHistoryPage, RunHistoryRow, RunHistoryTrendBucket } from '@/types/miyoApi.d'
 
 const PAGE_SIZE = 20
+
+/** 失败分类全集（与 miyo_test::failure 常量一致；展示走 failure.* 键）。 */
+const FAILURE_KINDS = [
+  'http_request',
+  'http_status',
+  'assertion',
+  'extract',
+  'script',
+  'environment',
+  'timeout',
+  'other',
+] as const
 
 const t = useLocaleStore().t
 const workspace = useWorkspaceStore()
@@ -46,11 +58,16 @@ const filters = reactive({
   batchId: null as string | null,
   environmentId: null as string | null,
   status: null as string | null,
-  range: 'all' as 'all' | '24h' | '7d' | '30d',
+  failureKind: null as string | null,
+  recovery: null as string | null,
+  range: 'all' as 'all' | '24h' | '7d' | '30d' | 'custom',
+  customFrom: '',
+  customTo: '',
 })
 
 const page = ref(1)
 const data = ref<RunHistoryPage | null>(null)
+const trend = ref<RunHistoryTrendBucket[]>([])
 const loading = ref(false)
 const selected = ref<RunHistoryRow[]>([])
 const compareOpen = ref(false)
@@ -94,19 +111,51 @@ const statusOptions = computed(() => [
   { value: 'cancelled', label: t('scenario.stepStatusCancelled') },
 ])
 
+const failureKindOptions = computed(() => [
+  { value: '', label: t('history.all') },
+  ...FAILURE_KINDS.map((k) => ({ value: k, label: t(`failure.${k}`) })),
+])
+
+const recoveryOptions = computed(() => [
+  { value: '', label: t('history.all') },
+  { value: 'recovered', label: t('history.recovered') },
+  { value: 'unrecovered', label: t('history.recoveryUnrecovered') },
+])
+
 const rangeOptions = computed(() => [
   { value: 'all', label: t('history.rangeAll') },
   { value: '24h', label: t('history.range24h') },
   { value: '7d', label: t('history.range7d') },
   { value: '30d', label: t('history.range30d') },
+  { value: 'custom', label: t('history.rangeCustom') },
 ])
+
+/** datetime-local 值（本地时区）→ RFC3339；空 / 非法输入返回 null。 */
+function localInputToIso(value: string): string | null {
+  if (!value) return null
+  const d = new Date(value)
+  return Number.isNaN(d.getTime()) ? null : d.toISOString()
+}
 
 /** 时间范围 → 起始时刻（RFC3339）。 */
 const fromIso = computed(() => {
   const now = Date.now()
   const map = { '24h': 24, '7d': 24 * 7, '30d': 24 * 30 } as const
+  if (filters.range === 'custom') return localInputToIso(filters.customFrom)
   if (filters.range === 'all') return null
   return new Date(now - map[filters.range] * 3600_000).toISOString()
+})
+
+/** 自定义结束时刻（预设范围不设上界）。 */
+const toIso = computed(() => {
+  if (filters.range === 'custom') return localInputToIso(filters.customTo)
+  return null
+})
+
+/** 趋势窗口：跟随时间筛选；「全部时间」封顶最近 30 天（避免无限桶）。 */
+const trendFromIso = computed(() => {
+  if (filters.range === 'all') return new Date(Date.now() - 30 * 24 * 3600_000).toISOString()
+  return fromIso.value
 })
 
 async function load(): Promise<void> {
@@ -114,9 +163,10 @@ async function load(): Promise<void> {
   if (!projectId) return
   selected.value = []
   loading.value = true
+  const trendBucket = filters.range === '24h' ? 'hour' : 'day'
   try {
     const folderId = filters.folderId
-    data.value = await api.listRunHistory({
+    const args = {
       project_id: projectId,
       scenario_id: filters.scenarioId || null,
       folder_id: folderId && folderId !== '__none__' ? folderId : null,
@@ -125,13 +175,23 @@ async function load(): Promise<void> {
       batch_id: filters.batchId || null,
       environment_id: filters.environmentId || null,
       status: filters.status || null,
-      from: fromIso.value,
-      page: page.value,
-      page_size: PAGE_SIZE,
-    })
+      failure_kind: filters.failureKind || null,
+      recovery: filters.recovery || null,
+      to: toIso.value,
+    }
+    const [pageData, trendBuckets] = await Promise.all([
+      api.listRunHistory({ ...args, from: fromIso.value, page: page.value, page_size: PAGE_SIZE }),
+      // 趋势失败不影响列表（统计条已有兜底）。
+      api
+        .listRunHistoryTrend({ ...args, from: trendFromIso.value }, trendBucket)
+        .catch(() => [] as RunHistoryTrendBucket[]),
+    ])
+    data.value = pageData
+    trend.value = trendBuckets
   } catch (err) {
     toast.error(t('history.loadFail'), { message: errorText(err) })
     data.value = null
+    trend.value = []
   } finally {
     loading.value = false
   }
@@ -151,7 +211,11 @@ watch(
     () => filters.batchId,
     () => filters.environmentId,
     () => filters.status,
+    () => filters.failureKind,
+    () => filters.recovery,
     () => filters.range,
+    () => filters.customFrom,
+    () => filters.customTo,
   ],
   resetPageAndLoad,
 )
@@ -274,6 +338,41 @@ async function saveTextFile(content: string, filename: string): Promise<void> {
 function failureLabel(kind: string | null | undefined): string {
   return kind ? t(failureKindKey(kind)) : ''
 }
+
+/** 失败步骤定位（行内展示：第 N 步 · 名称；旧数据缺位次时只显示名称）。 */
+function failedStepLabel(row: RunHistoryRow): string {
+  if (row.failed_step_index != null) {
+    return t('history.failedStep', {
+      index: row.failed_step_index + 1,
+      name: row.failed_step_name ?? '',
+    })
+  }
+  return t('failure.step', { name: row.failed_step_name ?? '' })
+}
+
+/** 趋势桶悬浮提示（日期 / 计数 / 成功率）。 */
+function trendTip(b: RunHistoryTrendBucket): string {
+  const rate = b.total ? Math.round((b.ok_count * 100) / b.total) : 0
+  return [
+    b.bucket,
+    `${t('history.totalRuns')} ${b.total}`,
+    `${t('integration.statusSuccess')} ${b.ok_count}`,
+    `${t('integration.statusFailed')} ${b.fail_count}`,
+    `${t('scenario.stepStatusCancelled')} ${b.cancelled_count}`,
+    `${t('history.successRate')} ${rate}%`,
+  ].join(' · ')
+}
+
+/** 趋势柱横轴标签：day = MM-DD；hour = HH:00。 */
+function trendLabel(bucket: string): string {
+  return bucket.includes(' ') ? bucket.slice(6, 11) : bucket.slice(5)
+}
+
+/** 分段占比（成功 / 失败 / 取消，堆叠 100%）。 */
+function segPct(n: number, total: number): string {
+  if (!total) return '0%'
+  return `${Math.round((n * 100) / total)}%`
+}
 </script>
 
 <template>
@@ -328,8 +427,34 @@ function failureLabel(kind: string | null | undefined): string {
         <CustomSelect v-model="filters.status" :options="statusOptions" size="sm" />
       </label>
       <label class="hist-filter hist-filter-narrow">
+        <span>{{ t('history.filterFailure') }}</span>
+        <CustomSelect v-model="filters.failureKind" :options="failureKindOptions" size="sm" />
+      </label>
+      <label class="hist-filter hist-filter-narrow">
+        <span>{{ t('history.filterRecovery') }}</span>
+        <CustomSelect v-model="filters.recovery" :options="recoveryOptions" size="sm" />
+      </label>
+      <label class="hist-filter hist-filter-narrow">
         <span>{{ t('history.filterTime') }}</span>
         <CustomSelect v-model="filters.range" :options="rangeOptions" size="sm" />
+      </label>
+      <label v-if="filters.range === 'custom'" class="hist-filter">
+        <span>{{ t('history.customRange') }}</span>
+        <span class="hist-custom-range">
+          <input
+            v-model="filters.customFrom"
+            type="datetime-local"
+            class="hist-datetime"
+            :aria-label="t('history.customRangeStart')"
+          >
+          <span class="hist-datetime-sep">–</span>
+          <input
+            v-model="filters.customTo"
+            type="datetime-local"
+            class="hist-datetime"
+            :aria-label="t('history.customRangeEnd')"
+          >
+        </span>
       </label>
     </div>
 
@@ -354,6 +479,27 @@ function failureLabel(kind: string | null | undefined): string {
       <div class="hist-stat accent">
         <span class="hist-stat-value">{{ successRate }}</span>
         <span class="hist-stat-label">{{ t('history.successRate') }}</span>
+      </div>
+    </div>
+
+    <!-- 成功率趋势（按筛选口径分桶；day = MM-DD / hour = HH:00） -->
+    <div v-if="trend.length" class="hist-trend">
+      <span class="hist-trend-title">{{ t('history.trendTitle') }}</span>
+      <div class="hist-trend-bars">
+        <div v-for="b in trend" :key="b.bucket" class="hist-trend-col" :title="trendTip(b)">
+          <div class="hist-trend-stack">
+            <div class="hist-trend-seg ok" :style="{ height: segPct(b.ok_count, b.total) }"></div>
+            <div
+              class="hist-trend-seg fail"
+              :style="{ height: segPct(b.fail_count, b.total) }"
+            ></div>
+            <div
+              class="hist-trend-seg cancel"
+              :style="{ height: segPct(b.cancelled_count, b.total) }"
+            ></div>
+          </div>
+          <span class="hist-trend-label">{{ trendLabel(b.bucket) }}</span>
+        </div>
       </div>
     </div>
 
@@ -401,6 +547,13 @@ function failureLabel(kind: string | null | undefined): string {
           <span v-if="row.recovered" class="hist-fixed">{{ t('history.recovered') }}</span>
           <span v-if="row.failure_kind" class="hist-kind" :title="failureLabel(row.failure_kind)">
             {{ failureLabel(row.failure_kind) }}
+          </span>
+          <span
+            v-if="row.failed_step_name"
+            class="hist-step"
+            :title="failedStepLabel(row)"
+          >
+            {{ failedStepLabel(row) }}
           </span>
         </span>
         <span class="c-duration num">
@@ -569,6 +722,76 @@ function failureLabel(kind: string | null | undefined): string {
   color: var(--text-3);
 }
 
+.hist-trend {
+  display: flex;
+  align-items: flex-end;
+  gap: 14px;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--bg-panel);
+}
+
+.hist-trend-title {
+  flex: none;
+  font-size: var(--fs-xxs);
+  color: var(--text-3);
+  padding-bottom: 12px;
+}
+
+.hist-trend-bars {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: flex-end;
+  gap: 3px;
+  overflow-x: auto;
+}
+
+.hist-trend-col {
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 3px;
+  min-width: 14px;
+}
+
+.hist-trend-stack {
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  width: 14px;
+  height: 56px;
+  border-radius: var(--radius-sm);
+  overflow: hidden;
+  background: var(--bg-hover);
+}
+
+.hist-trend-seg {
+  width: 100%;
+  min-height: 0;
+}
+
+.hist-trend-seg.ok {
+  background: var(--success);
+}
+
+.hist-trend-seg.fail {
+  background: var(--danger);
+}
+
+.hist-trend-seg.cancel {
+  background: var(--warning);
+}
+
+.hist-trend-label {
+  font-size: var(--fs-2xxs);
+  font-family: var(--font-mono);
+  color: var(--text-3);
+  white-space: nowrap;
+}
+
 .hist-table-wrap {
   flex: 1;
   min-height: 0;
@@ -664,6 +887,41 @@ function failureLabel(kind: string | null | undefined): string {
 
 .hist-kind {
   font-size: var(--fs-2xxs);
+  color: var(--text-3);
+}
+
+.hist-step {
+  font-size: var(--fs-2xxs);
+  color: var(--danger);
+  max-width: 160px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.hist-custom-range {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.hist-datetime {
+  min-width: 0;
+  padding: 3px 6px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--bg-panel);
+  color: var(--text-1);
+  font-size: var(--fs-xxs);
+  font-family: var(--font-mono);
+}
+
+.hist-datetime:focus {
+  outline: none;
+  border-color: var(--accent);
+}
+
+.hist-datetime-sep {
   color: var(--text-3);
 }
 

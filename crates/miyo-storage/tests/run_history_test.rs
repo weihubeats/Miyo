@@ -75,7 +75,10 @@ fn run(
         folder_id: scenario.folder_id,
         trigger: trigger.into(),
         batch_id,
-        failure_kind: (fail > 0).then(|| "assertion".to_string()),
+        // 取消行不算失败分类（与批次明细口径一致）。
+        failure_kind: (fail > 0 && !cancelled).then(|| "assertion".to_string()),
+        failed_step_index: (fail > 0 && !cancelled).then_some(0),
+        failed_step_name: (fail > 0 && !cancelled).then(|| "失败步骤".to_string()),
         meta_json: None,
     }
 }
@@ -138,6 +141,8 @@ async fn run_history_filters_paginates_and_tracks_recovery() {
             batch_id: None,
             environment_id: None,
             status: None,
+            failure_kind: None,
+            recovery: None,
             from: None,
             to: None,
             page: 1,
@@ -164,6 +169,8 @@ async fn run_history_filters_paginates_and_tracks_recovery() {
             batch_id: None,
             environment_id: None,
             status: None,
+            failure_kind: None,
+            recovery: None,
             from: None,
             to: None,
             page: 3,
@@ -186,6 +193,8 @@ async fn run_history_filters_paginates_and_tracks_recovery() {
             batch_id: None,
             environment_id: None,
             status: None,
+            failure_kind: None,
+            recovery: None,
             from: None,
             to: None,
             page: 1,
@@ -208,6 +217,8 @@ async fn run_history_filters_paginates_and_tracks_recovery() {
             batch_id: None,
             environment_id: Some(env),
             status: Some("ok".into()),
+            failure_kind: None,
+            recovery: None,
             from: None,
             to: None,
             page: 1,
@@ -231,6 +242,8 @@ async fn run_history_filters_paginates_and_tracks_recovery() {
             batch_id: Some(batch),
             environment_id: None,
             status: None,
+            failure_kind: None,
+            recovery: None,
             from: None,
             to: None,
             page: 1,
@@ -255,6 +268,8 @@ async fn run_history_filters_paginates_and_tracks_recovery() {
             batch_id: None,
             environment_id: None,
             status: Some("fail".into()),
+            failure_kind: None,
+            recovery: None,
             from: None,
             to: None,
             page: 1,
@@ -266,6 +281,107 @@ async fn run_history_filters_paginates_and_tracks_recovery() {
     assert_eq!(fails.rows.len(), 1);
     assert!(fails.rows[0].recovered, "失败后已有成功运行应标记已修复");
     assert_eq!(fails.rows[0].failure_kind.as_deref(), Some("assertion"));
+    assert_eq!(fails.rows[0].failed_step_index, Some(0));
+    assert_eq!(fails.rows[0].failed_step_name.as_deref(), Some("失败步骤"));
+
+    // 失败分类筛选：非取消的失败行 2 条（订单 + 根目录场景），含失败步骤定位。
+    let by_kind = repo::list_run_history(
+        &db,
+        &repo::RunHistoryFilter {
+            project_id: project.id,
+            scenario_id: None,
+            folder_ids: None,
+            uncategorized: false,
+            suite_id: None,
+            batch_id: None,
+            environment_id: None,
+            status: None,
+            failure_kind: Some("assertion".into()),
+            recovery: None,
+            from: None,
+            to: None,
+            page: 1,
+            page_size: 20,
+        },
+    )
+    .await
+    .unwrap();
+    assert_eq!(by_kind.total, 2);
+    assert!(by_kind
+        .rows
+        .iter()
+        .all(|r| r.failure_kind.as_deref() == Some("assertion")));
+    // 未知分类：空页。
+    let no_kind = repo::list_run_history(
+        &db,
+        &repo::RunHistoryFilter {
+            project_id: project.id,
+            scenario_id: None,
+            folder_ids: None,
+            uncategorized: false,
+            suite_id: None,
+            batch_id: None,
+            environment_id: None,
+            status: None,
+            failure_kind: Some("script".into()),
+            recovery: None,
+            from: None,
+            to: None,
+            page: 1,
+            page_size: 20,
+        },
+    )
+    .await
+    .unwrap();
+    assert_eq!(no_kind.total, 0);
+
+    // 修复状态筛选：已修复 = 订单场景失败行；仍失败 = 根目录场景失败行。
+    let recovered = repo::list_run_history(
+        &db,
+        &repo::RunHistoryFilter {
+            project_id: project.id,
+            scenario_id: None,
+            folder_ids: None,
+            uncategorized: false,
+            suite_id: None,
+            batch_id: None,
+            environment_id: None,
+            status: None,
+            failure_kind: None,
+            recovery: Some("recovered".into()),
+            from: None,
+            to: None,
+            page: 1,
+            page_size: 20,
+        },
+    )
+    .await
+    .unwrap();
+    assert_eq!(recovered.total, 1);
+    assert!(recovered.rows[0].recovered);
+    let unrecovered = repo::list_run_history(
+        &db,
+        &repo::RunHistoryFilter {
+            project_id: project.id,
+            scenario_id: None,
+            folder_ids: None,
+            uncategorized: false,
+            suite_id: None,
+            batch_id: None,
+            environment_id: None,
+            status: None,
+            failure_kind: None,
+            recovery: Some("unrecovered".into()),
+            from: None,
+            to: None,
+            page: 1,
+            page_size: 20,
+        },
+    )
+    .await
+    .unwrap();
+    assert_eq!(unrecovered.total, 1);
+    assert_eq!(unrecovered.rows[0].scenario_id, s_root.id);
 
     // 套件筛选：当前仍属于该套件的场景运行。
     let suite = TestSuite {
@@ -301,6 +417,8 @@ async fn run_history_filters_paginates_and_tracks_recovery() {
             batch_id: None,
             environment_id: None,
             status: None,
+            failure_kind: None,
+            recovery: None,
             from: None,
             to: None,
             page: 1,
@@ -324,6 +442,8 @@ async fn run_history_filters_paginates_and_tracks_recovery() {
             batch_id: None,
             environment_id: None,
             status: None,
+            failure_kind: None,
+            recovery: None,
             from: Some(Utc::now() + Duration::minutes(5)),
             to: None,
             page: 1,
@@ -359,6 +479,8 @@ async fn run_history_is_immutable_across_reruns() {
             batch_id: None,
             environment_id: None,
             status: None,
+            failure_kind: None,
+            recovery: None,
             from: None,
             to: None,
             page: 1,
@@ -374,4 +496,67 @@ async fn run_history_is_immutable_across_reruns() {
         .unwrap();
     assert_eq!(old.fail_count, 0);
     assert_eq!(old.scenario_name, "场景");
+    // 失败步骤定位随历史行落库并回读（新旧行互不覆盖）。
+    let rerun = repo::get_scenario_run(&db, second.id)
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(rerun.failed_step_name.as_deref(), Some("失败步骤"));
+    assert_eq!(rerun.failed_step_index, Some(0));
+}
+
+#[tokio::test]
+async fn run_history_trend_buckets_by_day_and_hour() {
+    let db = pool().await;
+    let project = repo::create_project(&db, "趋势", "").await.unwrap();
+    let s = scenario(project.id, None, "趋势场景");
+    repo::save_scenario(&db, &s).await.unwrap();
+
+    // helper 的 finished_at = now + 2 * offset 分钟：两天前一条成功、当天一条失败。
+    repo::save_scenario_run(&db, &run(&s, -1440, None, 3, 0, false, "manual", None))
+        .await
+        .unwrap();
+    repo::save_scenario_run(&db, &run(&s, 0, None, 1, 1, false, "manual", None))
+        .await
+        .unwrap();
+
+    let filter = repo::RunHistoryFilter {
+        project_id: project.id,
+        scenario_id: None,
+        folder_ids: None,
+        uncategorized: false,
+        suite_id: None,
+        batch_id: None,
+        environment_id: None,
+        status: None,
+        failure_kind: None,
+        recovery: None,
+        from: None,
+        to: None,
+        page: 1,
+        page_size: 20,
+    };
+
+    let day = repo::run_history_trend(&db, &filter, "day").await.unwrap();
+    assert_eq!(day.len(), 2, "两个不同的 UTC 日桶");
+    assert_eq!(day[0].bucket.len(), 10, "day 桶键 = YYYY-MM-DD");
+    assert!(day[0].bucket < day[1].bucket, "桶键升序（旧→新）");
+    assert_eq!(day[0].total, 1);
+    assert_eq!(day[0].ok_count, 1);
+    assert_eq!(day[1].total, 1);
+    assert_eq!(day[1].fail_count, 1);
+
+    let hour = repo::run_history_trend(&db, &filter, "hour").await.unwrap();
+    let total: i64 = hour.iter().map(|b| b.total).sum();
+    assert_eq!(total, 2, "hour 桶总数守恒");
+    assert!(hour.iter().all(|b| b.bucket.contains(":00")));
+
+    // 筛选透传：只看成功 → 失败桶消失。
+    let mut ok_filter = filter.clone();
+    ok_filter.status = Some("ok".into());
+    let day_ok = repo::run_history_trend(&db, &ok_filter, "day")
+        .await
+        .unwrap();
+    assert_eq!(day_ok.len(), 1);
+    assert_eq!(day_ok[0].ok_count, 1);
 }

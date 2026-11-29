@@ -1981,6 +1981,8 @@ async fn execute_scenario(
         // 同一份 results_json 会被 get_run_result / get_step_result 回读给 AI。
         redact_endpoint_result(r);
     }
+    // 失败分类与失败步骤定位（与 Tauri 侧 persist_scenario_run 同口径）。
+    let failed_step = miyo_test::failure::first_failed_step(&result.results);
     let record = miyo_core::model::ScenarioRun {
         id: uuid::Uuid::parse_str(run_id).unwrap_or_else(|_| uuid::Uuid::new_v4()),
         scenario_id: scenario.id,
@@ -2012,7 +2014,12 @@ async fn execute_scenario(
             "manual".into()
         },
         batch_id: None,
-        failure_kind: None,
+        failure_kind: failed_step.as_ref().map(|f| f.kind.to_string()),
+        failed_step_index: failed_step
+            .as_ref()
+            .and_then(|f| f.step_index)
+            .map(|i| i as i64),
+        failed_step_name: failed_step.as_ref().map(|f| f.name.clone()),
         // 矩阵行标注（数据驱动 / 环境维度），包装为 {"matrix": {...}}——
         // 与 Tauri 侧 meta.matrix 同形状（前端 detail.meta.matrix 单一读取路径）；
         // 单场景运行为 None。

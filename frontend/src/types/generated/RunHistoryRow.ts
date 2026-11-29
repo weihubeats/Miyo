@@ -33,6 +33,14 @@ started_at: string | null, finished_at: string, duration_ms: number | null, tota
  */
 failure_kind: string | null, 
 /**
+ * 首个失败步骤位次（迁移 0039；旧行 / 成功为 None）。
+ */
+failed_step_index: number | null, 
+/**
+ * 首个失败步骤名称（迁移 0039；旧行 / 成功为 None）。
+ */
+failed_step_name: string | null, 
+/**
  * 失败后是否已有更新的成功运行（「失败场景是否已修复」）。
  */
 recovered: boolean, };

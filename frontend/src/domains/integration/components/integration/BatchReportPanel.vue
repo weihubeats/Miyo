@@ -143,6 +143,15 @@ const currentName = computed(() => {
   return store.activeItems.find((i) => i.status === 'running')?.scenario_name ?? ''
 })
 
+/** 批次成功率 = 通过 / 已执行（通过 + 失败 + 跳过 + 取消；未执行不计入）。 */
+const batchSuccessRate = computed(() => {
+  const b = batch.value
+  if (!b) return '—'
+  const done = b.passed_count + b.failed_count + b.skipped_count + b.cancelled_count
+  if (done <= 0) return '—'
+  return `${Math.round((b.passed_count * 100) / done)}%`
+})
+
 async function onPause(): Promise<void> {
   try {
     const ok = await store.pauseBatch()
@@ -288,6 +297,11 @@ function close(): void {
             <span class="brp-count fail">{{ t('testSuite.statusFailedItem') }} {{ store.progress.failed }}</span>
             <span class="brp-count skip">{{ t('testSuite.statusSkipped') }} {{ store.progress.skipped }}</span>
             <span class="brp-count cancel">{{ t('testSuite.statusCancelledItem') }} {{ store.progress.cancelled }}</span>
+            <span class="brp-count accent">{{ t('testSuite.batchSuccessRate') }} {{ batchSuccessRate }}</span>
+            <span
+              v-if="batch.duration_ms != null"
+              class="brp-count"
+            >{{ t('testSuite.batchDuration') }} {{ formatDurationShort(batch.duration_ms) }}</span>
           </div>
 
           <p v-if="store.isRunning && currentName" class="brp-current">
@@ -509,6 +523,10 @@ function close(): void {
 
 .brp-count.fail {
   color: var(--danger);
+}
+
+.brp-count.accent {
+  color: var(--accent);
 }
 
 .brp-current {

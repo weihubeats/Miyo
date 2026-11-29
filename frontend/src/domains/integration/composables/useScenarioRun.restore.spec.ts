@@ -291,12 +291,13 @@ describe('useScenarioRun 引擎升级（phase 行过滤 + 生命周期 payload�
     await run.run()
     await vi.waitFor(() => expect(api.runScenario).toHaveBeenCalled())
     const calls = api.runScenario.mock.calls as unknown as [
-      { setup: { url: string }[]; teardown: unknown[]; teardownEnabled: boolean },
+      { setup: { url: string }[]; teardown: unknown[]; teardown_enabled: boolean },
     ][]
     const arg = calls[0]![0]
     expect(arg.setup).toHaveLength(1)
     expect(arg.setup[0]?.url).toBe('{{base_url}}/users')
-    expect(arg.teardownEnabled).toBe(false)
+    // 参数键与 Rust RunScenarioArgs（serde 默认 snake_case）一致。
+    expect(arg.teardown_enabled).toBe(false)
   })
 })
 

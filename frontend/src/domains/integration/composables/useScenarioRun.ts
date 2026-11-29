@@ -564,13 +564,13 @@ export function useScenarioRun(options: UseScenarioRunOptions) {
     try {
       const result = await api.runScenario({
         steps: built,
-        environmentId: store.activeEnvId,
-        stopOnFailure: stopOnFailure.value,
-        runId: runId.value,
-        scenarioId,
+        environment_id: store.activeEnvId,
+        stop_on_failure: stopOnFailure.value,
+        run_id: runId.value,
+        scenario_id: scenarioId,
         setup: lifecycleSetupPayload() as ApiLifecycleStep[],
         teardown: lifecycleTeardownPayload() as ApiLifecycleStep[],
-        teardownEnabled: lifecycleTeardownEnabled?.() ?? true,
+        teardown_enabled: lifecycleTeardownEnabled?.() ?? true,
       })
       finishRun(result, built)
     } catch (err) {
@@ -625,11 +625,11 @@ export function useScenarioRun(options: UseScenarioRunOptions) {
     try {
       const result = await api.runScenario({
         steps: subset,
-        environmentId: store.activeEnvId,
-        stopOnFailure: stopOnFailure.value,
-        runId: runId.value,
-        scenarioId,
-        initialVars,
+        environment_id: store.activeEnvId,
+        stop_on_failure: stopOnFailure.value,
+        run_id: runId.value,
+        scenario_id: scenarioId,
+        initial_vars: initialVars,
       })
       finishRun(result, subset)
     } catch (err) {
@@ -729,11 +729,11 @@ export function useScenarioRun(options: UseScenarioRunOptions) {
     try {
       const result = await api.runScenario({
         steps: built,
-        environmentId: store.activeEnvId,
-        stopOnFailure: false,
-        runId: runId.value,
-        scenarioId,
-        initialVars: initial,
+        environment_id: store.activeEnvId,
+        stop_on_failure: false,
+        run_id: runId.value,
+        scenario_id: scenarioId,
+        initial_vars: initial,
       })
       // 结果回填原位次：合并展示「原成功步 + 重跑步新结果」，变量池重跑值覆盖。
       const merged = [...res.results]
@@ -794,11 +794,11 @@ export function useScenarioRun(options: UseScenarioRunOptions) {
     try {
       const result = await api.runScenario({
         steps: built,
-        environmentId: store.activeEnvId,
-        stopOnFailure: meta.stopOnFailure ?? stopOnFailure.value,
-        runId: runId.value,
-        scenarioId,
-        initialVars,
+        environment_id: store.activeEnvId,
+        stop_on_failure: meta.stopOnFailure ?? stopOnFailure.value,
+        run_id: runId.value,
+        scenario_id: scenarioId,
+        initial_vars: initialVars,
       })
       finishRun(result, built)
     } catch (err) {

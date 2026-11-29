@@ -113,6 +113,7 @@ import type {
   RunTestBatchArgs,
   RunHistoryPage,
   RunHistoryArgs,
+  RunHistoryTrendBucket,
   BackupExportDoc,
   SeqCounter,
   ServiceCatalog,
@@ -530,13 +531,13 @@ export function useMiyoApi() {
       parallel?: boolean
       retry?: StepRetry | null
     }[]
-    environmentId?: string | null
-    stopOnFailure: boolean
-    runId: string
+    environment_id?: string | null
+    stop_on_failure: boolean
+    run_id: string
     /** 归属场景（提供则后端运行完成后自动落运行历史）。 */
-    scenarioId?: string | null
+    scenario_id?: string | null
     /** 初始变量（重跑失败步骤：传前次运行的 runtime 快照重建链路上下文）。 */
-    initialVars?: Record<string, string> | null
+    initial_vars?: Record<string, string> | null
     /** 生命周期：setup / teardown 步骤（形状同 steps）。 */
     setup?: {
       endpoint: Endpoint
@@ -555,7 +556,7 @@ export function useMiyoApi() {
       retry?: StepRetry | null
     }[]
     /** 自动清理开关（缺省 true）。 */
-    teardownEnabled?: boolean
+    teardown_enabled?: boolean
   }) => run(() => call<ScenarioRunResult>('run_scenario', { args }))
 
   /**
@@ -577,17 +578,17 @@ export function useMiyoApi() {
     }[]
     setup?: unknown[]
     teardown?: unknown[]
-    teardownEnabled?: boolean
+    teardown_enabled?: boolean
     rows: {
       key: string
       label: string
-      environmentId?: string | null
+      environment_id?: string | null
       vars?: Record<string, string> | null
     }[]
-    stopOnFailure?: boolean
-    groupId: string
-    scenarioId?: string | null
-    environmentId?: string | null
+    stop_on_failure?: boolean
+    group_id?: string
+    scenario_id?: string | null
+    environment_id?: string | null
   }) => run(() => call<MatrixRunOutcome>('run_scenario_matrix', { args }))
 
   /** 导出场景测试报告（HTML / JUnit XML / 统计 JSON）。 */
@@ -626,6 +627,10 @@ export function useMiyoApi() {
   /** 统一执行历史（筛选 + 分页 + 当前筛选聚合）。 */
   const listRunHistory = (args: RunHistoryArgs) =>
     run(() => call<RunHistoryPage>('list_run_history', { args }))
+
+  /** 执行历史成功率趋势（与历史页同筛选口径；bucket：day / hour）。 */
+  const listRunHistoryTrend = (args: RunHistoryArgs, bucket?: 'day' | 'hour') =>
+    run(() => call<RunHistoryTrendBucket[]>('run_history_trend', { args, bucket }))
 
   /** 项目级运行聚合统计（历史面板统计条：总数 / 成功 / 失败 / 取消）。 */
   const projectScenarioRunStats = (projectId: string) =>
@@ -678,8 +683,16 @@ export function useMiyoApi() {
     run(() => call<boolean>('cancel_test_batch', { batchId }))
 
   /** 项目最近批次列表（新→旧）。 */
-  const listTestBatches = (projectId: string, limit?: number) =>
-    run(() => call<TestRunBatch[]>('list_test_batches', { projectId, limit }))
+  const listTestBatches = (
+    projectId: string,
+    limit?: number,
+    suiteId?: string | null,
+    status?: string | null,
+    offset?: number,
+  ) =>
+    run(() =>
+      call<TestRunBatch[]>('list_test_batches', { projectId, limit, suiteId, status, offset }),
+    )
 
   /** 批次详情（批次 + 明细）。 */
   const getTestBatch = (id: string) =>
@@ -888,15 +901,15 @@ export function useMiyoApi() {
 
   /** 多格式文档导出：endpointId 为 null 时导出整个项目。 */
   const exportDocs = (args: {
-    projectId: string
-    endpointId: string | null
+    projectId?: string
+    endpointId?: string | null
     format: ExportFormat
   }) => run(() => call<ExportedDoc>('export_docs', args))
 
   /** 导出测试用例为冒烟测试文档：endpointId 为 null 时导出整个项目；includeResults 附带运行结果，runResults 为前端内存态运行元信息。 */
   const exportSmokeDocs = (args: {
-    projectId: string
-    endpointId: string | null
+    projectId?: string
+    endpointId?: string | null
     includeResults: boolean
     runResults?: Record<string, { status: number; durationMs: number }>
   }) => run(() => call<ExportedDoc>('export_smoke_docs', args))
@@ -1133,6 +1146,7 @@ export function useMiyoApi() {
     listRecentScenarioRuns,
     projectScenarioRunStats,
     listRunHistory,
+    listRunHistoryTrend,
     listTestSuites,
     saveTestSuite,
     deleteTestSuite,
@@ -1290,13 +1304,20 @@ export function useMiyoApi() {
     return invoke('plugin:miyo|ai_propose_fix', { runId, notes: notes ?? null })
   },
   async aiSaveScenarioDraft(args: {
-    scenarioId: string
+    scenarioId?: string
     base: unknown
     draft: unknown
     summary?: string | null
     source?: string | null
   }): Promise<string> {
-    return invoke('plugin:miyo|ai_save_scenario_draft', { args })
+    // 命令参数为平铺 camelCase（此前误用 { args } 包装导致参数全部丢失）。
+    return invoke('plugin:miyo|ai_save_scenario_draft', {
+      scenarioId: args.scenarioId ?? null,
+      base: args.base,
+      draft: args.draft,
+      summary: args.summary ?? null,
+      source: args.source ?? null,
+    })
   },
   async aiListScenarioDrafts(scenarioId: string, limit?: number): Promise<ScenarioDraftView[]> {
     return invoke('plugin:miyo|ai_list_scenario_drafts', { scenarioId, limit: limit ?? 20 })
