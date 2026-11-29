@@ -102,3 +102,8 @@ curl -s "https://api.github.com/repos/weihubeats/Miyo/actions/runs?branch=main&p
 5. 本地 `cargo clippy --all-targets` 不带 `-D warnings` → 测试代码里的未用变量
    只产生本地 warning，CI `-D warnings` 直接编译拒绝（root Test 步骤 ubuntu
    实证）；本地门禁必须照抄 CI 的 `-D warnings` 尾巴。
+6. 改动 miyo-tauri 命令层 DTO（ts_rs TS derive）后只重跑了根 workspace 的
+   miyo-core 绑定 → CI 的「Check TS bindings drift (miyo-tauri)」抓到漂移
+   （TestBatchDetail.ts 缺新字段）。miyo-tauri 有独立的
+   `cargo test --features ts --test ts_bindings`（导出 frontend/src/types/
+   generated/），凡命令层 DTO / CommandError 变更必须补跑并提交产物。
