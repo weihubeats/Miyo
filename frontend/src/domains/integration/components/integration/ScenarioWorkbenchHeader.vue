@@ -69,9 +69,6 @@ const saveStateClass = computed(() => {
 <template>
   <header class="wf-topbar">
     <div class="wf-topbar-left">
-      <span class="wf-scenario-icon" aria-hidden="true">
-        <Icon name="beaker" :size="14" />
-      </span>
       <IntegrationNavBar
         class="wf-back"
         :back-label="effectiveBackLabel"
@@ -80,14 +77,17 @@ const saveStateClass = computed(() => {
         @back="emit('back')"
       />
       <span class="wf-nav-slash" aria-hidden="true">/</span>
-      <input
-        :value="name"
-        class="wf-name"
-        type="text"
-        :placeholder="t('integration.editorNamePh')"
-        spellcheck="false"
-        @input="emit('update:name', ($event.target as HTMLInputElement).value)"
-      >
+      <span class="wf-name-box">
+        <Icon name="beaker" :size="13" class="wf-name-icon" :title="t('integration.title')" />
+        <input
+          :value="name"
+          class="wf-name"
+          type="text"
+          :placeholder="t('integration.editorNamePh')"
+          spellcheck="false"
+          @input="emit('update:name', ($event.target as HTMLInputElement).value)"
+        >
+      </span>
     </div>
 
     <Tabs
@@ -155,16 +155,17 @@ const saveStateClass = computed(() => {
   font-size: var(--fs-xxs);
 }
 
-.wf-scenario-icon {
+.wf-name-box {
   display: flex;
   align-items: center;
-  justify-content: center;
-  width: 24px;
-  height: 24px;
+  gap: 6px;
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.wf-name-icon {
   flex: none;
-  border-radius: var(--radius-sm);
-  background: var(--accent-tint);
-  color: var(--accent);
+  color: var(--text-3);
 }
 
 .wf-name {

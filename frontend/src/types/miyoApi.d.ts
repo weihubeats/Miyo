@@ -371,6 +371,10 @@ export interface RunHistoryRow {
   fail_count: number
   skipped_count: number
   failure_kind?: string | null
+  /** 首个失败步骤位次（启用步骤 0-based；旧行 / 成功为 null）。 */
+  failed_step_index?: number | null
+  /** 首个失败步骤名称（旧行 / 成功为 null）。 */
+  failed_step_name?: string | null
   /** 失败后是否已有更新的成功运行（失败已修复）。 */
   recovered: boolean
 }
@@ -386,6 +390,15 @@ export interface RunHistoryPage {
   page_size: number
 }
 
+/** 执行历史趋势分桶（成功率时间序列；bucket：day = YYYY-MM-DD（UTC） / hour = MM-DD HH:00）。 */
+export interface RunHistoryTrendBucket {
+  bucket: string
+  total: number
+  ok_count: number
+  fail_count: number
+  cancelled_count: number
+}
+
 /** 执行历史筛选入参（嵌套结构走 serde snake_case）。 */
 export interface RunHistoryArgs {
   project_id: string
@@ -397,6 +410,8 @@ export interface RunHistoryArgs {
   batch_id?: string | null
   environment_id?: string | null
   status?: string | null
+  /** 失败分类（http_request / http_status / assertion / extract / script / environment / timeout / other）。 */
+  failure_kind?: string | null
   from?: string | null
   to?: string | null
   page?: number
@@ -1368,6 +1383,8 @@ export interface TestRunBatch {
   suite_id?: string | null
   /** 重跑来源批次（失败重试 / 整批重跑都新建批次，不覆盖历史）。 */
   parent_batch_id?: string | null
+  /** 套件级变量上下文：串行时前一个场景提取的变量传入下一个场景。 */
+  pass_vars?: boolean
   environment_id?: string | null
   status: TestBatchStatus
   mode: TestBatchMode
@@ -1375,6 +1392,8 @@ export interface TestRunBatch {
   failure_policy: TestFailurePolicy
   retry_count: number
   skip_disabled: boolean
+  /** 套件级变量上下文开关（串行时前场景变量传入后场景）。 */
+  pass_vars: boolean
   total_count: number
   passed_count: number
   failed_count: number
@@ -1436,6 +1455,8 @@ export interface RunTestBatchArgs {
   skip_disabled?: boolean
   /** 重跑来源批次（失败重试 / 整批重跑）。 */
   parent_batch_id?: string | null
+  /** 套件级变量上下文：串行时前一个场景提取的变量传入下一个场景。 */
+  pass_vars?: boolean
 }
 
 /** 批次进度事件负载（事件 `miyo:test-batch-progress`）。 */

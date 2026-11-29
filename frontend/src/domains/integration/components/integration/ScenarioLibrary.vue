@@ -11,7 +11,7 @@
  * - 拖拽：场景拖入目录（含批量）、目录拖到其他目录 / 根级（防环）；
  * - 目录删除三策略：仅空目录 / 场景移到未分类 / 连场景删除（二次确认）。
  */
-import { computed, nextTick, onBeforeUnmount, provide, reactive, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { open as openDialog } from '@tauri-apps/plugin-dialog'
 import { useLocaleStore } from '@/stores/locale'
@@ -27,9 +27,7 @@ import { formatDateTime } from '@/utils/dateTime'
 import CustomSelect from '@/components/ui/CustomSelect.vue'
 import EmptyState from '@/components/ui/EmptyState.vue'
 import RunHistoryPanel from '@/domains/integration/components/integration/RunHistoryPanel.vue'
-import ScenarioFolderTree, {
-  type ScenarioDragState,
-} from '@/domains/integration/components/integration/ScenarioFolderTree.vue'
+import ScenarioTreePanel from '@/domains/integration/components/integration/ScenarioTreePanel.vue'
 import Icon from '@/components/ui/Icon.vue'
 import IconButton from '@/components/ui/IconButton.vue'
 import Modal from '@/components/ui/Modal.vue'
@@ -37,18 +35,14 @@ import SearchInput from '@/components/ui/SearchInput.vue'
 import Popconfirm from '@/components/ui/Popconfirm.vue'
 import { formatDurationShort } from '@/utils/format'
 import {
-  buildFolderTree,
   collectSubtreeIds,
   folderPath as folderPathOf,
   lastRunResult,
-  uncategorizedCount,
 } from '@/domains/integration/utils/folderTree'
 import type {
   Endpoint,
   MatrixRunOutcome,
   Scenario,
-  ScenarioFolder,
-  ScenarioFolderDeleteMode,
   ScenarioLibraryItem,
   ScenarioRunSummary,
   ScenarioStep,
@@ -159,24 +153,6 @@ const filtered = computed(() => {
   // 默认：收藏置顶（后端已按 favorite/sort_order 排序，这里保持稳定序）。
   return [...list].sort((a, b) => Number(!!b.favorite) - Number(!!a.favorite))
 })
-
-/** 目录树（场景数 / 执行状态汇总）。 */
-const treeNodes = computed(() => buildFolderTree(store.folders, store.libraryItems))
-const uncategorizedTotal = computed(() => uncategorizedCount(store.folders, store.libraryItems))
-
-const expanded = computed(() => view.expandedFolders)
-function toggleFolder(id: string): void {
-  const set = new Set(view.expandedFolders)
-  if (set.has(id)) set.delete(id)
-  else set.add(id)
-  view.expandedFolders = [...set]
-}
-
-const canMoveFolderFn = (folderId: string, parentId: string | null): boolean => {
-  if (parentId === null) return true
-  const ids = collectSubtreeIds(store.folders, folderId)
-  return !ids.has(parentId)
-}
 
 // ---------- 多选 ----------
 const selectedIds = computed(() => new Set(store.selectedScenarioIds))
@@ -404,149 +380,17 @@ async function confirmRename(): Promise<void> {
   }
 }
 
-// ---------- 目录 CRUD ----------
-const folderModalOpen = ref(false)
-const folderModalMode = ref<'create' | 'rename'>('create')
-const folderNameInput = ref('')
-const folderParentId = ref<string | null>(null)
-const folderRenameTarget = ref<ScenarioFolder | null>(null)
-
+/** 工具栏「新建文件夹」：打开树面板的行内新建（逻辑在 ScenarioTreePanel）。 */
+const folderTreeRef = ref<InstanceType<typeof ScenarioTreePanel> | null>(null)
 function openCreateFolder(parentId: string | null): void {
-  folderModalMode.value = 'create'
-  folderParentId.value = parentId
-  folderRenameTarget.value = null
-  folderNameInput.value = ''
-  folderModalOpen.value = true
+  folderTreeRef.value?.openCreateFolder(parentId)
 }
 
-function openRenameFolder(folder: ScenarioFolder): void {
-  folderModalMode.value = 'rename'
-  folderRenameTarget.value = folder
-  folderNameInput.value = folder.name
-  folderModalOpen.value = true
-}
-
-/** 同级下一个排序号（新建目录追加到末尾）。 */
-function nextFolderSortOrder(parentId: string | null): number {
-  const siblings = store.folders.filter((f) => (f.parent_id ?? null) === parentId)
-  return siblings.reduce((max, f) => Math.max(max, f.sort_order + 1), 0)
-}
-
-async function confirmFolderModal(): Promise<void> {
-  const name = folderNameInput.value.trim()
-  if (!name) return
-  const now = new Date().toISOString()
-  try {
-    if (folderModalMode.value === 'create') {
-      const folder: ScenarioFolder = {
-        id: crypto.randomUUID(),
-        project_id: store.projectId ?? '',
-        parent_id: folderParentId.value,
-        name,
-        sort_order: nextFolderSortOrder(folderParentId.value),
-        created_at: now,
-        updated_at: now,
-      }
-      await api.saveScenarioFolder(folder)
-      // 新建后展开父级，便于看到新目录。
-      if (folderParentId.value && !view.expandedFolders.includes(folderParentId.value)) {
-        view.expandedFolders = [...view.expandedFolders, folderParentId.value]
-      }
-      toast.success(t('integration.folderCreated', { name }))
-    } else {
-      const target = folderRenameTarget.value
-      if (!target) return
-      await api.saveScenarioFolder({ ...target, name, updated_at: now })
-      toast.success(t('integration.folderRenamed'))
-    }
-    folderModalOpen.value = false
-    await store.refreshLibrary()
-  } catch (err) {
-    toast.error(t('integration.folderMoveFail'), { message: errorText(err) })
-  }
-}
-
-// ---------- 目录删除（三策略） ----------
-const folderDeleteOpen = ref(false)
-const folderDeleteTarget = ref<ScenarioFolder | null>(null)
-const folderDeleteMode = ref<ScenarioFolderDeleteMode>('keep')
-const folderDeleteCount = ref(0)
-const cascadeConfirmed = ref(false)
-
-const folderDeleteSubtreeCount = computed(() => {
-  const target = folderDeleteTarget.value
-  if (!target) return 0
-  const ids = collectSubtreeIds(store.folders, target.id)
-  return store.libraryItems.filter((s) => s.folder_id && ids.has(s.folder_id)).length
-})
-
-function openDeleteFolder(folder: ScenarioFolder): void {
-  folderDeleteTarget.value = folder
-  folderDeleteCount.value = 0
-  folderDeleteMode.value = 'keep'
-  cascadeConfirmed.value = false
-  folderDeleteOpen.value = true
-}
-
-watch(folderDeleteOpen, (open) => {
-  if (!open || !folderDeleteTarget.value) return
-  folderDeleteCount.value = folderDeleteSubtreeCount.value
-  if (folderDeleteCount.value === 0) folderDeleteMode.value = 'empty'
-})
-
-async function confirmDeleteFolder(): Promise<void> {
-  const target = folderDeleteTarget.value
-  if (!target) return
-  if (folderDeleteMode.value === 'cascade' && !cascadeConfirmed.value) return
-  // 删除前先记下子树：选中的是后代目录时也要回到「全部场景」（否则筛选悬空）。
-  const deletedIds = collectSubtreeIds(store.folders, target.id)
-  try {
-    const outcome = await api.deleteScenarioFolder(target.id, folderDeleteMode.value)
-    folderDeleteOpen.value = false
-    const selected = folderFilter.value
-    if (selected && selected !== '' && deletedIds.has(selected)) folderFilter.value = null
-    if (outcome.deletedScenarios > 0) {
-      toast.success(
-        t('integration.folderDeletedScenarios', {
-          n: outcome.deletedFolders,
-          scenarios: outcome.deletedScenarios,
-        }),
-      )
-    } else {
-      toast.success(
-        t('integration.folderDeleted', {
-          n: outcome.deletedFolders,
-          moved: outcome.movedScenarios,
-        }),
-      )
-    }
-    store.clearSelection()
-    await store.refreshLibrary()
-  } catch (err) {
-    toast.error(t('integration.folderMoveFail'), { message: errorText(err) })
-  }
-}
-
-async function moveFolderTo(id: string, parentId: string | null): Promise<void> {
-  try {
-    await api.moveScenarioFolder(id, parentId, null)
-    if (parentId && !view.expandedFolders.includes(parentId)) {
-      view.expandedFolders = [...view.expandedFolders, parentId]
-    }
-    await store.refreshLibrary()
-  } catch (err) {
-    toast.error(t('integration.folderMoveFail'), { message: errorText(err) })
-  }
-}
-
-// ---------- 拖拽（场景 → 目录） ----------
-const dragState = reactive<ScenarioDragState>({ kind: null, ids: [] })
-provide('scenarioDrag', dragState)
-
+/** 列表行拖拽负载（共享 store 状态；落点处理在 ScenarioTreePanel）。 */
 function onScenarioDragStart(e: DragEvent, s: ScenarioLibraryItem): void {
   const ids = selectedIds.value.has(s.id) ? store.selectedScenarioIds : [s.id]
-  dragState.kind = 'scenario'
-  dragState.ids = ids
+  store.scenarioDrag.kind = 'scenario'
+  store.scenarioDrag.ids = ids
   if (e.dataTransfer) {
     e.dataTransfer.effectAllowed = 'move'
     e.dataTransfer.setData('application/x-miyo-scenario', ids.join(','))
@@ -554,26 +398,8 @@ function onScenarioDragStart(e: DragEvent, s: ScenarioLibraryItem): void {
 }
 
 function onScenarioDragEnd(): void {
-  dragState.kind = null
-  dragState.ids = []
-}
-
-async function onDropScenarios(folderId: string | null): Promise<void> {
-  const ids = dragState.ids.length ? [...dragState.ids] : []
-  dragState.kind = null
-  dragState.ids = []
-  if (!ids.length) return
-  try {
-    const moved = await api.moveScenarios(ids, folderId)
-    toast.success(t('integration.folderMoved', { n: moved }))
-    store.clearSelection()
-    if (folderId && !view.expandedFolders.includes(folderId)) {
-      view.expandedFolders = [...view.expandedFolders, folderId]
-    }
-    await store.refreshLibrary()
-  } catch (err) {
-    toast.error(t('integration.folderMoveFail'), { message: errorText(err) })
-  }
+  store.scenarioDrag.kind = null
+  store.scenarioDrag.ids = []
 }
 
 // ---------- 批量操作 ----------
@@ -691,11 +517,6 @@ function batchRun(): void {
   suites.openRunDialog({ scenario_ids: targets.map((s) => s.id) })
 }
 
-/** 文件夹批量执行入口：目录（含子目录）内全部场景走同一批次表。 */
-function runFolder(folderId: string): void {
-  suites.openRunDialog({ folder_id: folderId })
-}
-
 // ---------- 单场景直接运行（列表快捷执行） ----------
 /** 步骤物化（引用式 → 内联请求；与矩阵运行同一套组装）。 */
 function materializeSteps(steps: ScenarioStep[] | undefined): unknown[] {
@@ -766,10 +587,10 @@ async function runScenarioNow(item: ScenarioLibraryItem): Promise<boolean> {
       steps,
       setup,
       teardown,
-      teardownEnabled: s.teardown_enabled ?? true,
-      stopOnFailure: false,
-      runId: crypto.randomUUID(),
-      scenarioId: s.id,
+      teardown_enabled: s.teardown_enabled ?? true,
+      stop_on_failure: false,
+      run_id: crypto.randomUUID(),
+      scenario_id: s.id,
     })
     return result.results.every((r) => r.ok || r.cancelled)
   } catch (err) {
@@ -888,11 +709,11 @@ async function runMatrix(item: ScenarioLibraryItem, mode: 'data' | 'environment'
       steps,
       setup: [],
       teardown: [],
-      teardownEnabled: s.teardown_enabled ?? true,
+      teardown_enabled: s.teardown_enabled ?? true,
       rows,
-      stopOnFailure: false,
-      groupId: crypto.randomUUID(),
-      scenarioId: s.id,
+      stop_on_failure: false,
+      group_id: crypto.randomUUID(),
+      scenario_id: s.id,
     })
     const failed = outcome.total - outcome.okRows
     matrixProgress.value = null
@@ -990,23 +811,8 @@ async function onImport(): Promise<void> {
 <template>
   <div class="lib-root">
     <!-- 左侧：业务目录树（多级文件夹） -->
-    <ScenarioFolderTree
-      :nodes="treeNodes"
-      :selected-id="folderFilter"
-      :expanded="expanded"
-      :total-count="store.libraryItems.length"
-      :uncategorized="uncategorizedTotal"
-      :filtered-count="filtered.length"
-      :can-move-folder="canMoveFolderFn"
-      @select="(id) => (folderFilter = id)"
-      @toggle="toggleFolder"
-      @create="openCreateFolder"
-      @rename="openRenameFolder"
-      @remove="openDeleteFolder"
-      @run="runFolder"
-      @move-folder="moveFolderTo"
-      @drop-scenarios="onDropScenarios"
-    />
+    <!-- 左侧：业务目录树面板（目录 CRUD / 删除确认 / 拖拽落点内聚） -->
+    <ScenarioTreePanel ref="folderTreeRef" />
 
     <!-- 右侧：工具栏 + 场景列表 -->
     <div class="lib-content">
@@ -1365,81 +1171,6 @@ async function onImport(): Promise<void> {
       @open-run="onHistoryOpenRun"
     />
 
-    <!-- 目录新建 / 重命名 -->
-    <Modal
-      v-model:open="folderModalOpen"
-      :title="folderModalMode === 'create' ? t('integration.folderNew') : t('integration.folderRename')"
-      width="380px"
-    >
-      <input
-        v-model="folderNameInput"
-        class="miyo-input"
-        :placeholder="t('integration.folderNamePh')"
-        @keydown.enter="confirmFolderModal"
-      />
-      <template #footer>
-        <button class="miyo-btn miyo-btn-sm" type="button" @click="folderModalOpen = false">
-          {{ t('common.cancel') }}
-        </button>
-        <button
-          class="miyo-btn miyo-btn-sm miyo-btn-primary"
-          type="button"
-          :disabled="!folderNameInput.trim()"
-          @click="confirmFolderModal"
-        >
-          {{ t('common.save') }}
-        </button>
-      </template>
-    </Modal>
-
-    <!-- 目录删除（三策略：仅空目录 / 场景移到未分类 / 连场景删除） -->
-    <Modal
-      v-model:open="folderDeleteOpen"
-      :title="t('integration.folderDeleteTitle', { name: folderDeleteTarget?.name ?? '' })"
-      width="440px"
-    >
-      <p class="lib-dialog-text">
-        {{ t('integration.folderDeleteBody', { count: folderDeleteCount }) }}
-      </p>
-      <div class="lib-radios">
-        <label class="lib-radio" :class="{ disabled: folderDeleteCount > 0 }">
-          <input v-model="folderDeleteMode" type="radio" value="empty" :disabled="folderDeleteCount > 0" />
-          <span>{{ t('integration.folderDeleteEmpty') }}</span>
-        </label>
-        <label class="lib-radio">
-          <input v-model="folderDeleteMode" type="radio" value="keep" />
-          <span>{{ t('integration.folderDeleteKeep') }}</span>
-        </label>
-        <label class="lib-radio" :class="{ disabled: folderDeleteCount === 0 }">
-          <input v-model="folderDeleteMode" type="radio" value="cascade" :disabled="folderDeleteCount === 0" />
-          <span>{{ t('integration.folderDeleteCascade', { count: folderDeleteCount }) }}</span>
-        </label>
-      </div>
-      <div v-if="folderDeleteMode === 'cascade'" class="lib-cascade">
-        <p class="lib-cascade-warn">
-          <Icon name="alert-triangle" :size="13" />
-          {{ t('integration.folderDeleteCascadeWarn') }}
-        </p>
-        <label class="lib-radio">
-          <input v-model="cascadeConfirmed" type="checkbox" />
-          <span>{{ t('integration.folderDeleteCascadeWarn') }}</span>
-        </label>
-      </div>
-      <template #footer>
-        <button class="miyo-btn miyo-btn-sm" type="button" @click="folderDeleteOpen = false">
-          {{ t('common.cancel') }}
-        </button>
-        <button
-          class="miyo-btn miyo-btn-sm"
-          :class="folderDeleteMode === 'cascade' ? 'lib-btn-danger' : 'miyo-btn-primary'"
-          type="button"
-          :disabled="folderDeleteMode === 'cascade' && !cascadeConfirmed"
-          @click="confirmDeleteFolder"
-        >
-          {{ t('common.delete') }}
-        </button>
-      </template>
-    </Modal>
 
     <!-- 场景重命名 -->
     <Modal v-model:open="renameOpen" :title="t('integration.libRename')" width="380px">
@@ -1987,32 +1718,6 @@ async function onImport(): Promise<void> {
   line-height: 1.6;
 }
 
-.lib-radios {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-}
-
-.lib-radio {
-  display: flex;
-  align-items: flex-start;
-  gap: 7px;
-  font-size: var(--fs-xs);
-  color: var(--text-2);
-  cursor: pointer;
-  line-height: 1.5;
-}
-
-.lib-radio.disabled {
-  opacity: 0.45;
-  cursor: not-allowed;
-}
-
-.lib-radio input {
-  margin: 2px 0 0;
-  flex: none;
-  accent-color: var(--accent);
-}
 
 .lib-cascade {
   margin-top: 10px;

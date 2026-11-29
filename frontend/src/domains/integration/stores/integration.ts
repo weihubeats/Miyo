@@ -17,7 +17,9 @@ import { ref, type Ref } from 'vue'
 import { defineStore } from 'pinia'
 import { useMiyoApi } from '@/composables/useMiyoApi'
 import { useWorkspaceStore } from '@/stores/workspace'
+import { reactive } from 'vue'
 import type { Project, ScenarioFolder, ScenarioLibraryItem } from '@/types/miyoApi.d'
+import type { ScenarioDragState } from '@/domains/integration/components/integration/ScenarioFolderTree.vue'
 
 /** 场景库列表视图状态（搜索 / 筛选 / 排序 / 滚动位置）。
  *  进编辑器再返回不丢（useGoBack 导航规范场景 A 的落实——状态由本 store
@@ -82,6 +84,10 @@ export const useIntegrationStore = defineStore('integration', () => {
   const libraryLoading = ref(false)
   /** 列表态页签：场景库 / 测试套件（返回列表时保持离开前的页签）。 */
   const listTab = ref<'library' | 'suites' | 'history'>('library')
+
+  /** 场景拖拽负载（列表行 / 目录树叶子 → 目录落点）：列表态与编辑态的
+   * 目录树共享同一份（provide/inject 跨不了兄弟组件，放 store）。 */
+  const scenarioDrag = reactive<ScenarioDragState>({ kind: null, ids: [] })
 
   /** 列表视图状态（搜索 / 筛选 / 排序 / 滚动位置；随 store 跨路由存活）。 */
   const libraryView = ref<ScenarioLibraryViewState>({
@@ -210,6 +216,7 @@ export const useIntegrationStore = defineStore('integration', () => {
     libraryLoading,
     listTab,
     libraryView,
+    scenarioDrag,
     folders,
     selectedScenarioIds,
     activeScenarioId,

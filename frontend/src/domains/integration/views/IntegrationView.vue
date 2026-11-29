@@ -32,6 +32,7 @@ import TestSuitePanel from '@/domains/integration/components/integration/TestSui
 import BatchRunDialog from '@/domains/integration/components/integration/BatchRunDialog.vue'
 import BatchReportPanel from '@/domains/integration/components/integration/BatchReportPanel.vue'
 import WorkflowEditor from '@/domains/integration/components/integration/WorkflowEditor.vue'
+import ScenarioTreePanel from '@/domains/integration/components/integration/ScenarioTreePanel.vue'
 import ExecutionHistoryView from '@/domains/integration/views/ExecutionHistoryView.vue'
 import { useTestSuitesStore } from '@/domains/integration/stores/testSuites'
 import type { TestBatchProgressEvent } from '@/types/miyoApi.d'
@@ -80,7 +81,32 @@ function onEditorBack(): void {
   const origin = batchOriginId.value
   batchOriginId.value = null
   store.backToLibrary()
+  // 编辑态点页签的挂起目标：回列表后直接落到目标页签。
+  if (pendingTab) {
+    listTab.value = pendingTab
+    pendingTab = null
+  }
   if (origin) void suites.openBatch(origin)
+}
+
+/** 顶栏返回（唯一返回入口的分流）：编辑态先过编辑器脏确认（requestBack
+ *  内部无脏直接 emit back → onEditorBack；有脏弹确认，用户选「留下」则
+ *  不退出）；列表态走统一 goBack。 */
+function onHeaderBack(): void {
+  if (store.activeScenarioId) editorRef.value?.requestBack()
+  else goBack()
+}
+
+/** 编辑态点页签：记住目标页签，先过脏确认，返回列表后落到目标页签。 */
+let pendingTab: 'library' | 'suites' | 'history' | null = null
+function onTabSelect(v: string | number): void {
+  const tab = v as 'library' | 'suites' | 'history'
+  if (!store.activeScenarioId) {
+    listTab.value = tab
+    return
+  }
+  pendingTab = tab
+  editorRef.value?.requestBack()
 }
 
 /** 情境导航：默认「返回测试场景」；批次来源「返回批次详情」+ 祖先层级。 */
@@ -321,19 +347,22 @@ watch(
 
 <template>
   <div class="it-root">
+    <!-- 顶栏常驻（列表态 / 编辑态同骨架）：编辑态保留页签与项目选择器，
+         环境选择器由工作台头部承载（避免双份）。返回钮编辑态接管为
+         「编辑器脏确认 → 回列表」，页签切换同样先过脏确认。 -->
+    <!-- 编辑态隐藏顶栏返回（工作台头部的「返回测试场景」承担，走脏确认） -->
     <PageHeader
-      v-if="!store.activeScenarioId"
       :title="t('integration.title')"
+      :hide-back="!!store.activeScenarioId"
       :back-title="backHint"
-      @back="goBack"
+      @back="onHeaderBack"
     >
       <template #actions>
         <SegmentedControl
-          v-if="!store.activeScenarioId"
-          :model-value="listTab"
+          :model-value="store.activeScenarioId ? 'library' : listTab"
           :options="listTabOptions"
           size="sm"
-          @update:model-value="(v: string) => (listTab = v as 'library' | 'suites' | 'history')"
+          @update:model-value="onTabSelect"
         />
         <CustomSelect
           class="it-project"
@@ -344,16 +373,24 @@ watch(
           :pop-min-width="220"
           @update:model-value="onSelectProject"
         />
-        <EnvironmentSelector variant="group" />
+        <EnvironmentSelector v-if="!store.activeScenarioId" variant="group" />
       </template>
     </PageHeader>
-    <main class="it-body">
-      <!-- :key 强制换场景时重建实例：编辑器以 props.scenarioId 一次性捕获
-           场景上下文，复用实例会串场景（运行历史记错归属）。 -->
+    <main class="it-body" :class="{ 'it-body-editor': !!store.activeScenarioId }">
+      <!-- 编辑态：左侧业务目录树常驻（点叶子直接切换编辑场景，
+           对齐接口编辑器「左树 + 右编辑区」布局；:key 强制换场景时重建
+           实例——编辑器以 props.scenarioId 一次性捕获场景上下文）。 -->
+      <ScenarioTreePanel
+        v-if="store.activeScenarioId"
+        class="it-editor-tree"
+        :active-scenario-id="store.activeScenarioId"
+        editor
+      />
       <WorkflowEditor
         v-if="store.activeScenarioId"
         ref="editorRef"
         :key="store.activeScenarioId"
+        class="it-editor-main"
         :scenario-id="store.activeScenarioId"
         :back-label="editorBackLabel"
         :parent-crumbs="editorParentCrumbs"
@@ -388,6 +425,34 @@ watch(
 </template>
 
 <style scoped>
+.it-body-editor {
+  flex-direction: row;
+  align-items: stretch;
+}
+
+/* 编辑态左侧目录树：与列表态同宽，独立滚动 */
+.it-editor-tree {
+  flex: none;
+  width: 232px;
+  min-height: 0;
+  overflow-y: auto;
+  border-right: 1px solid var(--border);
+  background: var(--bg-panel);
+}
+
+.it-editor-tree :deep(.sft-root) {
+  flex: 1;
+  width: auto;
+  border-right: none;
+}
+
+.it-editor-main {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+
 .it-root {
   display: flex;
   flex-direction: column;
