@@ -2,6 +2,26 @@
 
 版本变化速览（完整提交记录见 `git log`，发版流程见 `docs/RELEASE.md`）。
 
+## Unreleased（首屏路由自检，issue #192 第四轮）
+
+修复：
+
+- 首屏路由自检（`frontend/src/main.ts`）：用户实测「窗口正常、`frontend ready`
+  准时到达、rAF 心跳照常，窗口里却只有左上角品牌角标」——该角标只在
+  `route.matched` 为空时渲染，说明 Vue 挂载成功、**首屏路由组件从未解析出来**，
+  页面本来就没有内容可画，前三层黑屏兜底（首帧看门狗 / 渲染会话监控 / 心跳停滞）
+  全部命中不了。现在挂载前显式预取首屏 chunk（失败先原样重试一次），挂载后 4s
+  路由仍未解析则自动重载一次，仍失败则盖诊断卡片；不再出现「只有角标」的黑屏
+- 新增命令 `report_startup_failure`：首屏失败原因写进 `miyo.log` 与
+  `startup-failure-<时间>.txt`，首次上报弹原生框（页面画不出来时它仍可见），并把
+  主窗切回原生标题栏——无边框窗口在页面失效时连拖都拖不动（用户实测加
+  `MIYO_NATIVE_DECORATIONS=1` 后才「能移动窗口」）
+- 新增命令 `log_frontend_error` + `index.html` 的 `console.error` 转发：Release 包
+  没有 DevTools，前端报错现在会落进 `miyo.log`（每条截断 2KB、每进程最多 30 条）
+- 首帧看门狗让位：前端已自报启动失败时不再弹「界面加载超时」，避免两个框说不同的话
+- 兜底卡片拆成 `buildFallbackCard` / `renderFallback`（挂载前替换 `#app`）/
+  `reportStartupFailure`（挂载后覆盖一层），文案不再只归因「WebView2 过旧」
+
 ## Unreleased（集成测试场景目录）
 
 功能：
