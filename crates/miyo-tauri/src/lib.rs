@@ -584,6 +584,8 @@ pub mod plugin {
                 commands::log_tail,
                 commands::log_dir_path,
                 commands::render_heartbeat,
+                commands::report_startup_failure,
+                commands::log_frontend_error,
                 commands::get_log_retention_days,
                 commands::set_log_retention_days,
                 commands::cancel_load_test,

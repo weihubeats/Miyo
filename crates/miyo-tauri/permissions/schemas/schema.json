@@ -2119,6 +2119,18 @@
           "markdownDescription": "Denies the log_files command without any pre-configured scope."
         },
         {
+          "description": "Enables the log_frontend_error command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-log-frontend-error",
+          "markdownDescription": "Enables the log_frontend_error command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the log_frontend_error command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-log-frontend-error",
+          "markdownDescription": "Denies the log_frontend_error command without any pre-configured scope."
+        },
+        {
           "description": "Enables the log_tail command without any pre-configured scope.",
           "type": "string",
           "const": "allow-log-tail",
@@ -2789,6 +2801,18 @@
           "type": "string",
           "const": "deny-reorder-test-suite-items",
           "markdownDescription": "Denies the reorder_test_suite_items command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the report_startup_failure command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-report-startup-failure",
+          "markdownDescription": "Enables the report_startup_failure command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the report_startup_failure command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-report-startup-failure",
+          "markdownDescription": "Denies the report_startup_failure command without any pre-configured scope."
         },
         {
           "description": "Enables the reset_data_dir command without any pre-configured scope.",

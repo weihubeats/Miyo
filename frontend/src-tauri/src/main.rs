@@ -17,6 +17,14 @@
 //!    「安装 WebView2 / 关闭硬件加速 / 日志目录」三条可操作指引（不自动重载——
 //!    窗口里可能已有用户数据在途，重载有副作用）；
 //! 3. **就绪了也不算画出来了**：渲染会话监控 + 心跳停滞检测（见 [`shell_guard`]）。
+//!
+//! 第四轮（v0.0.69 之后的用户实测）：窗口、`frontend ready`、rAF 心跳全都正常，
+//! 但窗口里只有左上角品牌角标——那是 `App.vue` 在 `route.matched` 为空时才渲染的
+//! 悬浮元素，说明 **Vue 挂载成功、首屏路由组件却从未解析出来**。页面本来就没有
+//! 内容可画，前三层兜底全部命中不了。对应收口在 `frontend/src/main.ts` 的首屏
+//! 自检：预取首屏 chunk → 路由失败/超时先自动重载一次 → 仍失败则盖诊断卡片，
+//! 并经 `report_startup_failure` 把原因写进 `miyo.log` + `startup-failure-*.txt`，
+//! 同时弹原生框（页面画不出来时它仍可见）并补上原生标题栏（让窗口能拖动）。
 
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
@@ -182,6 +190,12 @@ fn spawn_first_frame_watchdog(app: tauri::AppHandle) {
     std::thread::spawn(move || {
         std::thread::sleep(std::time::Duration::from_secs(FRONTEND_READY_TIMEOUT_SECS));
         if FRONTEND_READY.load(Ordering::SeqCst) {
+            return;
+        }
+        // 前端已经自报启动失败（首屏视图没渲染出来）：它自己的原生框里带真实原因，
+        // 这里再弹一条「加载超时」只会让用户看到两个框、信息更少。
+        if miyo_tauri::commands::startup_failure_reported() {
+            tracing::warn!("frontend startup failure already reported, watchdog skipped");
             return;
         }
         let log_dir = miyo_storage::db::log_dir();

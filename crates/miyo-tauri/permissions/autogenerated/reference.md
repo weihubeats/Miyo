@@ -4238,6 +4238,32 @@ Denies the log_files command without any pre-configured scope.
 <tr>
 <td>
 
+`miyo-tauri:allow-log-frontend-error`
+
+</td>
+<td>
+
+Enables the log_frontend_error command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`miyo-tauri:deny-log-frontend-error`
+
+</td>
+<td>
+
+Denies the log_frontend_error command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
 `miyo-tauri:allow-log-tail`
 
 </td>
@@ -5687,6 +5713,32 @@ Enables the reorder_test_suite_items command without any pre-configured scope.
 <td>
 
 Denies the reorder_test_suite_items command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`miyo-tauri:allow-report-startup-failure`
+
+</td>
+<td>
+
+Enables the report_startup_failure command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`miyo-tauri:deny-report-startup-failure`
+
+</td>
+<td>
+
+Denies the report_startup_failure command without any pre-configured scope.
 
 </td>
 </tr>

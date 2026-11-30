@@ -88,14 +88,135 @@ pub fn export_database_without_ui(
 /// 文件名固定 `blank-screen-<本地时间>.txt`，不参与日志清理（不是 `miyo.log.*` 前缀），
 /// 用户可直接把整个文件发出来。
 pub fn write_blank_screen_report(body: &str) -> Option<std::path::PathBuf> {
+    write_diagnostic_report("blank-screen", body)
+}
+
+/// 诊断文件落盘（`<prefix>-<本地时间>.txt`，日志目录）。
+///
+/// 不参与日志滚动清理：用户点不动界面时，这是唯一能带出来的证据。
+fn write_diagnostic_report(prefix: &str, body: &str) -> Option<std::path::PathBuf> {
     let dir = miyo_storage::db::log_dir();
     if std::fs::create_dir_all(&dir).is_err() {
         return None;
     }
     let stamp = chrono::Local::now().format("%Y%m%d-%H%M%S");
-    let path = dir.join(format!("blank-screen-{stamp}.txt"));
+    let path = dir.join(format!("{prefix}-{stamp}.txt"));
     std::fs::write(&path, body).ok()?;
     Some(path)
+}
+
+/// 本次进程是否已就启动失败弹过原生框（避免重试循环里反复弹）。
+static STARTUP_FAILURE_NOTIFIED: std::sync::atomic::AtomicBool =
+    std::sync::atomic::AtomicBool::new(false);
+
+/// 前端是否已就启动失败做过上报（供壳侧首帧看门狗让位，避免重复弹框）。
+static STARTUP_FAILURE_REPORTED: std::sync::atomic::AtomicBool =
+    std::sync::atomic::AtomicBool::new(false);
+
+/// 前端是否已上报过启动失败。
+pub fn startup_failure_reported() -> bool {
+    STARTUP_FAILURE_REPORTED.load(std::sync::atomic::Ordering::SeqCst)
+}
+
+/// 前端 `console.error` 转发（Release 包没有 DevTools，日志是唯一线索）。
+///
+/// 只写 `miyo.log`：不落诊断文件、不弹框——普通前端错误量不可控，弹框会把用户
+/// 正常使用打断。真正「界面没渲染出来」的故障走 [`report_startup_failure`]。
+#[tauri::command(rename_all = "camelCase")]
+pub async fn log_frontend_error(message: String) -> CommandResult<()> {
+    tracing::error!(target: "miyo::frontend", message = %message, "frontend console error");
+    Ok(())
+}
+
+/// 前端启动自检失败上报（issue #192 第四轮）。
+///
+/// 用户实测：窗口显示、`frontend ready` 准时到达、rAF 心跳照常，
+/// 但**只有左上角品牌角标可见**。角标只在 `route.matched.length === 0` 时渲染，
+/// 说明 Vue 挂载成功、路由首屏（懒加载 chunk）却始终没解析出来——页面本来就没有
+/// 内容可画，任何「画面冻结」类兜底都不可能命中。
+///
+/// 前端把原因（chunk 加载失败 / 模块顶层抛错 / 路由报错）通过本命令送到壳侧：
+/// 1. 写 `startup-failure-<时间>.txt`（含原因、平台、WebView 版本、日志目录）；
+/// 2. 首次上报弹**原生**对话框——页面画不出来时 rfd 的 Win32 MessageBox 仍可见，
+///    用户能把原因读出来 / 截图回传；
+/// 3. 打开原生标题栏：无边框窗口在页面失效时连拖都拖不动，这一步让窗口至少可用。
+#[tauri::command(rename_all = "camelCase")]
+pub async fn report_startup_failure(app: tauri::AppHandle, reason: String) -> CommandResult<()> {
+    use tauri::Manager;
+
+    STARTUP_FAILURE_REPORTED.store(true, std::sync::atomic::Ordering::SeqCst);
+    let log_dir = miyo_storage::db::log_dir();
+    let webview = tauri::webview_version().unwrap_or_else(|e| format!("unavailable: {e}"));
+    let app_version = app.package_info().version.to_string();
+    tracing::error!(
+        reason = %reason,
+        app_version = %app_version,
+        webview = %webview,
+        log_dir = %log_dir.display(),
+        "frontend reported a startup failure (blank window with no view)"
+    );
+
+    // 无边框窗口在页面失效时无法拖动：先补上原生标题栏，用户至少能移动/关闭。
+    if let Some(win) = app.get_webview_window("main") {
+        let _ = win.set_decorations(true);
+    }
+
+    let body = format!(
+        "Miyo 启动自检失败诊断\n\
+         ====================\n\
+         时间: {time}\n\
+         原因: {reason}\n\
+         应用版本: {app_version}\n\
+         平台: {os}/{arch}\n\
+         WebView: {webview}\n\
+         日志目录: {log_dir}\n\n\
+         说明: 前端已挂载但首屏视图没有渲染出来（窗口里通常只有左上角品牌角标）。\n\
+         请把本文件与同目录下的 miyo.log.* 一起发给开发者。",
+        time = chrono::Local::now().to_rfc3339(),
+        os = std::env::consts::OS,
+        arch = std::env::consts::ARCH,
+        log_dir = log_dir.display(),
+    );
+    let wrote = write_diagnostic_report("startup-failure", &body);
+    if let Some(path) = &wrote {
+        tracing::error!(path = %path.display(), "startup failure report written");
+    }
+
+    if STARTUP_FAILURE_NOTIFIED.swap(true, std::sync::atomic::Ordering::SeqCst) {
+        return Ok(());
+    }
+
+    let report_hint = match &wrote {
+        Some(path) => format!("诊断文件：{}\n", path.display()),
+        None => String::new(),
+    };
+    let msg = format!(
+        "Miyo 界面没有渲染出来（窗口可能一片黑，只有左上角角标）。\n\n\
+         原因：{reason}\n\n\
+         {report_hint}日志目录：\n{}\n\n\
+         已尝试恢复原生标题栏，窗口现在可以拖动。\n\
+         请把上面目录里的 miyo.log.* 与诊断文件发给开发者。",
+        log_dir.display()
+    );
+    // 对话框只在 Windows 上弹：rfd 在其它平台要求主线程，而本命令跑在异步
+    // 运行时线程上——那里弹框会崩。日志与诊断文件两条路各平台都写。
+    #[cfg(target_os = "windows")]
+    {
+        std::thread::spawn(move || {
+            let _ = rfd::MessageDialog::new()
+                .set_level(rfd::MessageLevel::Error)
+                .set_title("Miyo 界面未能加载")
+                .set_description(&msg)
+                .set_buttons(rfd::MessageButtons::Ok)
+                .show();
+        });
+    }
+    #[cfg(not(target_os = "windows"))]
+    {
+        let _ = &msg;
+    }
+
+    Ok(())
 }
 
 #[cfg(test)]
