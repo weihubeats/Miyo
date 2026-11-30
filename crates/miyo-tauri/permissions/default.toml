@@ -140,6 +140,8 @@ permissions = [
     "allow-log-tail",
     "allow-log-dir-path",
     "allow-render-heartbeat",
+    "allow-report-startup-failure",
+    "allow-log-frontend-error",
     "allow-get-log-retention-days",
     "allow-set-log-retention-days",
     "allow-grpc-list-services",
