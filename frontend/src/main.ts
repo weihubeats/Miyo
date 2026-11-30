@@ -46,7 +46,7 @@ useThemeStore(pinia).init()
 void bootstrap()
 
 async function bootstrap(): Promise<void> {
-  const boot = (window as unknown as { __MIYO_BOOT__?: { done?: () => void; fail?: (err: unknown) => void } }).__MIYO_BOOT__
+  const boot = bootBridge()
   try {
     // 等启动语言字典就绪再挂载：首帧即完整文案，不回落另一语言。
     // （模块顶层 await 会撞 es2020 构建目标，故放这里。）
@@ -54,6 +54,17 @@ async function bootstrap(): Promise<void> {
     // 插件系统引导：拉取已安装插件并激活启用项（异步，不阻塞首屏挂载；
     // 激活完成前导航区不含插件项——按需加载，未启用插件零字节拉取）。
     void usePluginManager(pinia).boot()
+    // 首屏视图先显式预取：懒加载 chunk 加载失败 / 模块顶层抛错时，错误会落进
+    // 首屏自检（→ 重载一次 → 可见的诊断卡片），而不是「Vue 挂载成功、路由永远
+    // 解析不出组件」——那种情况页面只剩左上角品牌角标，用户看到的就是一片黑
+    // （issue #192 Windows Server 2016 实测）。预取成功后路由 import 命中同一
+    // 模块，无额外开销。
+    try {
+      await preloadFirstView()
+    } catch (err) {
+      failFirstView(err)
+      return
+    }
     createApp(App)
       .use(pinia)
       .use(router)
@@ -63,9 +74,119 @@ async function bootstrap(): Promise<void> {
     boot?.done?.()
     reportFrontendReady()
     startRenderHeartbeat()
+    watchFirstView(router)
   } catch (err) {
     console.error('[miyo.bootstrap]', err)
     boot?.fail?.(err)
+  }
+}
+
+/** 首屏视图（`router/index.ts` 的 `/` → `/projects`）与超时阈值。 */
+const FIRST_VIEW_LOADER = () => import('@/domains/workspace/views/ProjectList.vue')
+const FIRST_VIEW_TIMEOUT_MS = 4000
+/** 首屏失败只自动重载一次（sessionStorage 标记，成功渲染后清除）。 */
+const FIRST_VIEW_RETRY_KEY = 'miyo.retry.first-view'
+
+/**
+ * `index.html` 内联脚本暴露的启动兜底桥（ES5 写，无框架依赖）。
+ *
+ * 三个入口：`done` 挂载成功交棒、`fail` 挂载前故障、`reportStartupFailure`
+ * 挂载后首屏视图没渲染出来（盖诊断卡片 + 上报壳侧）。
+ */
+type BootBridge = {
+  done?: () => void
+  fail?: (err: unknown) => void
+  reportStartupFailure?: (reason: string) => void
+}
+
+function bootBridge(): BootBridge {
+  return (window as unknown as { __MIYO_BOOT__?: BootBridge }).__MIYO_BOOT__ ?? {}
+}
+
+/** 预取首屏视图：把「chunk 加载失败」提前到挂载前，交给兜底卡片显示。 */
+async function preloadFirstView(): Promise<unknown> {
+  try {
+    return await FIRST_VIEW_LOADER()
+  } catch {
+    // 一次原样重试：WebView2 上 chunk 请求偶发失败（磁盘/安全软件拦截子资源、
+    // 自定义协议栈抖动），失败记录通常不会长期驻留，间隔一小段再取往往就成功。
+    await new Promise((resolve) => setTimeout(resolve, 300))
+    return FIRST_VIEW_LOADER()
+  }
+}
+
+/**
+ * 首屏渲染自检（issue #192 第三轮）。
+ *
+ * 用户实测的故障形态：窗口正常、`frontend ready` 准时到达、rAF 心跳照常，
+ * 但只有左上角品牌角标可见——`App.vue` 只在 `route.matched.length === 0` 时
+ * 渲染那个角标，说明 Vue 挂载成功而**路由首屏组件从未解析出来**。页面本来
+ * 就没有内容可画，任何「画面冻结」类兜底都不可能命中，只能在这里收口：
+ *
+ * 1. 路由报错 / 超时未解析 → 自动重载一次（chunk 请求偶发失败时重载即恢复）；
+ * 2. 仍失败 → 交给 `index.html` 盖诊断卡片，并把原因送壳侧写日志 + 弹原生框。
+ */
+function watchFirstView(r: typeof router): void {
+  let timer: number | undefined
+  const settle = (): void => {
+    if (timer !== undefined) window.clearTimeout(timer)
+    timer = undefined
+    clearFirstViewRetry()
+  }
+  r.afterEach(() => {
+    if (r.currentRoute.value.matched.length > 0) settle()
+  })
+  r.onError((err) => {
+    // 已经有界面时（运行期某次导航失败）不覆盖用户视图，只记日志。
+    if (r.currentRoute.value.matched.length > 0) {
+      console.error('[miyo.router] navigation failed', err)
+      return
+    }
+    failFirstView(err)
+  })
+  timer = window.setTimeout(() => {
+    if (r.currentRoute.value.matched.length > 0) return
+    failFirstView(
+      new Error(`first view route unresolved (path=${r.currentRoute.value.fullPath})`),
+    )
+  }, FIRST_VIEW_TIMEOUT_MS)
+  if (r.currentRoute.value.matched.length > 0) settle()
+}
+
+/** 首屏失败：先重载一次，再落诊断（卡片 + 壳侧日志 + 原生框）。 */
+function failFirstView(err: unknown): void {
+  const reason = err instanceof Error ? `${err.name}: ${err.message}` : String(err)
+  console.error('[miyo.startup] first view failed', err)
+  // 交棒给「挂载后」兜底：停掉 index.html 的 10 秒启动计时，避免两层兜底叠卡片。
+  bootBridge().done?.()
+  if (retryFirstViewOnce()) return
+  bootBridge().reportStartupFailure?.(reason)
+}
+
+/**
+ * 首屏失败时自动重载一次。
+ *
+ * WebView2 的 chunk 请求偶发失败（旧系统 / 虚拟机 / 安全软件拦截子资源）时，
+ * 重载一次往往就能恢复；sessionStorage 标记保证不会循环重载。
+ */
+function retryFirstViewOnce(): boolean {
+  try {
+    if (sessionStorage.getItem(FIRST_VIEW_RETRY_KEY)) return false
+    sessionStorage.setItem(FIRST_VIEW_RETRY_KEY, '1')
+    window.location.reload()
+    return true
+  } catch {
+    // 存储不可用：不重载，直接走诊断
+    return false
+  }
+}
+
+/** 首屏渲染成功后清除重试标记：下次真出问题还能再救一次。 */
+function clearFirstViewRetry(): void {
+  try {
+    sessionStorage.removeItem(FIRST_VIEW_RETRY_KEY)
+  } catch {
+    // 存储不可用：忽略
   }
 }
 
