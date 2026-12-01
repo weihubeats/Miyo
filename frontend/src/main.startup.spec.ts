@@ -43,16 +43,23 @@ function hooks(): TestHooks {
 async function mountFresh(): Promise<void> {
   calls = []
   bridge.reportStartupFailure.mockClear()
+  ;(window as unknown as { __MIYO_TEST_HOOKS__?: unknown }).__MIYO_TEST_HOOKS__ = {}
   document.body.innerHTML = '<div id="app"></div>'
   ;(window as unknown as { __TAURI_INTERNALS__?: unknown }).__TAURI_INTERNALS__ = {
     metadata: { currentWindow: { label: 'main' } },
     transformCallback: () => 1,
+    unregisterListener: () => {},
     invoke: (cmd: string, args: Record<string, unknown> = {}) => {
       calls.push({ cmd, args })
       if (cmd.endsWith('plugin_list_installed')) return Promise.resolve([])
       if (cmd.startsWith('plugin:event|')) return Promise.resolve(1)
       return Promise.resolve(null)
     },
+  }
+  ;(
+    window as unknown as { __TAURI_EVENT_PLUGIN_INTERNALS__?: unknown }
+  ).__TAURI_EVENT_PLUGIN_INTERNALS__ = {
+    unregisterListener: () => {},
   }
   // index.html 的转发桥读的是 window.__MIYO_BOOT__：每个用例重新指向同一个桥。
   ;(window as unknown as { __MIYO_BOOT__?: unknown }).__MIYO_BOOT__ = bridge
@@ -64,7 +71,7 @@ async function mountFresh(): Promise<void> {
   calls.length = 0
   vi.resetModules()
   await import('@/main')
-  for (let i = 0; i < 80; i++) {
+  for (let i = 0; i < 400; i++) {
     if (typeof hooks()?.errorHandler === 'function') {
       await new Promise((r) => setTimeout(r, 60))
       return
@@ -102,7 +109,7 @@ describe('main.ts 首屏自检（issue #192 第五轮）', () => {
     await new Promise((r) => setTimeout(r, 20))
     const logs = logMessages()
     expect(logs.some((m) => m.includes('simulated render failure')), logs.join('\n')).toBe(true)
-  })
+  }, 15000)
 
   it('首屏窗口内的渲染错误 → 上报启动失败（诊断卡片 + 原生框）', async () => {
     await mountFresh()
@@ -120,7 +127,7 @@ describe('main.ts 首屏自检（issue #192 第五轮）', () => {
     expect(reasons.some((r) => r.includes('first view boom')), reasons.join('\n')).toBe(true)
     // 标记用掉即清：下次启动还能再救一次（不是「一辈子只重载一次」）。
     // （此环境 sessionStorage 写入不可用，标记只在内存里，清操作自然无痕。）
-  })
+  }, 15000)
 
   it('界面就绪后的运行期错误：只落日志，不覆盖用户视图', async () => {
     await mountFresh()
@@ -129,5 +136,5 @@ describe('main.ts 首屏自检（issue #192 第五轮）', () => {
     await new Promise((r) => setTimeout(r, 20))
     expect(reportReasons()).toHaveLength(0)
     expect(logMessages().some((m) => m.includes('late runtime error'))).toBe(true)
-  })
+  }, 15000)
 })

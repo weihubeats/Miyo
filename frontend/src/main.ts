@@ -16,6 +16,11 @@ import './fonts.css'
 import './style.css'
 import tooltipOverflow from '@/directives/tooltipOverflow'
 import focusEnd from '@/directives/focusEnd'
+import {
+  applyDiagCssOverrides,
+  getDiagStartupMode,
+  reportStartupStage,
+} from '@/utils/startupDiagnostics'
 
 // macOS 无边框标题栏（Overlay）：标记平台，供全局 CSS 为顶部栏预留交通灯空间。
 if (navigator.userAgent.includes('Mac')) {
@@ -47,23 +52,32 @@ void bootstrap()
 
 async function bootstrap(): Promise<void> {
   const boot = bootBridge()
+  const diagMode = getDiagStartupMode()
+  applyDiagCssOverrides(diagMode)
+  reportStartupStage(diagMode ? `bootstrap-start(${diagMode})` : 'bootstrap-start')
   try {
     // 等启动语言字典就绪再挂载：首帧即完整文案，不回落另一语言。
     // （模块顶层 await 会撞 es2020 构建目标，故放这里。）
     await useLocaleStore(pinia).init()
+    reportStartupStage('locale-ready')
     // 插件系统引导：拉取已安装插件并激活启用项（异步，不阻塞首屏挂载；
     // 激活完成前导航区不含插件项——按需加载，未启用插件零字节拉取）。
-    void usePluginManager(pinia).boot()
+    if (diagMode !== 'no-plugins') {
+      void usePluginManager(pinia).boot()
+    }
     // 首屏视图先显式预取：懒加载 chunk 加载失败 / 模块顶层抛错时，错误会落进
     // 首屏自检（→ 重载一次 → 可见的诊断卡片），而不是「Vue 挂载成功、路由永远
     // 解析不出组件」——那种情况页面只剩左上角品牌角标，用户看到的就是一片黑
     // （issue #192 Windows Server 2016 实测）。预取成功后路由 import 命中同一
     // 模块，无额外开销。
-    try {
-      await preloadFirstView()
-    } catch (err) {
-      failFirstView(err)
-      return
+    if (diagMode !== 'no-projectlist') {
+      try {
+        await preloadFirstView()
+        reportStartupStage('preload-first-view-done')
+      } catch (err) {
+        failFirstView(err)
+        return
+      }
     }
     const app = createApp(App)
     // 第五轮收口：Vue 在**渲染阶段**抛出的错误不会触发 router.onError，也不会
@@ -100,6 +114,7 @@ async function bootstrap(): Promise<void> {
       },
     }
     boot?.done?.()
+    reportStartupStage('app-mounted')
     reportFrontendReady()
     startRenderHeartbeat()
     watchFirstView(router)
@@ -307,9 +322,19 @@ function startRenderHeartbeat(): void {
   if (!internals?.invoke) return
   const send = internals.invoke
   let last = 0
+  let firstFrameReported = false
+  let firstBeatReported = false
   const tick = (now: number): void => {
+    if (!firstFrameReported) {
+      firstFrameReported = true
+      reportStartupStage('first-raf')
+    }
     if (now - last >= HEARTBEAT_INTERVAL_MS) {
       last = now
+      if (!firstBeatReported) {
+        firstBeatReported = true
+        reportStartupStage('first-heartbeat-sent')
+      }
       // 不等结果、不处理错误：心跳丢失本身由壳侧超时判定，这里重试无意义。
       // 必须带插件命名空间：miyo 的所有命令都注册在插件 invoke_handler 里
       // （`plugin:miyo|render_heartbeat`）。裸命令名会被壳侧判为未知命令而拒绝，

@@ -6,6 +6,24 @@
  * 后其路由随之注销，core 路由不受影响。
  */
 import { createRouter, createWebHistory } from 'vue-router'
+import { defineComponent, h } from 'vue'
+import { getDiagStartupMode, reportStartupStage } from '@/utils/startupDiagnostics'
+
+const DiagNoProjectList = defineComponent({
+  name: 'DiagNoProjectList',
+  setup() {
+    reportStartupStage('diag-no-projectlist-setup')
+    return () =>
+      h(
+        'div',
+        {
+          'data-diag': 'no-projectlist',
+          style: 'padding: 32px; color: var(--text-1); font-size: 14px;',
+        },
+        'Miyo [MIYO_DIAG_STARTUP=no-projectlist]',
+      )
+  },
+})
 
 const router = createRouter({
   history: createWebHistory(),
@@ -17,7 +35,10 @@ const router = createRouter({
     {
       path: '/projects',
       name: 'projects',
-      component: () => import('@/domains/workspace/views/ProjectList.vue'),
+      component:
+        getDiagStartupMode() === 'no-projectlist'
+          ? DiagNoProjectList
+          : () => import('@/domains/workspace/views/ProjectList.vue'),
     },
     {
       path: '/graphql',

@@ -310,6 +310,7 @@ fn main() {
             // 前端就绪信号（main.ts 挂载后广播）：看门狗据此判定「真的画出来了没有」
             app.listen_any(FRONTEND_READY_EVENT, |_event| {
                 FRONTEND_READY.store(true, Ordering::SeqCst);
+                miyo_tauri::commands::record_startup_stage("shell:frontend-ready");
                 tracing::info!("frontend ready");
             });
             // 原生菜单仅 macOS：Windows/Linux 下菜单栏渲染在标题栏里，
@@ -319,10 +320,14 @@ fn main() {
 
             let webview_ver = tauri::webview_version()
                 .unwrap_or_else(|err| format!("unavailable: {err}"));
+            let diag_startup = std::env::var("MIYO_DIAG_STARTUP")
+                .ok()
+                .map(|v| v.trim().to_ascii_lowercase())
+                .filter(|v| !v.is_empty());
 
             // tauri.conf.json 中 main 设为 create: false，统一在 setup 内按平台兼容策略构建：
             // 避免先建窗再改 decorations 触发的二次样式切换，也便于按系统环境注入 WebView2 启动参数。
-            if let Some(main_config) = app
+            if let Some(mut main_config) = app
                 .config()
                 .app
                 .windows
@@ -330,38 +335,67 @@ fn main() {
                 .find(|w| w.label == "main")
                 .cloned()
             {
+                if diag_startup.as_deref() == Some("plain-html") {
+                    main_config.url = tauri::WebviewUrl::App("diag-plain.html".into());
+                }
                 #[allow(unused_mut)]
                 let mut builder = tauri::WebviewWindowBuilder::from_config(app.handle(), &main_config)?;
+                if let Some(mode) = &diag_startup {
+                    let encoded = serde_json::to_string(mode).unwrap_or_else(|_| "\"\"".to_string());
+                    builder = builder.initialization_script(format!(
+                        "window.__MIYO_DIAG_STARTUP__ = {encoded};"
+                    ));
+                    miyo_tauri::commands::record_startup_stage(&format!("shell:diag-mode={mode}"));
+                }
 
                 #[cfg(target_os = "windows")]
                 {
                     warn_if_webview2_missing();
                     let compat = windows_compat::detect();
+                    let extra_args = std::env::var("MIYO_WEBVIEW_ARGS")
+                        .ok()
+                        .map(|v| v.trim().to_string())
+                        .filter(|v| !v.is_empty());
                     tracing::info!(
                         os = %format!("{}.{}.{}", compat.os_major, compat.os_minor, compat.os_build),
                         is_server = compat.is_server,
                         is_rdp = compat.is_rdp,
                         software_webview = compat.software_webview,
                         native_decorations = compat.native_decorations,
+                        diag_startup = ?diag_startup,
+                        extra_webview_args = ?extra_args,
                         webview_version = %webview_ver,
                         "windows main window compat profile"
                     );
                     builder = builder.decorations(compat.native_decorations);
-                    if compat.software_webview {
+                    if compat.software_webview || extra_args.is_some() {
                         // wry 一旦覆写 additional_browser_args 就必须自带默认 disable-features；
                         // 且不同浏览器参数的 WebView2 实例不能共用同一 data_directory（否则创建失败）。
-                        builder = builder
-                            .additional_browser_args(
-                                "--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection --disable-gpu --disable-gpu-compositing",
-                            )
-                            .shadow(false);
+                        let mut args = if compat.software_webview {
+                            "--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection --disable-gpu --disable-gpu-compositing".to_string()
+                        } else {
+                            "--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection".to_string()
+                        };
+                        if let Some(extra) = &extra_args {
+                            args.push(' ');
+                            args.push_str(extra);
+                        }
+                        builder = builder.additional_browser_args(&args);
+                        if compat.software_webview {
+                            builder = builder.shadow(false);
+                        }
+                        let dir_name = if extra_args.is_some() {
+                            "webview2-diag"
+                        } else {
+                            "webview2-software"
+                        };
                         if let Ok(local_dir) = app.path().app_local_data_dir() {
-                            builder = builder.data_directory(local_dir.join("webview2-software"));
+                            builder = builder.data_directory(local_dir.join(dir_name));
                         }
                     }
                 }
                 #[cfg(not(target_os = "windows"))]
-                tracing::info!(webview_version = %webview_ver, "main window startup");
+                tracing::info!(webview_version = %webview_ver, diag_startup = ?diag_startup, "main window startup");
 
                 let win = builder.build()?;
                 if win.is_minimized().unwrap_or(false) {
@@ -387,6 +421,7 @@ fn main() {
                 if phase == "started" {
                     FRONTEND_READY.store(false, Ordering::SeqCst);
                 }
+                miyo_tauri::commands::record_startup_stage(&format!("shell:page-{phase}"));
                 tracing::info!(phase, url = %payload.url(), "main webview page load");
             }
         })

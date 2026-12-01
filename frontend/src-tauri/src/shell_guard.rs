@@ -53,7 +53,8 @@ const HEARTBEAT_POLL_MS: u64 = 1500;
 const HEARTBEAT_WARMUP_SECS: u64 = 5;
 
 /// 渲染进程无响应（不是退出）时，留给 Chromium 自己恢复的宽限期。
-const UNRESPONSIVE_GRACE_SECS: u64 = 10;
+/// （触发 `RENDER_PROCESS_UNRESPONSIVE` 前 Chromium 自己已经等了约 15 秒。）
+const UNRESPONSIVE_GRACE_SECS: u64 = 4;
 
 /// 已经执行过的降级级别（避免同一进程里反复弹框）。
 static RECOVERY_STAGE: AtomicU8 = AtomicU8::new(0);
@@ -261,6 +262,9 @@ fn install_render_session_monitor(app: &AppHandle) {
                 );
                 if kind == COREWEBVIEW2_PROCESS_FAILED_KIND_RENDER_PROCESS_UNRESPONSIVE {
                     *UNRESPONSIVE_SINCE.lock().unwrap() = Some(Instant::now());
+                    // 不把取证塞进 WebView2 COM 回调线程；另起线程等短宽限期，
+                    // 期间即使窗口因用户切去任务管理器而失焦，也必须落盘诊断。
+                    spawn_unresponsive_forensics(app_for_event.clone(), detail.clone());
                 }
                 if kind == COREWEBVIEW2_PROCESS_FAILED_KIND_BROWSER_PROCESS_EXITED {
                     // 浏览器进程没了，窗口里已没有任何能跑的画布：直接提示。
@@ -284,6 +288,43 @@ fn install_render_session_monitor(app: &AppHandle) {
     }) {
         tracing::warn!(error = %err, "render guard: with_webview failed, monitor skipped");
     }
+}
+
+/// `RENDER_PROCESS_UNRESPONSIVE`（kind=2）后的独立取证线程（仅 Windows）。
+///
+/// Chromium 已经等了 ~15 秒才报出无响应；若再等 [`UNRESPONSIVE_GRACE_SECS`]
+/// 心跳仍无推进（不管窗口此时是否被用户切走失焦），立即在宿主侧写 `blank-screen-*.txt`
+/// 并采集 Win32 渲染进程 CPU / 模块清单，同时恢复原生标题栏。
+#[cfg(target_os = "windows")]
+fn spawn_unresponsive_forensics(app: AppHandle, detail: String) {
+    static TRIGGERED: AtomicBool = AtomicBool::new(false);
+    if TRIGGERED.swap(true, Ordering::SeqCst) {
+        return;
+    }
+    std::thread::spawn(move || {
+        let initial_beat = miyo_tauri::commands::render_heartbeat_count();
+        let deadline = Instant::now() + Duration::from_secs(UNRESPONSIVE_GRACE_SECS);
+        while Instant::now() < deadline {
+            std::thread::sleep(Duration::from_millis(500));
+            if is_rebuilding_window() {
+                TRIGGERED.store(false, Ordering::SeqCst);
+                return;
+            }
+            if miyo_tauri::commands::render_heartbeat_count() != initial_beat {
+                *UNRESPONSIVE_SINCE.lock().unwrap() = None;
+                TRIGGERED.store(false, Ordering::SeqCst);
+                tracing::info!("render guard: renderer recovered after unresponsive event");
+                return;
+            }
+        }
+        advance_to(Stage::Reported);
+        let reason = if detail.is_empty() {
+            "WebView2 渲染进程无响应（RENDER_PROCESS_UNRESPONSIVE）".to_string()
+        } else {
+            format!("WebView2 渲染进程无响应（RENDER_PROCESS_UNRESPONSIVE: {detail}）")
+        };
+        report_and_notify(&app, &reason);
+    });
 }
 
 /// 心跳看门狗：前端就绪后周期性比较 `render_heartbeat` 计数。
@@ -326,7 +367,8 @@ fn spawn_heartbeat_watchdog(app: AppHandle) {
                 win.is_minimized().unwrap_or(false),
                 win.is_focused().unwrap_or(true),
             );
-            if !observable {
+            let unresponsive = UNRESPONSIVE_SINCE.lock().unwrap().is_some();
+            if should_reset_stall(observable, unresponsive) {
                 last_count = miyo_tauri::commands::render_heartbeat_count();
                 last_change = Instant::now();
                 continue;
@@ -337,6 +379,9 @@ fn spawn_heartbeat_watchdog(app: AppHandle) {
                 if !logged_first_beat {
                     logged_first_beat = true;
                     tracing::info!(count, "render guard: heartbeat running");
+                }
+                if unresponsive {
+                    *UNRESPONSIVE_SINCE.lock().unwrap() = None;
                 }
                 last_count = count;
                 last_change = Instant::now();
@@ -570,11 +615,24 @@ fn platform_hints() -> String {
 /// 日志文件路径与 `--miyo-export-db` 命令行；平台专属的恢复建议见
 /// [`platform_hints`]。
 fn report_and_notify(app: &AppHandle, reason: &str) {
+    // 窗口卡死时页面自绘顶栏拖不动：先补上原生标题栏，保证窗口可移动/关闭。
+    #[cfg(target_os = "windows")]
+    if let Some(win) = app.get_webview_window("main") {
+        let _ = win.set_decorations(true);
+    }
+
+    if REPORTED.swap(true, Ordering::SeqCst) {
+        return;
+    }
+
     let log_dir = miyo_storage::db::log_dir();
     let os = std::env::consts::OS;
     let arch = std::env::consts::ARCH;
     let webview = tauri::webview_version().unwrap_or_else(|e| format!("unavailable: {e}"));
     let heartbeat = miyo_tauri::commands::render_heartbeat_count();
+    let stages = miyo_tauri::commands::startup_stage_summary();
+    let hang_evidence = miyo_tauri::crash_guard::renderer_hang_evidence();
+    let crash_evidence = miyo_tauri::crash_guard::crash_evidence();
     // 判定时的窗口状态：区分「真冻结」与「窗口本来就不在前台」的关键证据。
     let window_state = app
         .get_webview_window("main")
@@ -601,17 +659,16 @@ fn report_and_notify(app: &AppHandle, reason: &str) {
          窗口状态: {window_state}\n\
          降级阶段: {stage:?}\n\
          日志目录: {log_dir}\n\n\
+         已到达启动阶段:\n{stages}\n\n\
+         渲染子进程取证:\n{hang_evidence}\n\n\
+         跨进程崩溃取证:\n{crash_evidence}\n\n\
          可尝试:\n{hints}",
         time = chrono::Local::now().to_rfc3339(),
         stage = stage(),
         log_dir = log_dir.display(),
     );
 
-    let wrote = if REPORTED.swap(true, Ordering::SeqCst) {
-        None
-    } else {
-        miyo_tauri::commands::write_blank_screen_report(&body)
-    };
+    let wrote = miyo_tauri::commands::write_blank_screen_report(&body);
     if let Some(path) = &wrote {
         tracing::error!(path = %path.display(), "blank screen report written");
     }
@@ -649,6 +706,12 @@ fn is_window_observable(visible: bool, minimized: bool, focused: bool) -> bool {
     visible && !minimized && focused
 }
 
+/// 窗口不可观测时是否重置停滞计时：若内核已主动报出「渲染无响应」（kind=2），
+/// 即使用户切去任务管理器/资源管理器导致失焦，也绝不能重置计时器。
+fn should_reset_stall(observable: bool, unresponsive: bool) -> bool {
+    !observable && !unresponsive
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -665,6 +728,14 @@ mod tests {
         );
         assert!(!is_window_observable(false, false, true), "隐藏窗口同理");
         assert!(!is_window_observable(true, true, false), "最小化同理");
+    }
+
+    #[test]
+    fn unresponsive_renderer_still_progresses_when_unfocused() {
+        assert!(should_reset_stall(false, false));
+        assert!(!should_reset_stall(false, true));
+        assert!(!should_reset_stall(true, false));
+        assert!(!should_reset_stall(true, true));
     }
 
     #[test]
