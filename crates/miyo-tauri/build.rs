@@ -158,6 +158,7 @@ const COMMANDS: &[&str] = &[
     "render_heartbeat",
     "report_startup_failure",
     "log_frontend_error",
+    "probe_layout",
     "get_log_retention_days",
     "set_log_retention_days",
     "test_collection",

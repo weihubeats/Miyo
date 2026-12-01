@@ -273,6 +273,30 @@
           invokeShell('plugin:miyo|log_frontend_error', { message: String(message).slice(0, 2000) });
         }
 
+        /**
+         * 手动诊断快捷键（issue #192 第五轮）：Ctrl+Shift+Alt+D。
+         *
+         * 界面「没画出来」时，前端自己的兜底也随故障一起失效——用户唯一能做的就是
+         * 按一次快捷键。这里让壳侧注入布局探针（页面 DOM 真实状态）+ 强制上报一次
+         * 启动失败：诊断文件、miyo.log、原生框三条通道同时落证据。
+         *
+         * 用 AltGr 组合而不是 F12：F12 在部分环境被系统/浏览器占用，且用户已知这个
+         * 组合（问题单里提过）。任何阶段都可按，不属于正常操作的破坏性动作。
+         */
+        function installManualDiagnostics() {
+          try {
+            window.addEventListener('keydown', function (e) {
+              if (!e || !e.ctrlKey || !e.shiftKey || !e.altKey) return;
+              if (String(e.key || '').toLowerCase() !== 'd') return;
+              e.preventDefault();
+              invokeShell('plugin:miyo|probe_layout', { reason: 'manual shortcut (Ctrl+Shift+Alt+D)' });
+              reportToShell('manual diagnostics requested by user (Ctrl+Shift+Alt+D)');
+            });
+          } catch (err) {
+            /* 老内核不支持 addEventListener 选项：忽略 */
+          }
+        }
+
         /** 调壳侧命令（带插件命名空间；失败/无 IPC 一律静默）。 */
         function invokeShell(cmd, args) {
           try {
@@ -362,6 +386,7 @@
 
         window.__MIYO_BOOT__ = boot;
         forwardConsoleErrors();
+        installManualDiagnostics();
         window.addEventListener('error', onPreMountError);
         window.addEventListener('unhandledrejection', onPreMountRejection);
         timer = setTimeout(function () {

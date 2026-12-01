@@ -2,6 +2,29 @@
 
 版本变化速览（完整提交记录见 `git log`，发版流程见 `docs/RELEASE.md`）。
 
+## Unreleased（首屏渲染错误取证，issue #192 第五轮）
+
+修复：
+
+- **渲染阶段抛错不再静默**：第四轮在用户机器上「日志一条错误都没有」的根因是
+  Vue 在渲染 / 生命周期 / 异步 setup 里抛的错既不触发 `router.onError`，也不派发
+  window `error` 事件（生产构建里被重新抛出后消失）。现在 `main.ts` 接管
+  `app.config.errorHandler`，并在首屏自检窗口内兜一层 `console.error` 预警，
+  错误连同组件名 / 堆栈落进 `miyo.log`，首屏期间出错还会自动重载一次并盖诊断卡片
+- 首屏自检从「路由是否有 matched」收紧为**真实渲染判定**，超时 4000ms → 800ms
+  （用户实测 `frontend ready` 与页面加载只差 14ms，慢与坏可以秒级区分）
+- 新增手动诊断快捷键 `Ctrl+Shift+Alt+D`（`index.html` 的 ES5 桥，任何阶段可按下）：
+  界面画不出来时一键触发布局探针 + 启动失败上报，诊断文件、`miyo.log`、原生框
+  三条通道同时落证据
+- 新增命令 `probe_layout`：由壳侧注入脚本采集真实 DOM 状态（`#app` 子节点数、
+  品牌角标 / 进度条 / 兜底卡片是否存在及其尺寸、`document.readyState`、
+  视口尺寸），结果写进 `layout-probe-<时间>.txt` 与 `miyo.log`
+- 新增 Windows 崩溃取证（`crates/miyo-tauri/src/crash_guard.rs`）：
+  `SetUnhandledExceptionFilter` 记录未处理异常的 code / 地址 / 模块偏移，
+  启动时快照 WebView2 子进程（msedgewebview2.exe）并在诊断时比对消失情况，
+  同时列出本机 `CrashDumps` 目录中近期的 Miyo 转储——主进程被 WebView2 崩溃
+  带走时不再只留一行 `BrowserProcessExited`
+
 ## Unreleased（首屏路由自检，issue #192 第四轮）
 
 修复：

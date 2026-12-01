@@ -65,16 +65,45 @@ async function bootstrap(): Promise<void> {
       failFirstView(err)
       return
     }
-    createApp(App)
+    const app = createApp(App)
+    // 第五轮收口：Vue 在**渲染阶段**抛出的错误不会触发 router.onError，也不会
+    // 派发 window 'error' 事件——生产构建里它被重新抛出、直接消失。第四轮在这台
+    // 机器上「一条错误都没有」正是这个原因（进度条卡在 beforeEach、页面只剩角标）。
+    // 这里接管错误：任何渲染/生命周期/异步 setup 错误立即上报，带上组件名。
+    app.config.errorHandler = (err, instance, info) => {
+      // `instance.type` 是内部组件选项对象（未出现在公开类型里），这里按结构读。
+      const type = (instance as unknown as { type?: { name?: string; __name?: string } } | null)?.type
+      const name = type?.__name ?? type?.name ?? 'unknown'
+      const detail = err instanceof Error ? `${err.name}: ${err.message}` : String(err)
+      const message = `vue render error | component=${name} | info=${info} | ${detail}`
+      console.error('[miyo.vue]', message, err)
+      // 首屏还在自检窗口内（或有重试机会）：走首屏失败链路（重载一次 → 诊断卡片）。
+      if (firstViewPending) {
+        failFirstView(new Error(message))
+      }
+      // 界面已就绪后运行期抛错：不覆盖用户视图，只保证日志与壳侧可见
+      // （toast 由 App.vue 的全局监听负责，这里不重复弹）。
+    }
+    app
       .use(pinia)
       .use(router)
       .directive('tooltip-overflow', tooltipOverflow)
       .directive('focus-end', focusEnd)
       .mount('#app')
+    // 测试出口：spec 需要直接触发 errorHandler 验证上报链路（生产环境无副作用）。
+    ;(window as unknown as { __MIYO_TEST_HOOKS__?: unknown }).__MIYO_TEST_HOOKS__ = {
+      errorHandler: app.config.errorHandler,
+      // 首屏自检开关的读写（spec 用来把判定窗口定格在某一边）。
+      isFirstViewPending: () => firstViewPending,
+      setIsFirstViewPending: (v: boolean) => {
+        firstViewPending = v
+      },
+    }
     boot?.done?.()
     reportFrontendReady()
     startRenderHeartbeat()
     watchFirstView(router)
+    installConsoleErrorTripwire()
   } catch (err) {
     console.error('[miyo.bootstrap]', err)
     boot?.fail?.(err)
@@ -83,7 +112,18 @@ async function bootstrap(): Promise<void> {
 
 /** 首屏视图（`router/index.ts` 的 `/` → `/projects`）与超时阈值。 */
 const FIRST_VIEW_LOADER = () => import('@/domains/workspace/views/ProjectList.vue')
-const FIRST_VIEW_TIMEOUT_MS = 4000
+/**
+ * 首屏自检的判定时限（issue #192 第五轮）。
+ *
+ * 第四轮用 4000ms，理由是「chunk 首次加载慢」——但 chunk 现在已在挂载前显式
+ * 预取，命中故障时路由实际是**秒级**就结束导航（导航已进 before 守卫、组件却没
+ * 挂上）。用户实测从 `page load finished` 到 `frontend ready` 只有 1~10ms，
+ * 800ms 足够把「慢」与「坏」区分开，故障时也能更快把卡片/原生框送到用户眼前。
+ */
+const FIRST_VIEW_TIMEOUT_MS = 800
+/** 首屏自检进行中：只有此时渲染错误才升级为「启动失败」（覆盖用户视图 + 弹框）。 */
+let firstViewPending = true
+
 /** 首屏失败只自动重载一次（sessionStorage 标记，成功渲染后清除）。 */
 const FIRST_VIEW_RETRY_KEY = 'miyo.retry.first-view'
 
@@ -116,6 +156,36 @@ async function preloadFirstView(): Promise<unknown> {
 }
 
 /**
+ * `console.error` 兜底补刀（issue #192 第五轮）。
+ *
+ * 第五轮实测：Vue 在生产构建里的渲染错误走 `app.config.errorHandler` 之前，
+ * 可能先被调度器的 Promise 链吞掉（本地复现里 errorHandler 一次都没被调用，
+ * 但 `console.error` 收到了没有任何标签的原始错误）。为了不再掉进「知道坏了、
+ * 却不知道坏在哪」的境地，凡是在首屏自检窗口内出现的 console.error，一律
+ * 并入首屏失败链路——带上堆栈，走同一个重载 → 诊断卡片 → 壳侧上报。
+ *
+ * 只在首屏窗口内生效，运行期噪音（例如某次请求失败）不会误触发全屏卡片。
+ */
+function installConsoleErrorTripwire(): void {
+  if (typeof console === 'undefined' || typeof console.error !== 'function') return
+  const original = console.error
+  console.error = (...args: unknown[]) => {
+    try {
+      original.apply(console, args)
+    } catch {
+      // 原生 console 异常不影响上报
+    }
+    if (!firstViewPending) return
+    const text = args
+      .map((a) => (a instanceof Error ? `${a.name}: ${a.message}\n${a.stack ?? ''}` : String(a)))
+      .join(' ')
+    // 已经走过失败链路的不重复触发（卡片与原生框都是一次性的）。
+    if (text.includes('[miyo.startup]') || text.includes('[miyo.boot-fallback]')) return
+    failFirstView(new Error(text.slice(0, 2000)))
+  }
+}
+
+/**
  * 首屏渲染自检（issue #192 第三轮）。
  *
  * 用户实测的故障形态：窗口正常、`frontend ready` 准时到达、rAF 心跳照常，
@@ -131,6 +201,7 @@ function watchFirstView(r: typeof router): void {
   const settle = (): void => {
     if (timer !== undefined) window.clearTimeout(timer)
     timer = undefined
+    firstViewPending = false
     clearFirstViewRetry()
   }
   r.afterEach(() => {
@@ -153,7 +224,12 @@ function watchFirstView(r: typeof router): void {
   if (r.currentRoute.value.matched.length > 0) settle()
 }
 
-/** 首屏失败：先重载一次，再落诊断（卡片 + 壳侧日志 + 原生框）。 */
+/**
+ * 首屏失败：先重载一次，再落诊断（卡片 + 壳侧日志 + 原生框）。
+ *
+ * 第五轮起 `failFirstView` 不再只看路由：Vue 渲染阶段抛错也走这里
+ * （`app.config.errorHandler` 上报），因为那类错误路由根本感知不到。
+ */
 function failFirstView(err: unknown): void {
   const reason = err instanceof Error ? `${err.name}: ${err.message}` : String(err)
   console.error('[miyo.startup] first view failed', err)
@@ -171,7 +247,12 @@ function failFirstView(err: unknown): void {
  */
 function retryFirstViewOnce(): boolean {
   try {
-    if (sessionStorage.getItem(FIRST_VIEW_RETRY_KEY)) return false
+    if (sessionStorage.getItem(FIRST_VIEW_RETRY_KEY)) {
+      // 已经重试过：本次启动不再重载，但清掉标记，下次启动还能再救一次
+      // （「一次启动只自动重载一次」而不是「永久只用一次」）。
+      sessionStorage.removeItem(FIRST_VIEW_RETRY_KEY)
+      return false
+    }
     sessionStorage.setItem(FIRST_VIEW_RETRY_KEY, '1')
     window.location.reload()
     return true

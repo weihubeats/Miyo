@@ -49,6 +49,7 @@
 //! 并在 `useMiyoApi.ts` 中统一入口，保证单点修改。
 
 pub mod commands;
+pub mod crash_guard;
 pub mod error;
 pub mod sessions;
 pub mod state;
@@ -247,6 +248,9 @@ pub mod plugin {
                     // 数据库路径都依赖默认数据目录，整目录改名后其余逻辑无需感知。
                     miyo_core::paths::migrate_legacy_default_dirs();
                     init_tracing();
+                    // 跨进程崩溃取证（issue #192 第五轮）：未处理异常过滤器必须尽早
+                    // 安装，晚于 WebView2 / 安全软件注入的 DLL 就可能抢不到异常。
+                    crate::crash_guard::install_crash_filter();
                     // 开发构建（tauri dev / debug）：先删库文件，迁移重建后写入种子
                     // 测试数据，保证每次重启都是一致的测试数据集；release 为空操作。
                     miyo_storage::db::reset_dev_database();
@@ -586,6 +590,7 @@ pub mod plugin {
                 commands::render_heartbeat,
                 commands::report_startup_failure,
                 commands::log_frontend_error,
+                commands::probe_layout,
                 commands::get_log_retention_days,
                 commands::set_log_retention_days,
                 commands::cancel_load_test,
