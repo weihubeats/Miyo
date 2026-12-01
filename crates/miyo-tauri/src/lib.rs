@@ -588,6 +588,7 @@ pub mod plugin {
                 commands::log_tail,
                 commands::log_dir_path,
                 commands::render_heartbeat,
+                commands::report_startup_stage,
                 commands::report_startup_failure,
                 commands::log_frontend_error,
                 commands::probe_layout,

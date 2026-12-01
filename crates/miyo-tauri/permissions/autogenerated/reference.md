@@ -139,6 +139,7 @@ Miyo 核心插件的默认权限：允许前端调用全部 miyo 命令
 - `allow-log-tail`
 - `allow-log-dir-path`
 - `allow-render-heartbeat`
+- `allow-report-startup-stage`
 - `allow-report-startup-failure`
 - `allow-log-frontend-error`
 - `allow-probe-layout`
@@ -5768,6 +5769,32 @@ Enables the report_startup_failure command without any pre-configured scope.
 <td>
 
 Denies the report_startup_failure command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`miyo-tauri:allow-report-startup-stage`
+
+</td>
+<td>
+
+Enables the report_startup_stage command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`miyo-tauri:deny-report-startup-stage`
+
+</td>
+<td>
+
+Denies the report_startup_stage command without any pre-configured scope.
 
 </td>
 </tr>

@@ -140,6 +140,7 @@ permissions = [
     "allow-log-tail",
     "allow-log-dir-path",
     "allow-render-heartbeat",
+    "allow-report-startup-stage",
     "allow-report-startup-failure",
     "allow-log-frontend-error",
     "allow-probe-layout",

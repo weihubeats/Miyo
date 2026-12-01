@@ -21,6 +21,53 @@ use crate::error::{CommandError, CommandErrorCode, CommandResult};
 /// 数值不变即说明 `requestAnimationFrame` 停了——典型的「合成挂死」。
 static RENDER_HEARTBEAT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
 
+/// 前端启动阶段面包屑（issue #192）。
+///
+/// 仅在启动阶段记录有限几个里程碑（如 `app-mounted` → `router-before-each` →
+/// `router-after-each` → `projectlist-setup` → `projectlist-mounted`），供
+/// `RENDER_PROCESS_UNRESPONSIVE` 或看门狗触发时输出「最后一步到达哪里」。
+static STARTUP_STAGES: std::sync::Mutex<Vec<(String, String)>> = std::sync::Mutex::new(Vec::new());
+
+const MAX_STARTUP_STAGES: usize = 32;
+
+/// 记录一条启动阶段里程碑（线程安全，上限 32 条防增长）。
+pub fn record_startup_stage(stage: &str) {
+    let trimmed = stage.trim();
+    if trimmed.is_empty() {
+        return;
+    }
+    let stamp = chrono::Local::now().format("%H:%M:%S%.3f").to_string();
+    if let Ok(mut list) = STARTUP_STAGES.lock() {
+        if list.len() >= MAX_STARTUP_STAGES {
+            list.remove(0);
+        }
+        list.push((stamp, trimmed.chars().take(120).collect()));
+    }
+}
+
+/// 格式化已到达的启动阶段面包屑，供诊断报告正文使用。
+pub fn startup_stage_summary() -> String {
+    let list = match STARTUP_STAGES.lock() {
+        Ok(guard) => guard.clone(),
+        Err(_) => return "（无法读取启动阶段锁）".to_string(),
+    };
+    if list.is_empty() {
+        return "（尚未记录任何前端启动阶段）".to_string();
+    }
+    list.into_iter()
+        .map(|(ts, stage)| format!("  - [{ts}] {stage}"))
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
+/// 前端上报当前到达的启动阶段（用于定位主线程卡死前最后执行的步骤）。
+#[tauri::command(rename_all = "camelCase")]
+pub async fn report_startup_stage(stage: String) -> CommandResult<()> {
+    record_startup_stage(&stage);
+    tracing::info!(stage = %stage, "startup stage");
+    Ok(())
+}
+
 /// 前端调用一次心跳（`requestAnimationFrame` 回调里调用）。
 #[tauri::command(rename_all = "camelCase")]
 pub async fn render_heartbeat() -> CommandResult<()> {
@@ -144,7 +191,8 @@ pub async fn log_frontend_error(message: String) -> CommandResult<()> {
 /// `webview.eval` 注入一段无依赖脚本，把结果经 `console.error` 送回
 /// [`log_frontend_error`]（`index.html` 的转发桥），保证与普通错误同一条通道落盘。
 ///
-/// 同时把摘要写一份 `layout-probe-<时间>.txt`：用户连日志都截不全时，交文件即可。
+/// 同时立即把宿主侧已知阶段与进程快照写一份 `layout-probe-<时间>.txt`，
+/// 避免 Renderer 主线程卡死导致 `eval` 没跑起来时目录里没有任何诊断文件。
 #[tauri::command(rename_all = "camelCase")]
 pub async fn probe_layout(app: tauri::AppHandle, reason: String) -> CommandResult<()> {
     use tauri::Manager;
@@ -154,7 +202,28 @@ pub async fn probe_layout(app: tauri::AppHandle, reason: String) -> CommandResul
     };
     let tag = format!("[miyo.probe] {reason}");
     let script = layout_probe_script(&tag);
-    win.eval(&script).map_err(|e| {
+    let eval_result = win.eval(&script);
+    let eval_status = match &eval_result {
+        Ok(()) => "injected".to_string(),
+        Err(e) => format!("failed: {e}"),
+    };
+    let stages = startup_stage_summary();
+    let evidence = crate::crash_guard::crash_evidence();
+    let body = format!(
+        "Miyo 布局探测摘要\n\
+         ==================\n\
+         时间: {time}\n\
+         触发原因: {reason}\n\
+         eval 注入结果: {eval_status}\n\n\
+         已到达启动阶段:\n{stages}\n\n\
+         跨进程取证:\n{evidence}\n\n\
+         说明: 若页面主线程未卡死，随后会在 miyo.log.* 写入 [miyo.probe] 行。",
+        time = chrono::Local::now().to_rfc3339(),
+    );
+    if let Some(path) = write_diagnostic_report("layout-probe", &body) {
+        tracing::warn!(reason = %reason, path = %path.display(), "layout probe written");
+    }
+    eval_result.map_err(|e| {
         CommandError::with_code(CommandErrorCode::Io, format!("注入布局探针失败：{e}"))
     })?;
     tracing::warn!(reason = %reason, "layout probe injected");
@@ -164,7 +233,7 @@ pub async fn probe_layout(app: tauri::AppHandle, reason: String) -> CommandResul
 /// 布局探针脚本（ES5，不依赖任何框架，页面半挂载时也能跑）。
 ///
 /// 输出一行 `[miyo.probe]` 前缀的 console.error，由 `index.html` 的转发桥送进
-/// `miyo.log`；同时把同一行写进诊断文件。
+/// `miyo.log`。
 pub fn layout_probe_script(tag: &str) -> String {
     // 注意：字符串会被拼进 JS 字面量，先转义反斜杠与引号。
     let tag = tag.replace('\\', "\\\\").replace('\'', "\\'");
@@ -175,6 +244,7 @@ pub fn layout_probe_script(tag: &str) -> String {
     var app = document.getElementById('app');
     var main = document.querySelector('.miyo-app');
     var bar = document.querySelector('.miyo-progress');
+    var barFill = document.querySelector('.miyo-progress-bar');
     var visible = function (el) {{
       if (!el) return 'missing';
       var r = el.getBoundingClientRect();
@@ -187,7 +257,7 @@ pub fn layout_probe_script(tag: &str) -> String {
     out.push('progress=' + (bar ? ('visible ' + visible(bar)) : 'absent'));
     out.push('floating-brand=' + (document.querySelector('.app-brand') ? 'visible' : 'absent'));
     out.push('fallback-card=' + (document.getElementById('miyo-startup-fallback') ? 'shown' : 'none'));
-    out.push('bar-text=' + (document.querySelector('.miyo-progress-bar').getAttribute('style') || 'no-style'));
+    out.push('bar-text=' + (barFill ? (barFill.getAttribute('style') || 'no-style') : 'absent'));
     out.push('body-text-len=' + ((document.body.innerText || '').length));
     out.push('ua=' + navigator.userAgent);
     out.push('dpr=' + window.devicePixelRatio + ' viewport=' + window.innerWidth + 'x' + window.innerHeight);
@@ -241,6 +311,7 @@ pub async fn report_startup_failure(app: tauri::AppHandle, reason: String) -> Co
     // 跨进程崩溃取证（issue #192 第五轮）：渲染进程崩溃 / 非正常退出时，前端
     // 兜底自己也会消失，只有进程外的快照与异常记录能留下痕迹。
     let evidence = crate::crash_guard::crash_evidence();
+    let stages = startup_stage_summary();
 
     let body = format!(
         "Miyo 启动自检失败诊断\n\
@@ -251,6 +322,7 @@ pub async fn report_startup_failure(app: tauri::AppHandle, reason: String) -> Co
          平台: {os}/{arch}\n\
          WebView: {webview}\n\
          日志目录: {log_dir}\n\n\
+         已到达启动阶段:\n{stages}\n\n\
          跨进程取证:\n{evidence}\n\n\
          说明: 前端已挂载但首屏视图没有渲染出来（窗口里通常只有左上角品牌角标）。\n\
          请把本文件与同目录下的 miyo.log.* 一起发给开发者。",
@@ -326,6 +398,19 @@ mod tests {
     fn layout_probe_escapes_tag_quotes() {
         let script = layout_probe_script("say 'hi' \\ now");
         assert!(script.contains("say \\'hi\\'"));
+    }
+
+    #[test]
+    fn layout_probe_guards_missing_progress_bar() {
+        let script = layout_probe_script("probe");
+        assert!(script.contains("barFill ?"));
+    }
+
+    #[test]
+    fn startup_stages_record_and_summarize() {
+        record_startup_stage("test-stage-alpha");
+        let summary = startup_stage_summary();
+        assert!(summary.contains("test-stage-alpha"));
     }
 
     #[test]
