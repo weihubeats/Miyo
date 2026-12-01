@@ -1,0 +1,13 @@
+# Automatically generated - DO NOT EDIT!
+
+"$schema" = "../../schemas/schema.json"
+
+[[permission]]
+identifier = "allow-probe-layout"
+description = "Enables the probe_layout command without any pre-configured scope."
+commands.allow = ["probe_layout"]
+
+[[permission]]
+identifier = "deny-probe-layout"
+description = "Denies the probe_layout command without any pre-configured scope."
+commands.deny = ["probe_layout"]

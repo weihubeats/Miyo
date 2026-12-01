@@ -142,6 +142,7 @@ permissions = [
     "allow-render-heartbeat",
     "allow-report-startup-failure",
     "allow-log-frontend-error",
+    "allow-probe-layout",
     "allow-get-log-retention-days",
     "allow-set-log-retention-days",
     "allow-grpc-list-services",

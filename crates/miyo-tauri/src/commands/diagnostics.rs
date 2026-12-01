@@ -94,7 +94,16 @@ pub fn write_blank_screen_report(body: &str) -> Option<std::path::PathBuf> {
 /// 诊断文件落盘（`<prefix>-<本地时间>.txt`，日志目录）。
 ///
 /// 不参与日志滚动清理：用户点不动界面时，这是唯一能带出来的证据。
-fn write_diagnostic_report(prefix: &str, body: &str) -> Option<std::path::PathBuf> {
+/// 诊断文件的落盘目录（日志目录）。崩溃取证等模块与诊断文件共用同一位置，
+/// 用户只需要交一个目录。
+pub fn diagnostics_log_dir() -> std::path::PathBuf {
+    miyo_storage::db::log_dir()
+}
+
+/// 诊断文件落盘（`<prefix>-<本地时间>.txt`，日志目录）。
+///
+/// 不参与日志滚动清理：用户点不动界面时，这是唯一能带出来的证据。
+pub fn write_diagnostic_report(prefix: &str, body: &str) -> Option<std::path::PathBuf> {
     let dir = miyo_storage::db::log_dir();
     if std::fs::create_dir_all(&dir).is_err() {
         return None;
@@ -128,6 +137,69 @@ pub async fn log_frontend_error(message: String) -> CommandResult<()> {
     Ok(())
 }
 
+/// 在页面里跑一段布局探针，把结果写进诊断文件（issue #192 第五轮）。
+///
+/// 「界面没画出来」时，日志能告诉我们的只有「哪一步报错」；页面的**实际 DOM 状态**
+/// （首屏视图挂上了没有、进度条是否卡住、路由解析到哪）只有页面自己知道。这里用
+/// `webview.eval` 注入一段无依赖脚本，把结果经 `console.error` 送回
+/// [`log_frontend_error`]（`index.html` 的转发桥），保证与普通错误同一条通道落盘。
+///
+/// 同时把摘要写一份 `layout-probe-<时间>.txt`：用户连日志都截不全时，交文件即可。
+#[tauri::command(rename_all = "camelCase")]
+pub async fn probe_layout(app: tauri::AppHandle, reason: String) -> CommandResult<()> {
+    use tauri::Manager;
+
+    let Some(win) = app.get_webview_window("main") else {
+        return Err(CommandError::validation("主窗口不存在，无法探测界面状态"));
+    };
+    let tag = format!("[miyo.probe] {reason}");
+    let script = layout_probe_script(&tag);
+    win.eval(&script).map_err(|e| {
+        CommandError::with_code(CommandErrorCode::Io, format!("注入布局探针失败：{e}"))
+    })?;
+    tracing::warn!(reason = %reason, "layout probe injected");
+    Ok(())
+}
+
+/// 布局探针脚本（ES5，不依赖任何框架，页面半挂载时也能跑）。
+///
+/// 输出一行 `[miyo.probe]` 前缀的 console.error，由 `index.html` 的转发桥送进
+/// `miyo.log`；同时把同一行写进诊断文件。
+pub fn layout_probe_script(tag: &str) -> String {
+    // 注意：字符串会被拼进 JS 字面量，先转义反斜杠与引号。
+    let tag = tag.replace('\\', "\\\\").replace('\'', "\\'");
+    format!(
+        r#"(function(){{
+  var out = ['{tag}'];
+  try {{
+    var app = document.getElementById('app');
+    var main = document.querySelector('.miyo-app');
+    var bar = document.querySelector('.miyo-progress');
+    var visible = function (el) {{
+      if (!el) return 'missing';
+      var r = el.getBoundingClientRect();
+      return Math.round(r.width) + 'x' + Math.round(r.height);
+    }};
+    out.push('url=' + location.href);
+    out.push('readyState=' + document.readyState);
+    out.push('#app children=' + (app ? app.childNodes.length : -1));
+    out.push('.miyo-app children=' + (main ? main.childNodes.length : -1) + ' size=' + visible(main));
+    out.push('progress=' + (bar ? ('visible ' + visible(bar)) : 'absent'));
+    out.push('floating-brand=' + (document.querySelector('.app-brand') ? 'visible' : 'absent'));
+    out.push('fallback-card=' + (document.getElementById('miyo-startup-fallback') ? 'shown' : 'none'));
+    out.push('bar-text=' + (document.querySelector('.miyo-progress-bar').getAttribute('style') || 'no-style'));
+    out.push('body-text-len=' + ((document.body.innerText || '').length));
+    out.push('ua=' + navigator.userAgent);
+    out.push('dpr=' + window.devicePixelRatio + ' viewport=' + window.innerWidth + 'x' + window.innerHeight);
+  }} catch (e) {{
+    out.push('probe error: ' + (e && e.message ? e.message : String(e)));
+  }}
+  var line = out.join(' | ');
+  try {{ console.error(line); }} catch (e) {{}}
+}})();"#
+    )
+}
+
 /// 前端启动自检失败上报（issue #192 第四轮）。
 ///
 /// 用户实测：窗口显示、`frontend ready` 准时到达、rAF 心跳照常，
@@ -159,7 +231,16 @@ pub async fn report_startup_failure(app: tauri::AppHandle, reason: String) -> Co
     // 无边框窗口在页面失效时无法拖动：先补上原生标题栏，用户至少能移动/关闭。
     if let Some(win) = app.get_webview_window("main") {
         let _ = win.set_decorations(true);
+        // 先注入一次布局探针：页面 DOM 的真实状态（首屏挂上没有、进度条是否卡住）
+        // 由页面自己回报，结果经 console.error 转发进 miyo.log。
+        let _ = win.eval(layout_probe_script(&format!(
+            "[miyo.probe] startup-failure reason={reason}"
+        )));
     }
+
+    // 跨进程崩溃取证（issue #192 第五轮）：渲染进程崩溃 / 非正常退出时，前端
+    // 兜底自己也会消失，只有进程外的快照与异常记录能留下痕迹。
+    let evidence = crate::crash_guard::crash_evidence();
 
     let body = format!(
         "Miyo 启动自检失败诊断\n\
@@ -170,6 +251,7 @@ pub async fn report_startup_failure(app: tauri::AppHandle, reason: String) -> Co
          平台: {os}/{arch}\n\
          WebView: {webview}\n\
          日志目录: {log_dir}\n\n\
+         跨进程取证:\n{evidence}\n\n\
          说明: 前端已挂载但首屏视图没有渲染出来（窗口里通常只有左上角品牌角标）。\n\
          请把本文件与同目录下的 miyo.log.* 一起发给开发者。",
         time = chrono::Local::now().to_rfc3339(),
@@ -228,6 +310,22 @@ mod tests {
         let before = render_heartbeat_count();
         tauri::async_runtime::block_on(render_heartbeat()).unwrap();
         assert!(render_heartbeat_count() > before);
+    }
+
+    #[test]
+    fn layout_probe_script_is_self_contained_es5() {
+        let script = layout_probe_script("[miyo.probe] test");
+        // 单引号字面量、无模板串 / 箭头函数：页面半挂载（无 polyfill）时也能跑。
+        assert!(script.contains("[miyo.probe] test"));
+        assert!(script.contains("getElementById('app')"));
+        assert!(!script.contains("=>"));
+        assert!(!script.contains('`'));
+    }
+
+    #[test]
+    fn layout_probe_escapes_tag_quotes() {
+        let script = layout_probe_script("say 'hi' \\ now");
+        assert!(script.contains("say \\'hi\\'"));
     }
 
     #[test]

@@ -139,6 +139,9 @@ Miyo 核心插件的默认权限：允许前端调用全部 miyo 命令
 - `allow-log-tail`
 - `allow-log-dir-path`
 - `allow-render-heartbeat`
+- `allow-report-startup-failure`
+- `allow-log-frontend-error`
+- `allow-probe-layout`
 - `allow-get-log-retention-days`
 - `allow-set-log-retention-days`
 - `allow-grpc-list-services`
@@ -5479,6 +5482,32 @@ Enables the plugin_versions command without any pre-configured scope.
 <td>
 
 Denies the plugin_versions command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`miyo-tauri:allow-probe-layout`
+
+</td>
+<td>
+
+Enables the probe_layout command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`miyo-tauri:deny-probe-layout`
+
+</td>
+<td>
+
+Denies the probe_layout command without any pre-configured scope.
 
 </td>
 </tr>
