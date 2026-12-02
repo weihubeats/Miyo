@@ -39,13 +39,18 @@ import type {
   JavaClassInfo,
   JavaDebugProject,
   JavaDiscoveredRuntime,
+  JavaFolder,
+  JavaFolderOrderPatch,
   JavaInvocationRecord,
   JavaInvokeResponse,
   JavaMethodInfo,
+  JavaMethodOrderPatch,
   JavaProcessInfo,
   JavaProcessListSummary,
   JavaRuntimeInfo,
   JavaSpringStatus,
+  RunSavedJavaMethodArgs,
+  SavedJavaMethod,
   BackupSummary,
   BodySpec,
   CodeLang,
@@ -1526,6 +1531,47 @@ export function useMiyoApi() {
   /** 取消在途调用（协作式中断）。 */
   javaAgentCancel(pid: number, invocationId: string): Promise<Record<string, unknown>> {
     return quiet<Record<string, unknown>>('java_agent_cancel', { pid, invocationId })
+  },
+
+  // ---- Java 项目级资产（目录 + 已保存方法） ----
+  listJavaFolders(projectId: string): Promise<JavaFolder[]> {
+    return quiet<JavaFolder[]>('list_java_folders', { projectId })
+  },
+  saveJavaFolder(folder: JavaFolder): Promise<JavaFolder> {
+    return run(() => call<JavaFolder>('save_java_folder', { folder }))
+  },
+  async deleteJavaFolder(id: string): Promise<void> {
+    await run(() => call<void>('delete_java_folder', { id }))
+  },
+  async applyJavaTreeOrder(
+    projectId: string,
+    folderPatches: JavaFolderOrderPatch[],
+    methodPatches: JavaMethodOrderPatch[],
+  ): Promise<void> {
+    await run(() =>
+      call<void>('apply_java_tree_order', { projectId, folderPatches, methodPatches }),
+    )
+  },
+  listSavedJavaMethods(projectId: string): Promise<SavedJavaMethod[]> {
+    return quiet<SavedJavaMethod[]>('list_saved_java_methods', { projectId })
+  },
+  getSavedJavaMethod(id: string): Promise<SavedJavaMethod> {
+    return quiet<SavedJavaMethod>('get_saved_java_method', { id })
+  },
+  saveSavedJavaMethod(method: SavedJavaMethod): Promise<SavedJavaMethod> {
+    return run(() => call<SavedJavaMethod>('save_saved_java_method', { method }))
+  },
+  async deleteSavedJavaMethod(id: string): Promise<void> {
+    await run(() => call<void>('delete_saved_java_method', { id }))
+  },
+  listSavedJavaMethodHistory(savedMethodId: string, limit?: number): Promise<JavaInvocationRecord[]> {
+    return quiet<JavaInvocationRecord[]>('list_saved_java_method_history', {
+      savedMethodId,
+      limit: limit ?? 50,
+    })
+  },
+  runSavedJavaMethod(id: string, args?: RunSavedJavaMethodArgs): Promise<JavaInvokeResponse> {
+    return run(() => call<JavaInvokeResponse>('run_saved_java_method', { id, args: args ?? {} }))
   },
   }
 }

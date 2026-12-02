@@ -1923,3 +1923,72 @@ export interface JavaBeanInfo {
   proxy_kind?: string
   error?: string
 }
+
+// ---------------------------------------------------------------------------
+// Java 项目级资产（目录 + 已保存方法，0041_java_assets）
+// ---------------------------------------------------------------------------
+
+/** Java 方法目录（归属 Miyo Project）。 */
+export interface JavaFolder {
+  id: string
+  project_id: string
+  parent_id?: string | null
+  name: string
+  sort_order: number
+  created_at: string
+  updated_at: string
+}
+
+/** 已保存的 Java 方法（定义与运行时进程/Endpoint 解耦）。 */
+export interface SavedJavaMethod {
+  id: string
+  project_id: string
+  folder_id?: string | null
+  name: string
+  description: string
+  sort_order: number
+  class_name: string
+  method_id: string
+  method_name: string
+  method_signature: string
+  return_type: string
+  return_generic: string
+  static_method: boolean
+  params: JavaParamInfo[]
+  param_types: string[]
+  instance_kind: 'auto' | 'static' | 'bean' | 'new'
+  bean_name?: string | null
+  default_args: unknown
+  timeout_ms?: number | null
+  target_mode: 'attach' | 'runtime'
+  target_hint: string
+  last_run_status?: string | null
+  last_run_at?: string | null
+  created_at: string
+  updated_at: string
+}
+
+/** 执行已保存 Java 方法的覆盖参数。 */
+export interface RunSavedJavaMethodArgs {
+  pid?: number | null
+  javaProjectId?: string | null
+  arguments?: unknown
+  instanceKind?: 'auto' | 'static' | 'bean' | 'new' | null
+  newConsent?: boolean
+  timeoutMs?: number | null
+  environmentId?: string | null
+}
+
+/** 批量调整 Java 目录父级与排序补丁。 */
+export interface JavaFolderOrderPatch {
+  id: string
+  parent_id: string | null
+  sort_order: number
+}
+
+/** 批量调整已保存 Java 方法所属目录与排序补丁。 */
+export interface JavaMethodOrderPatch {
+  id: string
+  folder_id: string | null
+  sort_order: number
+}

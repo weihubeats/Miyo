@@ -1,12 +1,13 @@
 <script setup lang="ts">
 /**
- * JavaDebugView：Java 方法实时调试工作台（顶级路由 /java-debug）。
+ * JavaDebugView：Java 方法调试工作台（顶级路由 /java-debug）。
  *
- * 2.0 双模式（默认 attach，localStorage 记忆）：
- * - attach：本地 JVM 自动发现 → 用户确认 → 动态注入 Agent → 类 / Bean /
- *   方法发现 → 受控调用（零源码侵入；左栏 进程/Bean 页签 + 中列 类/方法 +
- *   右列 结果，复用 v1 的类浏览器 / 方法面板 / 结果面板 / 历史抽屉）；
- * - runtime：v1 SDK 嵌入端点工作台原样保留（旧项目兼容连接方式）。
+ * 三模式工作台（localStorage 记忆）：
+ * - saved（默认）：项目级 Java 方法资产——按 Miyo 项目与目录持久化方法定义，
+ *   支持离线编辑、粘贴签名新建、绑定当前已连接的本地进程 / Runtime 执行；
+ * - attach：本地 JVM 自动发现 → 动态注入 Agent → 类 / Bean / 方法探测 →
+ *   实时调用 + 一键「保存到项目」；
+ * - runtime：v1 SDK 嵌入端点工作台（旧项目兼容 + 一键「保存到项目」）。
  */
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import CustomSelect from '@/components/ui/CustomSelect.vue'
@@ -22,44 +23,60 @@ import { useWorkspaceStore } from '@/stores/workspace'
 import JavaAttachConfirmDialog from '@/domains/java-debug/components/JavaAttachConfirmDialog.vue'
 import JavaBeansPanel from '@/domains/java-debug/components/JavaBeansPanel.vue'
 import JavaClassBrowser from '@/domains/java-debug/components/JavaClassBrowser.vue'
+import JavaCreateMethodDialog from '@/domains/java-debug/components/JavaCreateMethodDialog.vue'
 import JavaHistoryDrawer from '@/domains/java-debug/components/JavaHistoryDrawer.vue'
 import JavaMethodPanel from '@/domains/java-debug/components/JavaMethodPanel.vue'
 import JavaOnboarding from '@/domains/java-debug/components/JavaOnboarding.vue'
 import JavaProcessPanel from '@/domains/java-debug/components/JavaProcessPanel.vue'
 import JavaProjectDialog from '@/domains/java-debug/components/JavaProjectDialog.vue'
 import JavaResultPanel from '@/domains/java-debug/components/JavaResultPanel.vue'
+import JavaSavedMethodEditor from '@/domains/java-debug/components/JavaSavedMethodEditor.vue'
+import JavaSavedTree from '@/domains/java-debug/components/JavaSavedTree.vue'
 import JavaSaveTestCaseDialog from '@/domains/java-debug/components/JavaSaveTestCaseDialog.vue'
+import JavaSaveToProjectDialog from '@/domains/java-debug/components/JavaSaveToProjectDialog.vue'
 import JavaSetupGuide from '@/domains/java-debug/components/JavaSetupGuide.vue'
+import { savedToMethodInfo, useJavaAssetsStore } from '@/domains/java-debug/stores/javaAssets'
 import { useJavaAttachStore } from '@/domains/java-debug/stores/javaAttach'
 import { useJavaDebugStore } from '@/domains/java-debug/stores/javaDebug'
 import { errorText } from '@/utils/errorText'
 
-type ViewMode = 'attach' | 'runtime'
+type ViewMode = 'saved' | 'attach' | 'runtime'
 const MODE_KEY = 'miyo.java.mode'
 
-/** 统一返回策略（第四阶段）：有会话历史原路返回，深链直开回仪表板兜底。 */
 const goBackFrom = useGoBack()
 const toast = useToast()
 const locale = useLocaleStore()
 const t = locale.t
 const workspace = useWorkspaceStore()
 
+const assetsStore = useJavaAssetsStore()
 const attachStore = useJavaAttachStore()
 const runtimeStore = useJavaDebugStore()
 
-// ---------- 模式切换（attach 默认；runtime 兼容 v1 项目） ----------
 const viewMode = ref<ViewMode>(loadMode())
 
-// ---------- 分栏宽度：按模式持久化（miyo.java-split.<mode>，刷新恢复） ----------
+// ---------- 分栏宽度：按模式持久化（miyo.java-split.<key>） ----------
 const splitState = ref<Record<string, number>>(loadSplits())
 
+const savedOuter = computed({
+  get: () => splitFor('savedOuter', 280),
+  set: (v) => setSplit('savedOuter', v),
+})
+const savedInner = computed({
+  get: () => splitFor('savedInner', 440),
+  set: (v) => setSplit('savedInner', v),
+})
 const attachOuter = computed({
-  get: () => splitFor('attachOuter', 300),
+  get: () => splitFor('attachOuter', 290),
   set: (v) => setSplit('attachOuter', v),
 })
 const attachInner = computed({
-  get: () => splitFor('attachInner', 260),
+  get: () => splitFor('attachInner', 250),
   set: (v) => setSplit('attachInner', v),
+})
+const attachResultWidth = computed({
+  get: () => splitFor('attachResultWidth', 380),
+  set: (v) => setSplit('attachResultWidth', v),
 })
 const runtimeOuter = computed({
   get: () => splitFor('runtimeOuter', 280),
@@ -102,9 +119,10 @@ function setSplit(key: string, v: number): void {
 function loadMode(): ViewMode {
   try {
     const raw = localStorage.getItem(MODE_KEY)
-    return raw === 'runtime' ? 'runtime' : 'attach'
+    if (raw === 'attach' || raw === 'runtime' || raw === 'saved') return raw
+    return 'saved'
   } catch {
-    return 'attach'
+    return 'saved'
   }
 }
 
@@ -112,17 +130,271 @@ watch(viewMode, (mode) => {
   try {
     localStorage.setItem(MODE_KEY, mode)
   } catch {
-    // localStorage 不可用：会话内存即可
+    // 静默
   }
   if (mode === 'attach') {
-    runtimeStore.dispose()
     void attachStore.loadProcesses()
     attachStore.setAutoRefresh(attachStore.autoRefresh)
   } else {
-    attachStore.dispose()
-    void runtimeStore.loadProjects()
+    attachStore.setAutoRefresh(false)
+    if (mode === 'runtime') {
+      void runtimeStore.loadProjects()
+    } else if (mode === 'saved') {
+      void assetsStore.loadProjects(assetsStore.activeProjectId ?? workspace.project?.id)
+    }
   }
 })
+
+// ---------------------------------------------------------------------------
+// 项目方法工作台（saved）
+// ---------------------------------------------------------------------------
+const createMethodOpen = ref(false)
+const createDefaultFolderId = ref<string | null>(null)
+const saveToProjectOpen = ref(false)
+const saveToProjectSource = ref<'attach' | 'runtime'>('attach')
+
+const savedTargetReady = computed(
+  () => attachStore.attached || runtimeConnected.value,
+)
+
+const savedTargetLabel = computed(() => {
+  if (attachStore.attached && attachStore.activePid != null) {
+    return t('java3.targetReadyAttach', { pid: attachStore.activePid })
+  }
+  if (runtimeConnected.value && runtimeStore.activeProject) {
+    return t('java3.targetReadyRuntime', { name: runtimeStore.activeProject.name })
+  }
+  return t('java3.targetMissing')
+})
+
+const savedActiveMethodInfo = computed(() =>
+  assetsStore.activeMethod ? savedToMethodInfo(assetsStore.activeMethod) : null,
+)
+
+function openCreateMethod(folderId: string | null): void {
+  createDefaultFolderId.value = folderId
+  createMethodOpen.value = true
+}
+
+async function handleCreateFolder(name: string, parentId: string | null): Promise<void> {
+  try {
+    await assetsStore.createFolder(name, parentId)
+    toast.success(t('java3.folderCreatedToast'))
+  } catch (e) {
+    toast.error(errorText(e))
+  }
+}
+
+async function handleRenameFolder(
+  folder: import('@/types/miyoApi').JavaFolder,
+  name: string,
+): Promise<void> {
+  try {
+    await assetsStore.renameFolder(folder, name)
+    toast.success(t('java3.folderRenamedToast'))
+  } catch (e) {
+    toast.error(errorText(e))
+  }
+}
+
+async function handleDeleteFolder(
+  folder: import('@/types/miyoApi').JavaFolder,
+): Promise<void> {
+  if (!window.confirm(t('java3.deleteFolderConfirm', { name: folder.name }))) return
+  try {
+    await assetsStore.deleteFolder(folder.id)
+    toast.success(t('java3.deletedFolderToast'))
+  } catch (e) {
+    toast.error(errorText(e))
+  }
+}
+
+async function handleMoveFolder(
+  folderId: string,
+  newParentId: string | null,
+  targetIndex?: number,
+): Promise<void> {
+  try {
+    await assetsStore.moveFolder(folderId, newParentId, targetIndex)
+  } catch (e) {
+    toast.error(t('java3.moveFail'), { message: errorText(e) })
+  }
+}
+
+async function handleReorderFolders(
+  parentId: string | null,
+  orderedIds: string[],
+): Promise<void> {
+  try {
+    await assetsStore.reorderFoldersInParent(parentId, orderedIds)
+  } catch (e) {
+    toast.error(t('java3.moveFail'), { message: errorText(e) })
+  }
+}
+
+async function handleMoveMethod(
+  methodId: string,
+  newFolderId: string | null,
+  targetIndex?: number,
+): Promise<void> {
+  try {
+    await assetsStore.moveMethod(methodId, newFolderId, targetIndex)
+  } catch (e) {
+    toast.error(t('java3.moveFail'), { message: errorText(e) })
+  }
+}
+
+async function handleReorderMethods(
+  folderId: string | null,
+  orderedIds: string[],
+): Promise<void> {
+  try {
+    await assetsStore.reorderMethodsInFolder(folderId, orderedIds)
+  } catch (e) {
+    toast.error(t('java3.moveFail'), { message: errorText(e) })
+  }
+}
+
+async function handleDeleteSavedMethod(
+  method: import('@/types/miyoApi').SavedJavaMethod,
+): Promise<void> {
+  if (!window.confirm(t('java3.deleteMethodConfirm', { name: method.name }))) return
+  try {
+    await assetsStore.deleteMethod(method.id)
+    toast.success(t('java3.deletedMethodToast'))
+  } catch (e) {
+    toast.error(errorText(e))
+  }
+}
+
+async function handleCreateMethod(payload: {
+  folderId: string | null
+  name: string
+  description: string
+  className: string
+  methodId: string
+  methodName: string
+  methodSignature: string
+  returnType: string
+  returnGeneric: string
+  staticMethod: boolean
+  params: import('@/types/miyoApi').JavaParamInfo[]
+  instanceKind: 'auto' | 'static' | 'bean' | 'new'
+  beanName: string | null
+}): Promise<void> {
+  try {
+    const created = await assetsStore.createMethod(payload)
+    createMethodOpen.value = false
+    toast.success(t('java3.createdMethodToast', { name: created.name }))
+  } catch (e) {
+    toast.error(errorText(e))
+  }
+}
+
+async function handleSaveCurrentMethod(): Promise<void> {
+  try {
+    await assetsStore.saveCurrentMethod()
+    toast.success(t('java3.savedToast'))
+  } catch (e) {
+    toast.error(errorText(e))
+  }
+}
+
+async function handleRunSavedMethod(): Promise<void> {
+  try {
+    const resp = await assetsStore.runCurrent({
+      pid: attachStore.attached ? attachStore.activePid : null,
+      javaProjectId: !attachStore.attached && runtimeConnected.value ? runtimeStore.activeProjectId : null,
+      environmentId: workspace.activeEnvId ?? null,
+    })
+    if (!resp) return
+    if (resp.status === 'success') {
+      toast.success(t('java.invokeSuccessToast'), {
+        message: t('java.invokeSuccessMeta', {
+          duration: String(resp.duration_ms ?? 0),
+          instance: attachStore.attached ? 'attach' : 'runtime',
+        }),
+      })
+    } else if (resp.status === 'timeout') {
+      toast.warning(t('java.invokeTimeoutToast'))
+    } else {
+      toast.warning(t('java.invokeFailedToast'))
+    }
+  } catch (e) {
+    toast.error(t('java.invokeErrorToast'), { message: errorText(e), duration: 6000 })
+  }
+}
+
+async function openSaveToProject(source: 'attach' | 'runtime'): Promise<void> {
+  saveToProjectSource.value = source
+  if (assetsStore.projects.length === 0) {
+    await assetsStore.loadProjects(workspace.project?.id)
+  }
+  saveToProjectOpen.value = true
+}
+
+const saveToProjectMethod = computed(() =>
+  saveToProjectSource.value === 'attach' ? attachStore.activeMethod : runtimeStore.activeMethod,
+)
+
+const saveToProjectArgsJson = computed(() =>
+  saveToProjectSource.value === 'attach' ? attachStore.argsJson : runtimeStore.argsJson,
+)
+
+async function handleConfirmSaveToProject(payload: {
+  projectId: string
+  folderId: string | null
+  name: string
+  includeArgs: boolean
+}): Promise<void> {
+  const method = saveToProjectMethod.value
+  if (!method) return
+  try {
+    const isAttach = saveToProjectSource.value === 'attach'
+    const agentMethod = isAttach
+      ? attachStore.agentMethods.find((m) => m.method_id === method.method_id)
+      : undefined
+    const classItem = isAttach
+      ? attachStore.classes.find((c) => c.class_name === method.class_name)
+      : undefined
+    const defaultArgs = payload.includeArgs
+      ? JSON.parse(saveToProjectArgsJson.value || '[]')
+      : undefined
+
+    await assetsStore.createMethod({
+      projectId: payload.projectId,
+      folderId: payload.folderId,
+      name: payload.name,
+      className: method.class_name,
+      methodId: method.method_id,
+      methodName: method.method_name,
+      methodSignature: method.signature,
+      returnType: method.return_type,
+      returnGeneric: method.return_generic,
+      staticMethod: method.static_method,
+      params: method.params,
+      paramTypes: agentMethod?.param_types ?? method.params.map((p) => p.type_name),
+      instanceKind: isAttach
+        ? attachStore.instanceKind
+        : method.static_method
+          ? 'static'
+          : 'auto',
+      beanName: classItem?.bean_name ?? null,
+      defaultArgs,
+      timeoutMs: isAttach ? attachStore.timeoutOverride : runtimeStore.timeoutOverride,
+      targetMode: isAttach ? 'attach' : 'runtime',
+      targetHint: isAttach
+        ? attachStore.activeSession?.handshake.java_version ?? ''
+        : runtimeStore.activeProjectId ?? '',
+    })
+    saveToProjectOpen.value = false
+    const projName =
+      assetsStore.projects.find((p) => p.id === payload.projectId)?.name ?? ''
+    toast.success(t('java3.savedToProjectToast', { project: projName }))
+  } catch (e) {
+    toast.error(errorText(e))
+  }
+}
 
 // ---------------------------------------------------------------------------
 // attach 工作台
@@ -138,17 +410,20 @@ const attachTarget = computed(
 const attachedPids = computed(() => [...attachStore.sessions.keys()])
 
 onMounted(async () => {
+  await assetsStore.loadProjects(workspace.project?.id)
   if (viewMode.value === 'attach') {
     await attachStore.loadProcesses()
     attachStore.setAutoRefresh(true)
-    // 组件自动获取：agent / launcher jar 缺失即后台下载（sha256 校验 + 原子落盘）
     void attachStore.ensureComponents()
-  } else {
+  } else if (viewMode.value === 'runtime') {
     await runtimeStore.loadProjects()
     if (runtimeStore.projects.length > 0 && runtimeStore.connection.state !== 'ok') {
       const ok = await runtimeStore.connect()
       if (ok) await runtimeStore.loadClasses()
     }
+  } else {
+    // 项目方法模式下后台确保 attach 组件检查即可
+    void attachStore.ensureComponents()
   }
 })
 
@@ -200,7 +475,6 @@ async function manualProbe(pid: number): Promise<void> {
   }
 }
 
-/** Bean 点击 → 选中其实现类的类浏览（方法发现走 actual_type）。 */
 function selectBean(bean: import('@/types/miyoApi').JavaBeanInfo): void {
   const className = bean.actual_type ?? bean.definition_type
   if (className) {
@@ -226,8 +500,6 @@ async function attachRun(): Promise<void> {
       toast.warning(t('java.invokeFailedToast'))
     }
   } catch (e) {
-    // 链路级失败（权限 / 未连接 / 参数非法）必须弹出来：
-    // 原先 attachRun 不 catch，rejection 只在 console 里，界面毫无反馈。
     toast.error(t('java.invokeErrorToast'), { message: errorText(e), duration: 6000 })
   }
 }
@@ -241,7 +513,6 @@ async function attachCancel(): Promise<void> {
   }
 }
 
-/** 类搜索 → 服务端过滤（Agent classes.list search）+ 本地浏览器过滤叠加。 */
 function onAttachClassSearch(term: string): void {
   attachStore.classSearch = term
   void attachStore.loadClasses()
@@ -262,7 +533,6 @@ function onAttachIncludeJdk(value: boolean): void {
   void attachStore.loadClasses()
 }
 
-/** 方法点击：v1 形状方法 + 原始 agent 方法（风险 / param_types）一起入 store。 */
 function agentMethodOf(method: import('@/types/miyoApi').JavaMethodInfo):
   | import('@/types/miyoApi').JavaAgentMethodInfo
   | undefined {
@@ -293,7 +563,7 @@ const sessionLabel = computed(() => {
 })
 
 // ---------------------------------------------------------------------------
-// runtime 工作台（v1 原样保留；逻辑与既有版本一致）
+// runtime 工作台（v1 原样保留）
 // ---------------------------------------------------------------------------
 const projectDialogOpen = ref(false)
 const editingProject = ref<import('@/types/miyoApi').JavaDebugProject | null>(null)
@@ -462,6 +732,7 @@ function onUseTemplate(): void {
 }
 
 const modeOptions = computed(() => [
+  { value: 'saved', label: t('java3.modeSaved') },
   { value: 'attach', label: t('java2.modeAttach') },
   { value: 'runtime', label: t('java2.modeRuntime') },
 ])
@@ -470,7 +741,7 @@ const modeOptions = computed(() => [
 <template>
   <div class="jdv">
     <PageHeader :title="t('java.viewTitle')" @back="goBack">
-      <!-- 连接模式切换：attach 默认推荐（零源码侵入）；runtime 兼容 v1 SDK 项目 -->
+      <!-- 三模式切换：项目方法 / 本地进程 / Runtime (SDK) -->
       <div class="jdv-mode" data-testid="java-mode-switch">
         <button
           v-for="opt in modeOptions"
@@ -485,8 +756,38 @@ const modeOptions = computed(() => [
         </button>
       </div>
 
+      <!-- 项目方法顶栏：显示当前连接目标（Attach 会话或 Runtime） -->
+      <div v-if="viewMode === 'saved'" class="jdv-top-center">
+        <StatusBadge
+          :tone="savedTargetReady ? 'ok' : 'wait'"
+          :label="savedTargetReady ? sessionLabel : t('java2.sessionIdle')"
+          :dot="savedTargetReady"
+        />
+        <template v-if="attachStore.activeSession">
+          <span class="jdv-chip" :title="attachStore.activeSession.handshake.java_home">
+            PID {{ attachStore.activePid }}
+          </span>
+          <span class="jdv-chip">
+            {{ t('java.chipJava') }} {{ attachStore.activeSession.handshake.java_version }}
+          </span>
+        </template>
+        <template v-else-if="runtimeConnected && runtimeInfo">
+          <span class="jdv-chip">
+            {{ runtimeInfo.app_name || runtimeStore.activeProject?.name }}
+          </span>
+        </template>
+        <button
+          v-else
+          type="button"
+          class="miyo-btn miyo-btn-sm"
+          @click="viewMode = 'attach'"
+        >
+          {{ t('java3.connectTargetBtn') }}
+        </button>
+      </div>
+
       <!-- attach 顶栏：会话状态 + 目标信息 + 断开 / 卸载 -->
-      <div v-if="viewMode === 'attach'" class="jdv-top-center">
+      <div v-else-if="viewMode === 'attach'" class="jdv-top-center">
         <StatusBadge :tone="attachSessionTone" :label="sessionLabel" :dot="attachStore.attached" />
         <template v-if="attachStore.activeSession">
           <span class="jdv-chip" :title="attachStore.activeSession.handshake.java_home">
@@ -588,6 +889,7 @@ const modeOptions = computed(() => [
           @click="copyArgs"
         />
         <IconButton
+          v-if="viewMode !== 'saved'"
           name="history"
           :title="t('java.historyTitle')"
           :disabled="viewMode === 'runtime' ? !runtimeStore.activeProject : !attachStore.historyProjectId"
@@ -596,15 +898,94 @@ const modeOptions = computed(() => [
       </template>
     </PageHeader>
 
+    <!-- 项目方法工作台（saved） -->
+    <div v-if="viewMode === 'saved'" class="jdv-body" data-testid="java-saved-workbench">
+      <SplitPanes
+        v-model:width="savedOuter"
+        :min="230"
+        :max="420"
+        :stack-below="720"
+      >
+        <template #first>
+          <JavaSavedTree
+            :projects="assetsStore.projects"
+            :active-project-id="assetsStore.activeProjectId"
+            :folders="assetsStore.folders"
+            :methods="assetsStore.methods"
+            :active-method-id="assetsStore.activeMethodId"
+            :search="assetsStore.search"
+            :loading="assetsStore.loading"
+            @update:active-project-id="assetsStore.selectProject($event)"
+            @update:search="assetsStore.search = $event"
+            @select-method="assetsStore.selectMethod($event)"
+            @create-folder="handleCreateFolder"
+            @rename-folder="handleRenameFolder"
+            @delete-folder="handleDeleteFolder"
+            @delete-method="handleDeleteSavedMethod"
+            @open-create-method="openCreateMethod"
+            @move-folder="handleMoveFolder"
+            @reorder-folders="handleReorderFolders"
+            @move-method="handleMoveMethod"
+            @reorder-methods="handleReorderMethods"
+            @go-attach="viewMode = 'attach'"
+          />
+        </template>
+        <template #second>
+          <SplitPanes
+            v-model:width="savedInner"
+            :min="320"
+            :max="720"
+            width-on="second"
+            :stack-below="760"
+          >
+            <template #first>
+              <JavaSavedMethodEditor
+                :method="assetsStore.activeMethod"
+                :folders="assetsStore.folders"
+                v-model:name="assetsStore.draftName"
+                v-model:description="assetsStore.draftDescription"
+                v-model:folder-id="assetsStore.draftFolderId"
+                v-model:args-json="assetsStore.draftArgsJson"
+                v-model:edit-mode="assetsStore.draftEditMode"
+                v-model:instance-kind="assetsStore.draftInstanceKind"
+                v-model:new-consent="assetsStore.draftNewConsent"
+                v-model:timeout-override="assetsStore.draftTimeoutOverride"
+                :dirty="assetsStore.dirty"
+                :saving="assetsStore.saving"
+                :invoking="assetsStore.invoking"
+                :target-ready="savedTargetReady"
+                :target-label="savedTargetLabel"
+                @save="handleSaveCurrentMethod"
+                @run="handleRunSavedMethod"
+                @delete="assetsStore.activeMethod && handleDeleteSavedMethod(assetsStore.activeMethod)"
+                @go-attach="viewMode = 'attach'"
+              />
+            </template>
+            <template #second>
+              <JavaResultPanel
+                :response="assetsStore.lastResponse"
+                :started-at="assetsStore.lastStartedAt"
+                :args-json="assetsStore.draftArgsJson"
+                :params="savedActiveMethodInfo?.params ?? []"
+                :invoking="assetsStore.invoking"
+                :history="assetsStore.history.slice(0, 10)"
+                @rerun="assetsStore.applyHistoryRecord($event)"
+              />
+            </template>
+          </SplitPanes>
+        </template>
+      </SplitPanes>
+    </div>
+
     <!-- runtime 首次进入：整页接入向导（v1 流程） -->
     <JavaOnboarding
-      v-if="needsOnboarding"
+      v-else-if="needsOnboarding"
       @new-remote="openNewProject"
       @open-guide="guideOpen = true"
       @use-candidate="useCandidate"
     />
 
-    <!-- attach 工作台：进程/Bean | 类浏览器 | 方法+参数 | 结果 -->
+    <!-- attach 工作台：进程/Bean | 类浏览器 | 方法+参数 | 结果（横向三栏） -->
     <div v-else-if="viewMode === 'attach'" class="jdv-body" data-testid="java-attach-workbench">
       <SplitPanes
         v-model:width="attachOuter"
@@ -668,85 +1049,92 @@ const modeOptions = computed(() => [
         </template>
         <template #second>
           <SplitPanes
-            v-model:width="attachInner"
-            :min="200"
-            :max="400"
+            v-model:width="attachResultWidth"
+            :min="280"
+            :max="680"
+            width-on="second"
+            :stack-below="820"
           >
             <template #first>
-              <JavaClassBrowser
-                :classes="attachStore.classes"
-                :loading="attachStore.classesLoading"
-                :connected="attachStore.attached"
-                :active-class-name="attachStore.activeClassName"
-                :search="attachStore.classSearch"
-                :recent="[]"
-                :is-favorite="attachStore.isFavorite"
-                :categorized="true"
-                :stats="attachStore.classStats"
-                :has-more="attachStore.classHasMore"
-                :loading-more="attachStore.classesLoadingMore"
-                :selected-categories="attachStore.categoryFilter"
-                :package-filter="attachStore.packageFilter"
-                :include-dependencies="attachStore.includeDependencies"
-                :include-jdk="attachStore.includeJdk"
-                :business-packages="attachStore.businessPackages"
-                @update:search="onAttachClassSearch"
-                @select="attachStore.selectClass($event)"
-                @toggle-favorite="attachStore.toggleFavorite($event)"
-                @update:package-filter="onAttachPackageFilter"
-                @toggle-category="attachStore.toggleCategory($event)"
-                @update:include-dependencies="onAttachIncludeDependencies"
-                @update:include-jdk="onAttachIncludeJdk"
-                @load-more="attachStore.loadMoreClasses()"
-                @save-business-packages="attachStore.saveBusinessPackages($event)"
-                @restore-defaults="attachStore.restoreClassFilterDefaults()"
-              />
+              <SplitPanes
+                v-model:width="attachInner"
+                :min="200"
+                :max="400"
+              >
+                <template #first>
+                  <JavaClassBrowser
+                    :classes="attachStore.classes"
+                    :loading="attachStore.classesLoading"
+                    :connected="attachStore.attached"
+                    :active-class-name="attachStore.activeClassName"
+                    :search="attachStore.classSearch"
+                    :recent="[]"
+                    :is-favorite="attachStore.isFavorite"
+                    :categorized="true"
+                    :stats="attachStore.classStats"
+                    :has-more="attachStore.classHasMore"
+                    :loading-more="attachStore.classesLoadingMore"
+                    :selected-categories="attachStore.categoryFilter"
+                    :package-filter="attachStore.packageFilter"
+                    :include-dependencies="attachStore.includeDependencies"
+                    :include-jdk="attachStore.includeJdk"
+                    :business-packages="attachStore.businessPackages"
+                    @update:search="onAttachClassSearch"
+                    @select="attachStore.selectClass($event)"
+                    @toggle-favorite="attachStore.toggleFavorite($event)"
+                    @update:package-filter="onAttachPackageFilter"
+                    @toggle-category="attachStore.toggleCategory($event)"
+                    @update:include-dependencies="onAttachIncludeDependencies"
+                    @update:include-jdk="onAttachIncludeJdk"
+                    @load-more="attachStore.loadMoreClasses()"
+                    @save-business-packages="attachStore.saveBusinessPackages($event)"
+                    @restore-defaults="attachStore.restoreClassFilterDefaults()"
+                  />
+                </template>
+                <template #second>
+                  <JavaMethodPanel
+                    :class-name="attachStore.activeClassName"
+                    :methods="attachStore.methods"
+                    :loading="attachStore.methodsLoading"
+                    :active-method-id="attachStore.activeMethodId"
+                    :args-json="attachStore.argsJson"
+                    :edit-mode="attachStore.editMode"
+                    :invoking="attachStore.invoking"
+                    :has-connection="attachStore.attached"
+                    :has-template="false"
+                    attach-mode
+                    can-save-to-project
+                    :can-instantiate="true"
+                    v-model:instance-kind="attachStore.instanceKind"
+                    v-model:new-consent="attachStore.newConsent"
+                    @select-method="attachStore.selectMethod($event, agentMethodOf($event))"
+                    @update:args-json="attachStore.argsJson = $event"
+                    @update:edit-mode="attachStore.editMode = $event"
+                    @update:timeout="attachStore.timeoutOverride = $event"
+                    @save-to-project="openSaveToProject('attach')"
+                    @run="attachRun"
+                    @cancel="attachCancel"
+                  />
+                </template>
+              </SplitPanes>
             </template>
             <template #second>
-              <JavaMethodPanel
-                :class-name="attachStore.activeClassName"
-                :methods="attachStore.methods"
-                :loading="attachStore.methodsLoading"
-                :active-method-id="attachStore.activeMethodId"
+              <JavaResultPanel
+                :response="attachStore.lastResponse"
+                :started-at="attachStore.lastStartedAt"
                 :args-json="attachStore.argsJson"
-                :edit-mode="attachStore.editMode"
+                :params="attachStore.activeMethod?.params ?? []"
                 :invoking="attachStore.invoking"
-                :has-connection="attachStore.attached"
-                :has-template="false"
-                attach-mode
-                :can-instantiate="true"
-                v-model:instance-kind="attachStore.instanceKind"
-                v-model:new-consent="attachStore.newConsent"
-                @select-method="attachStore.selectMethod($event, agentMethodOf($event))"
-                @update:args-json="attachStore.argsJson = $event"
-                @update:edit-mode="attachStore.editMode = $event"
-                @update:timeout="attachStore.timeoutOverride = $event"
-                @run="attachRun"
-                @cancel="attachCancel"
+                :history="attachStore.history.slice(0, 10)"
+                @rerun="rerunAttach"
               />
             </template>
           </SplitPanes>
-          <!--
-            结果区（attach 分支原先缺失）：点击「执行」后 only 有中列的 Spinner
-            闪一下，返回值 / 异常 / 耗时没有任何落点，用户视角等于「点了没反应」
-            而方法确实执行了（真实反馈）。与 runtime 分支保持同一组件。
-          -->
-          <div class="jdv-attach-result">
-            <JavaResultPanel
-              :response="attachStore.lastResponse"
-              :started-at="attachStore.lastStartedAt"
-              :args-json="attachStore.argsJson"
-              :params="attachStore.activeMethod?.params ?? []"
-              :invoking="attachStore.invoking"
-              :history="attachStore.history.slice(0, 10)"
-              @rerun="rerunFromPanel"
-            />
-          </div>
         </template>
       </SplitPanes>
     </div>
 
-    <!-- runtime 工作台（v1 原样） -->
+    <!-- runtime 工作台（v1 原样 + 保存到项目） -->
     <div v-else class="jdv-body">
       <SplitPanes
         v-model:width="runtimeOuter"
@@ -787,12 +1175,14 @@ const modeOptions = computed(() => [
                 :invoking="runtimeStore.invoking"
                 :has-connection="runtimeConnected"
                 :has-template="!!runtimeStore.argsTemplate"
+                can-save-to-project
                 @select-method="runtimeStore.selectMethod($event)"
                 @update:args-json="runtimeStore.argsJson = $event"
                 @update:edit-mode="runtimeStore.editMode = $event"
                 @update:timeout="runtimeStore.timeoutOverride = $event"
                 @save-template="onSaveTemplate"
                 @use-template="onUseTemplate"
+                @save-to-project="openSaveToProject('runtime')"
                 @run="run"
                 @cancel="cancelRun"
               />
@@ -813,7 +1203,7 @@ const modeOptions = computed(() => [
       </SplitPanes>
     </div>
 
-    <!-- 历史抽屉（双模式共用组件；数据源按模式切换） -->
+    <!-- 历史抽屉（attach / runtime 模式） -->
     <JavaHistoryDrawer
       v-if="viewMode === 'runtime'"
       :open="historyOpen"
@@ -824,7 +1214,7 @@ const modeOptions = computed(() => [
       @changed="refreshHistory"
     />
     <JavaHistoryDrawer
-      v-else
+      v-else-if="viewMode === 'attach'"
       :open="historyOpenAttach"
       :records="attachStore.history"
       :loading="attachStore.historyLoading"
@@ -855,6 +1245,24 @@ const modeOptions = computed(() => [
       :open="saveCaseOpen"
       @close="saveCaseOpen = false"
     />
+
+    <JavaCreateMethodDialog
+      :open="createMethodOpen"
+      :folders="assetsStore.folders"
+      :default-folder-id="createDefaultFolderId"
+      @close="createMethodOpen = false"
+      @create="handleCreateMethod"
+    />
+
+    <JavaSaveToProjectDialog
+      :open="saveToProjectOpen"
+      :projects="assetsStore.projects"
+      :default-project-id="assetsStore.activeProjectId"
+      :method="saveToProjectMethod"
+      :current-args-json="saveToProjectArgsJson"
+      @close="saveToProjectOpen = false"
+      @confirm="handleConfirmSaveToProject"
+    />
   </div>
 </template>
 
@@ -878,6 +1286,7 @@ const modeOptions = computed(() => [
   background: transparent;
   border: none;
   cursor: pointer;
+  white-space: nowrap;
 }
 .jdv-mode-btn.active {
   background: var(--bg-hover);
@@ -888,8 +1297,6 @@ const modeOptions = computed(() => [
   display: flex;
   align-items: center;
   gap: 8px;
-  /* 内容自适应 + 可收缩（溢出经 chips ellipsis 兜底）；剩余空间由
-     PageHeader 的 topbar spacer 吸收，把操作区顶到最右 */
   flex: 0 1 auto;
   min-width: 0;
   overflow: hidden;
@@ -954,19 +1361,8 @@ const modeOptions = computed(() => [
   border-color: var(--border);
   background: var(--bg-hover);
 }
-/* attach 工作台：左列（SplitPanes first）+ 右侧弹性区（中列 + 结果） */
 .jdv-body > :deep(.split-panes) {
   flex: 1;
   min-width: 0;
-}
-/* attach 中列右侧的结果区：与 runtime 分支同宽高，独立滚动 */
-.jdv-attach-result {
-  display: flex;
-  flex-direction: column;
-  min-width: 0;
-  min-height: 0;
-  height: 100%;
-  border-left: 1px solid var(--border);
-  overflow: hidden;
 }
 </style>
