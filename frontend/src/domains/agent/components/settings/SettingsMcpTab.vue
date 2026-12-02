@@ -10,7 +10,12 @@ import { computed, onMounted, ref } from 'vue'
 import { useMiyoApi } from '@/composables/useMiyoApi'
 import { useToast } from '@/composables/useToast'
 import { useLocaleStore } from '@/stores/locale'
-import type { McpPermissionStatus, McpToolStatus } from '@/types/miyoApi.d'
+import type {
+  AgentIntegrationStatus,
+  AgentMcpClientStatus,
+  McpPermissionStatus,
+  McpToolStatus,
+} from '@/types/miyoApi.d'
 import CustomNumberInput from '@/components/ui/CustomNumberInput.vue'
 import Modal from '@/components/ui/Modal.vue'
 import Icon from '@/components/ui/Icon.vue'
@@ -251,10 +256,64 @@ async function toggleMcpTool(tool: McpToolStatus): Promise<void> {
   }
 }
 
+// ---------- 全局接入 AI 客户端（Cursor / Claude Code + 全局 Skill） ----------
+const integration = ref<AgentIntegrationStatus | null>(null)
+const integrationBusy = ref(false)
+
+async function loadIntegrationStatus(): Promise<void> {
+  try {
+    integration.value = await api.getAgentIntegrationStatus()
+  } catch {
+    integration.value = null
+  }
+}
+
+function clientStatusText(client: AgentMcpClientStatus): string {
+  if (client.miyoConfigured && client.commandMatches) {
+    return t('settings.mcpIntegrationConfigured')
+  }
+  if (client.miyoConfigured) {
+    return t('settings.mcpIntegrationNeedsUpdate')
+  }
+  return t('settings.mcpIntegrationNotConfigured')
+}
+
+function clientActionLabel(client: AgentMcpClientStatus): string {
+  if (client.hasLegacyRustfox) return t('settings.mcpIntegrationMigrateBtn')
+  if (client.miyoConfigured) return t('settings.mcpIntegrationUpdateBtn')
+  return t('settings.mcpIntegrationInstallBtn')
+}
+
+async function runIntegrationInstall(targets: string[]): Promise<void> {
+  integrationBusy.value = true
+  try {
+    integration.value = await api.installAgentIntegration(targets)
+    toast.success(t('settings.mcpIntegrationSuccess'))
+  } catch (err) {
+    toast.error(t('settings.mcpIntegrationFail'), {
+      message: errorText(err),
+    })
+    await loadIntegrationStatus()
+  } finally {
+    integrationBusy.value = false
+  }
+}
+
+async function installAllIntegrations(): Promise<void> {
+  const detectedClients = (integration.value?.clients ?? [])
+    .filter((c) => c.detected)
+    .map((c) => c.id)
+  const targets = detectedClients.length
+    ? [...detectedClients, 'skill']
+    : ['cursor', 'claude_code', 'opencode', 'skill']
+  await runIntegrationInstall(targets)
+}
+
 onMounted(() => {
   void loadMcpStatus()
   void loadMcpPermissions()
   void loadSensitivePatterns()
+  void loadIntegrationStatus()
   // 工具清单随页签自行加载（原为父级弹窗打开时预取；拆出后首访本页签时拉取）
   void api
     .getMcpTools()
@@ -273,6 +332,106 @@ onMounted(() => {
   <h2 class="text-base font-medium text-ink1">{{ t('settings.mcp') }}</h2>
   <p class="mt-1 mb-5 text-xs text-ink2">{{ t('settings.mcpDesc') }}</p>
 </header>
+
+<div v-if="integration" class="miyo-card mb-4 p-5">
+  <div class="flex items-start justify-between gap-4">
+    <div class="min-w-0 max-w-md">
+      <div class="text-sm font-medium text-ink1">{{ t('settings.mcpIntegrationTitle') }}</div>
+      <p class="mt-0.5 text-xs text-ink2">{{ t('settings.mcpIntegrationDesc') }}</p>
+    </div>
+    <button
+      type="button"
+      class="miyo-btn miyo-btn-primary miyo-btn-sm shrink-0"
+      :disabled="integrationBusy"
+      @click="installAllIntegrations"
+    >
+      {{ t('settings.mcpIntegrationAllBtn') }}
+    </button>
+  </div>
+
+  <p v-if="!integration.mcpBinExists" class="mcp-warn-callout mt-3 text-xs">
+    {{ t('settings.mcpIntegrationBinMissing') }}
+    <code class="font-mono text-xxs break-all">{{ integration.mcpBinPath }}</code>
+  </p>
+  <p v-else class="mt-3 truncate text-xxs text-ink3">
+    {{ t('settings.mcpIntegrationBinPath') }}:
+    <code class="font-mono">{{ integration.mcpBinPath }}</code>
+  </p>
+
+  <div class="mt-3 flex flex-col gap-2">
+    <div
+      v-for="client in integration.clients"
+      :key="client.id"
+      class="mcp-perm-row"
+      :class="{ 'mcp-perm-row-hr': client.hasLegacyRustfox }"
+    >
+      <div class="min-w-0">
+        <div class="flex flex-wrap items-center gap-2">
+          <span class="text-xs font-medium text-ink1">{{ client.name }}</span>
+          <span
+            class="mcp-status-chip"
+            :class="client.miyoConfigured && client.commandMatches ? 'mcp-status-chip-ok' : ''"
+          >
+            {{ clientStatusText(client) }}
+          </span>
+          <span v-if="client.hasLegacyRustfox" class="mcp-risk-chip">
+            {{ t('settings.mcpIntegrationLegacyTag') }}
+          </span>
+        </div>
+        <p class="mt-0.5 truncate font-mono text-xxs text-ink3">{{ client.configPath }}</p>
+      </div>
+      <button
+        type="button"
+        class="miyo-btn miyo-btn-sm shrink-0"
+        :disabled="integrationBusy"
+        @click="runIntegrationInstall([client.id])"
+      >
+        {{ clientActionLabel(client) }}
+      </button>
+    </div>
+
+    <div
+      class="mcp-perm-row"
+      :class="{ 'mcp-perm-row-hr': integration.skill.hasLegacyRustfox }"
+    >
+      <div class="min-w-0">
+        <div class="flex flex-wrap items-center gap-2">
+          <span class="text-xs font-medium text-ink1">{{ t('settings.mcpIntegrationSkillTitle') }}</span>
+          <span
+            class="mcp-status-chip"
+            :class="integration.skill.upToDate ? 'mcp-status-chip-ok' : ''"
+          >
+            {{
+              integration.skill.upToDate
+                ? t('settings.mcpIntegrationSkillInstalled')
+                : integration.skill.agentsSkillInstalled
+                  ? t('settings.mcpIntegrationSkillOutdated')
+                  : t('settings.mcpIntegrationSkillNotInstalled')
+            }}
+          </span>
+          <span v-if="integration.skill.hasLegacyRustfox" class="mcp-risk-chip">
+            {{ t('settings.mcpIntegrationLegacyTag') }}
+          </span>
+        </div>
+        <p class="mt-0.5 text-xxs text-ink3">{{ t('settings.mcpIntegrationSkillDesc') }}</p>
+      </div>
+      <button
+        type="button"
+        class="miyo-btn miyo-btn-sm shrink-0"
+        :disabled="integrationBusy"
+        @click="runIntegrationInstall(['skill'])"
+      >
+        {{
+          integration.skill.agentsSkillInstalled
+            ? t('settings.mcpIntegrationUpdateBtn')
+            : t('settings.mcpIntegrationInstallBtn')
+        }}
+      </button>
+    </div>
+  </div>
+
+  <p class="mt-3 text-xxs text-ink3">{{ t('settings.mcpIntegrationHint') }}</p>
+</div>
 
 <div class="miyo-card p-5">
   <div class="flex items-center justify-between gap-4">
@@ -534,6 +693,19 @@ onMounted(() => {
   font-weight: 500;
   color: var(--warning);
   background: color-mix(in srgb, var(--warning) 15%, transparent);
+}
+/* 接入状态徽章 */
+.mcp-status-chip {
+  border-radius: var(--radius-sm);
+  padding: 2px 6px;
+  font-size: var(--fs-xxs);
+  font-weight: 500;
+  color: var(--text-3);
+  background: var(--bg-hover);
+}
+.mcp-status-chip-ok {
+  color: var(--success);
+  background: color-mix(in srgb, var(--success) 15%, transparent);
 }
 /* 敏感词根 chip */
 .mcp-chip {

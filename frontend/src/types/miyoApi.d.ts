@@ -149,6 +149,37 @@ export interface AgentStatusInfo {
   token_path: string
 }
 
+/** AI 客户端 MCP 接入状态（Rust `AgentMcpClientStatus`，camelCase）。 */
+export interface AgentMcpClientStatus {
+  id: 'cursor' | 'claude_code' | 'opencode'
+  name: string
+  configPath: string
+  detected: boolean
+  configExists: boolean
+  miyoConfigured: boolean
+  commandMatches: boolean
+  currentCommand: string | null
+  hasLegacyRustfox: boolean
+}
+
+/** 全局 `miyo` Skill 安装状态（Rust `AgentSkillStatus`，camelCase）。 */
+export interface AgentSkillStatus {
+  agentsSkillPath: string
+  agentsSkillInstalled: boolean
+  claudeSkillPath: string
+  claudeSkillInstalled: boolean
+  upToDate: boolean
+  hasLegacyRustfox: boolean
+}
+
+/** AI 客户端与全局 Skill 接入汇总状态（Rust `AgentIntegrationStatus`，camelCase）。 */
+export interface AgentIntegrationStatus {
+  mcpBinPath: string
+  mcpBinExists: boolean
+  clients: AgentMcpClientStatus[]
+  skill: AgentSkillStatus
+}
+
 /** 项目（Rust `Project`）。 */
 
 /** 步骤执行条件（不满足 → 整步 skipped 不发送）。 */

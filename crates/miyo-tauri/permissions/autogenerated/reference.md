@@ -112,6 +112,8 @@ Miyo 核心插件的默认权限：允许前端调用全部 miyo 命令
 - `allow-agent-start`
 - `allow-agent-stop`
 - `allow-agent-status`
+- `allow-get-agent-integration-status`
+- `allow-install-agent-integration`
 - `allow-get-mcp-enabled`
 - `allow-set-mcp-enabled`
 - `allow-get-mcp-port`
@@ -2084,6 +2086,32 @@ Denies the get_active_project command without any pre-configured scope.
 <tr>
 <td>
 
+`miyo-tauri:allow-get-agent-integration-status`
+
+</td>
+<td>
+
+Enables the get_agent_integration_status command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`miyo-tauri:deny-get-agent-integration-status`
+
+</td>
+<td>
+
+Denies the get_agent_integration_status command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
 `miyo-tauri:allow-get-ai-settings`
 
 </td>
@@ -2857,6 +2885,32 @@ Enables the import_environment command without any pre-configured scope.
 <td>
 
 Denies the import_environment command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`miyo-tauri:allow-install-agent-integration`
+
+</td>
+<td>
+
+Enables the install_agent_integration command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`miyo-tauri:deny-install-agent-integration`
+
+</td>
+<td>
+
+Denies the install_agent_integration command without any pre-configured scope.
 
 </td>
 </tr>

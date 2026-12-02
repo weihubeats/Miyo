@@ -490,6 +490,8 @@ pub mod plugin {
                 commands::agent_start,
                 commands::agent_stop,
                 commands::agent_status,
+                commands::get_agent_integration_status,
+                commands::install_agent_integration,
                 commands::get_mcp_enabled,
                 commands::set_mcp_enabled,
                 commands::get_mcp_port,

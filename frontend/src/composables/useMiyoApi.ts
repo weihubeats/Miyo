@@ -28,6 +28,7 @@ import type {
   AiSettingsView,
   AiMessageView,
   AuthSpec,
+  AgentIntegrationStatus,
   AgentStatusInfo,
   JavaClassListResponse,
   JavaClassStats,
@@ -823,6 +824,14 @@ export function useMiyoApi() {
   /** 查询控制面运行状态与令牌路径。 */
   const agentStatus = () => quiet<AgentStatusInfo>('agent_status')
 
+  /** 查询本机 AI 客户端与全局 `miyo` Skill 接入状态。 */
+  const getAgentIntegrationStatus = () =>
+    quiet<AgentIntegrationStatus>('get_agent_integration_status')
+
+  /** 一键写入 AI 客户端全局 MCP 配置与全局 `miyo` Skill。 */
+  const installAgentIntegration = (targets: string[]) =>
+    run(() => call<AgentIntegrationStatus>('install_agent_integration', { targets }))
+
   // ---------- 备份/恢复 ----------
   const backupExport = (projectId: string) =>
     run(() => call<BackupExportDoc>('backup_export', { projectId }))
@@ -1196,6 +1205,8 @@ export function useMiyoApi() {
     getMcpPort,
     setMcpPort,
     agentStatus,
+    getAgentIntegrationStatus,
+    installAgentIntegration,
     backupExport,
     backupRestore,
     listTeams,

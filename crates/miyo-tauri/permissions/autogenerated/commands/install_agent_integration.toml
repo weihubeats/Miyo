@@ -1,0 +1,13 @@
+# Automatically generated - DO NOT EDIT!
+
+"$schema" = "../../schemas/schema.json"
+
+[[permission]]
+identifier = "allow-install-agent-integration"
+description = "Enables the install_agent_integration command without any pre-configured scope."
+commands.allow = ["install_agent_integration"]
+
+[[permission]]
+identifier = "deny-install-agent-integration"
+description = "Denies the install_agent_integration command without any pre-configured scope."
+commands.deny = ["install_agent_integration"]

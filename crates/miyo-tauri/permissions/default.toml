@@ -113,6 +113,8 @@ permissions = [
     "allow-agent-start",
     "allow-agent-stop",
     "allow-agent-status",
+    "allow-get-agent-integration-status",
+    "allow-install-agent-integration",
     "allow-get-mcp-enabled",
     "allow-set-mcp-enabled",
     "allow-get-mcp-port",

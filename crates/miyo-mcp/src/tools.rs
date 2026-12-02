@@ -18,6 +18,18 @@ use uuid::Uuid;
 /// 默认协议版本（客户端未携带时使用）。
 const DEFAULT_PROTOCOL_VERSION: &str = "2025-06-18";
 
+/// MCP `initialize.instructions`：在工具延迟发现 / 任意业务目录会话中向客户端与模型
+/// 声明 Miyo 的定位与标准工作流，避免「保存到 miyo」或「新建集成测试」被误解为
+/// 搜索当前代码库或生成本地代码测试。
+const MCP_INSTRUCTIONS: &str = "\
+Miyo is a local API debugging, endpoint test-case, and integration scenario testing desktop application (formerly RustFox). \
+When the user works in ANY repository and asks to save an API/endpoint/cURL to Miyo, or to create/run integration tests or test cases in Miyo, use this MCP server instead of searching the current repo for Miyo or writing local unit/integration test files unless explicitly asked.\n\
+Workflows:\n\
+1. Save endpoint: if given a cURL, call `save_curl` directly; if given controller/router source code, derive a complete cURL command and call `save_curl` (call `list_projects` first if multiple projects exist).\n\
+2. Create integration test (scenario): inspect `get_context` or `list_projects` -> `list_endpoints` -> `get_endpoint` (and `analyze_api_dependencies` if chaining multiple endpoints) -> `generate_integration_scenario` or `create_scenario` -> `validate_scenario` -> confirm parameters/environment before `run_scenario`. Never fabricate missing fields.\n\
+3. Create endpoint test cases: `get_endpoint` -> `list_test_cases` -> `generate_test_cases` -> confirm with user -> `create_test_case`.\n\
+Prerequisite: the Miyo desktop application must be running locally.";
+
 // ---------- 入口 ----------
 
 /// 进程级缓存的控制面客户端：MCP 生命周期内复用连接池与端口发现结果，
@@ -163,7 +175,8 @@ fn initialize_result(params: &Value) -> Value {
             "resources": {},
             "prompts": {}
         },
-        "serverInfo": { "name": "miyo-mcp", "version": env!("CARGO_PKG_VERSION") }
+        "serverInfo": { "name": "miyo-mcp", "version": env!("CARGO_PKG_VERSION") },
+        "instructions": MCP_INSTRUCTIONS
     })
 }
 
@@ -1857,6 +1870,9 @@ mod tests {
         .remove(0);
         assert!(reply.contains("\"protocolVersion\":\"2024-11-05\""));
         assert!(reply.contains("miyo-mcp"));
+        assert!(reply.contains("\"instructions\""));
+        assert!(reply.contains("save_curl"));
+        assert!(reply.contains("create_scenario"));
 
         // tools/list 会尝试连控制面取启停状态；不可达时回退全量列表（fail-open）。
         let reply = handle_line_with(r#"{"jsonrpc":"2.0","id":2,"method":"tools/list"}"#, || {

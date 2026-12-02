@@ -108,6 +108,8 @@ const COMMANDS: &[&str] = &[
     "agent_start",
     "agent_stop",
     "agent_status",
+    "get_agent_integration_status",
+    "install_agent_integration",
     "get_mcp_enabled",
     "set_mcp_enabled",
     "get_mcp_port",
