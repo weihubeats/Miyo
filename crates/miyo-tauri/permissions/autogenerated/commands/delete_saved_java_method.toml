@@ -1,0 +1,13 @@
+# Automatically generated - DO NOT EDIT!
+
+"$schema" = "../../schemas/schema.json"
+
+[[permission]]
+identifier = "allow-delete-saved-java-method"
+description = "Enables the delete_saved_java_method command without any pre-configured scope."
+commands.allow = ["delete_saved_java_method"]
+
+[[permission]]
+identifier = "deny-delete-saved-java-method"
+description = "Denies the delete_saved_java_method command without any pre-configured scope."
+commands.deny = ["delete_saved_java_method"]

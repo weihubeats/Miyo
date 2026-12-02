@@ -1,0 +1,13 @@
+# Automatically generated - DO NOT EDIT!
+
+"$schema" = "../../schemas/schema.json"
+
+[[permission]]
+identifier = "allow-run-saved-java-method"
+description = "Enables the run_saved_java_method command without any pre-configured scope."
+commands.allow = ["run_saved_java_method"]
+
+[[permission]]
+identifier = "deny-run-saved-java-method"
+description = "Denies the run_saved_java_method command without any pre-configured scope."
+commands.deny = ["run_saved_java_method"]

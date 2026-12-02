@@ -280,6 +280,17 @@ const COMMANDS: &[&str] = &[
     "get_java_invocation",
     "delete_java_invocation",
     "clear_java_history",
+    // Java 项目级资产（commands/java_assets.rs）
+    "list_java_folders",
+    "save_java_folder",
+    "delete_java_folder",
+    "apply_java_tree_order",
+    "list_saved_java_methods",
+    "get_saved_java_method",
+    "save_saved_java_method",
+    "delete_saved_java_method",
+    "list_saved_java_method_history",
+    "run_saved_java_method",
 ];
 
 fn main() {

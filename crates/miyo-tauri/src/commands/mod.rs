@@ -15,6 +15,8 @@ pub mod grpc;
 pub mod history;
 pub mod import_export;
 #[cfg(feature = "java")]
+pub mod java_assets;
+#[cfg(feature = "java")]
 pub mod java_attach;
 #[cfg(feature = "java")]
 pub mod java_components;
@@ -65,6 +67,8 @@ pub use folder::*;
 pub use grpc::*;
 pub use history::*;
 pub use import_export::*;
+#[cfg(feature = "java")]
+pub use java_assets::*;
 #[cfg(feature = "java")]
 pub use java_attach::*;
 #[cfg(feature = "java")]

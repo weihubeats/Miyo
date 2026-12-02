@@ -2078,6 +2078,9 @@ pub struct JavaDebugProject {
 pub struct JavaInvocationRecord {
     pub id: Uuid,
     pub project_id: Uuid,
+    /// 关联的已保存方法 id（项目级资产调用时写入，即席探测调用为 None）。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub saved_method_id: Option<Uuid>,
     /// 类全限定名（冗余自 method_id，展示 / 过滤用）。
     pub class_name: String,
     /// 稳定方法标识 `Class#method(Types)`。
@@ -2105,6 +2108,89 @@ pub struct JavaInvocationRecord {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub finished_at: Option<String>,
     pub created_at: DateTime<Utc>,
+}
+
+fn default_java_instance_kind() -> String {
+    "auto".to_string()
+}
+
+fn default_java_target_mode() -> String {
+    "attach".to_string()
+}
+
+/// Java 方法目录（项目内树形组织，对标 HTTP Folder）。
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+pub struct JavaFolder {
+    pub id: Uuid,
+    pub project_id: Uuid,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub parent_id: Option<Uuid>,
+    pub name: String,
+    #[serde(default)]
+    pub sort_order: i64,
+    pub created_at: DateTime<Utc>,
+    pub updated_at: DateTime<Utc>,
+}
+
+/// 已保存 Java 方法的参数元信息（支持离线表单渲染与重放）。
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+pub struct SavedJavaParam {
+    pub name: String,
+    pub type_name: String,
+    #[serde(default)]
+    pub generic_type: String,
+    #[serde(default)]
+    pub required: bool,
+}
+
+/// 项目级已保存 Java 方法（对标 HTTP Endpoint：定义与运行目标分离）。
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+pub struct SavedJavaMethod {
+    pub id: Uuid,
+    pub project_id: Uuid,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub folder_id: Option<Uuid>,
+    pub name: String,
+    #[serde(default)]
+    pub description: String,
+    #[serde(default)]
+    pub sort_order: i64,
+    pub class_name: String,
+    pub method_id: String,
+    pub method_name: String,
+    #[serde(default)]
+    pub method_signature: String,
+    #[serde(default)]
+    pub return_type: String,
+    #[serde(default)]
+    pub return_generic: String,
+    #[serde(default)]
+    pub static_method: bool,
+    #[serde(default)]
+    pub params: Vec<SavedJavaParam>,
+    #[serde(default)]
+    pub param_types: Vec<String>,
+    #[serde(default = "default_java_instance_kind")]
+    pub instance_kind: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub bean_name: Option<String>,
+    #[serde(default)]
+    pub default_args: serde_json::Value,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub timeout_ms: Option<u64>,
+    #[serde(default = "default_java_target_mode")]
+    pub target_mode: String,
+    #[serde(default)]
+    pub target_hint: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub last_run_status: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub last_run_at: Option<DateTime<Utc>>,
+    pub created_at: DateTime<Utc>,
+    pub updated_at: DateTime<Utc>,
 }
 
 #[cfg(test)]

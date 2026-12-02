@@ -279,6 +279,16 @@ Miyo 核心插件的默认权限：允许前端调用全部 miyo 命令
 - `allow-get-java-invocation`
 - `allow-delete-java-invocation`
 - `allow-clear-java-history`
+- `allow-list-java-folders`
+- `allow-save-java-folder`
+- `allow-delete-java-folder`
+- `allow-apply-java-tree-order`
+- `allow-list-saved-java-methods`
+- `allow-get-saved-java-method`
+- `allow-save-saved-java-method`
+- `allow-delete-saved-java-method`
+- `allow-list-saved-java-method-history`
+- `allow-run-saved-java-method`
 
 ## Permission Table
 
@@ -812,6 +822,32 @@ Denies the ai_test_connection command without any pre-configured scope.
 <tr>
 <td>
 
+`miyo-tauri:allow-apply-java-tree-order`
+
+</td>
+<td>
+
+Enables the apply_java_tree_order command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`miyo-tauri:deny-apply-java-tree-order`
+
+</td>
+<td>
+
+Denies the apply_java_tree_order command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
 `miyo-tauri:allow-backup-export`
 
 </td>
@@ -1332,6 +1368,32 @@ Denies the delete_folder command without any pre-configured scope.
 <tr>
 <td>
 
+`miyo-tauri:allow-delete-java-folder`
+
+</td>
+<td>
+
+Enables the delete_java_folder command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`miyo-tauri:deny-delete-java-folder`
+
+</td>
+<td>
+
+Denies the delete_java_folder command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
 `miyo-tauri:allow-delete-java-invocation`
 
 </td>
@@ -1481,6 +1543,32 @@ Enables the delete_request_history command without any pre-configured scope.
 <td>
 
 Denies the delete_request_history command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`miyo-tauri:allow-delete-saved-java-method`
+
+</td>
+<td>
+
+Enables the delete_saved_java_method command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`miyo-tauri:deny-delete-saved-java-method`
+
+</td>
+<td>
+
+Denies the delete_saved_java_method command without any pre-configured scope.
 
 </td>
 </tr>
@@ -2521,6 +2609,32 @@ Enables the get_response_body command without any pre-configured scope.
 <td>
 
 Denies the get_response_body command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`miyo-tauri:allow-get-saved-java-method`
+
+</td>
+<td>
+
+Enables the get_saved_java_method command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`miyo-tauri:deny-get-saved-java-method`
+
+</td>
+<td>
+
+Denies the get_saved_java_method command without any pre-configured scope.
 
 </td>
 </tr>
@@ -3672,6 +3786,32 @@ Denies the list_folders command without any pre-configured scope.
 <tr>
 <td>
 
+`miyo-tauri:allow-list-java-folders`
+
+</td>
+<td>
+
+Enables the list_java_folders command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`miyo-tauri:deny-list-java-folders`
+
+</td>
+<td>
+
+Denies the list_java_folders command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
 `miyo-tauri:allow-list-java-history`
 
 </td>
@@ -3925,6 +4065,58 @@ Enables the list_run_history command without any pre-configured scope.
 <td>
 
 Denies the list_run_history command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`miyo-tauri:allow-list-saved-java-method-history`
+
+</td>
+<td>
+
+Enables the list_saved_java_method_history command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`miyo-tauri:deny-list-saved-java-method-history`
+
+</td>
+<td>
+
+Denies the list_saved_java_method_history command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`miyo-tauri:allow-list-saved-java-methods`
+
+</td>
+<td>
+
+Enables the list_saved_java_methods command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`miyo-tauri:deny-list-saved-java-methods`
+
+</td>
+<td>
+
+Denies the list_saved_java_methods command without any pre-configured scope.
 
 </td>
 </tr>
@@ -5934,6 +6126,32 @@ Denies the run_history_trend command without any pre-configured scope.
 <tr>
 <td>
 
+`miyo-tauri:allow-run-saved-java-method`
+
+</td>
+<td>
+
+Enables the run_saved_java_method command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`miyo-tauri:deny-run-saved-java-method`
+
+</td>
+<td>
+
+Denies the run_saved_java_method command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
 `miyo-tauri:allow-run-scenario`
 
 </td>
@@ -6168,6 +6386,32 @@ Denies the save_global_variables command without any pre-configured scope.
 <tr>
 <td>
 
+`miyo-tauri:allow-save-java-folder`
+
+</td>
+<td>
+
+Enables the save_java_folder command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`miyo-tauri:deny-save-java-folder`
+
+</td>
+<td>
+
+Denies the save_java_folder command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
 `miyo-tauri:allow-save-java-project`
 
 </td>
@@ -6265,6 +6509,32 @@ Enables the save_request_example command without any pre-configured scope.
 <td>
 
 Denies the save_request_example command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`miyo-tauri:allow-save-saved-java-method`
+
+</td>
+<td>
+
+Enables the save_saved_java_method command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`miyo-tauri:deny-save-saved-java-method`
+
+</td>
+<td>
+
+Denies the save_saved_java_method command without any pre-configured scope.
 
 </td>
 </tr>
