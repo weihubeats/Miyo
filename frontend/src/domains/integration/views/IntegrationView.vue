@@ -425,34 +425,6 @@ watch(
 </template>
 
 <style scoped>
-.it-body-editor {
-  flex-direction: row;
-  align-items: stretch;
-}
-
-/* 编辑态左侧目录树：与列表态同宽，独立滚动 */
-.it-editor-tree {
-  flex: none;
-  width: 232px;
-  min-height: 0;
-  overflow-y: auto;
-  border-right: 1px solid var(--border);
-  background: var(--bg-panel);
-}
-
-.it-editor-tree :deep(.sft-root) {
-  flex: 1;
-  width: auto;
-  border-right: none;
-}
-
-.it-editor-main {
-  flex: 1;
-  min-width: 0;
-  display: flex;
-  flex-direction: column;
-}
-
 .it-root {
   display: flex;
   flex-direction: column;
@@ -469,6 +441,41 @@ watch(
 
 .it-body {
   flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+/* 编辑态：必须在 .it-body 之后定义且提高优先级，保证「左树 + 右编辑器」左右并排 */
+.it-body.it-body-editor {
+  flex-direction: row;
+  align-items: stretch;
+}
+
+/* 编辑态左侧目录树：与列表态同宽，独立纵滚 */
+.it-editor-tree {
+  flex: none;
+  width: 232px;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  border-right: 1px solid var(--border);
+  background: var(--bg-panel);
+}
+
+.it-editor-tree :deep(.sft-root) {
+  flex: 1;
+  min-height: 0;
+  width: auto;
+  border-right: none;
+  overflow-y: auto;
+}
+
+.it-editor-main {
+  flex: 1;
+  min-width: 0;
   min-height: 0;
   display: flex;
   flex-direction: column;

@@ -1026,18 +1026,19 @@ async function onImport(): Promise<void> {
           >
             {{ successRate(s) }}%
           </span>
-          <span v-else class="lib-meta">—</span>
           <span v-if="s.last_run" class="lib-meta num" :title="runSummaryText(s.last_run)">
             {{ formatDurationShort(s.last_run.duration_ms ?? 0) }}
           </span>
-          <span v-else class="lib-meta">—</span>
-          <span class="lib-meta lib-runcount" :title="t('integration.libRunCount', { n: s.run_count ?? 0 })">
-            {{ s.run_count ?? 0 }}
+          <span
+            v-if="(s.run_count ?? 0) > 0"
+            class="lib-meta lib-runcount"
+            :title="t('integration.libRunCount', { n: s.run_count ?? 0 })"
+          >
+            {{ t('integration.libRunCount', { n: s.run_count ?? 0 }) }}
           </span>
           <span v-if="envBadgeName(s)" class="lib-env" :title="t('integration.libEnvBadge', { name: envBadgeName(s) ?? '' })">
             {{ envBadgeName(s) }}
           </span>
-          <span v-else class="lib-meta">—</span>
           <span class="lib-meta lib-time" :title="runSummaryText(s.last_run)">
             {{ s.last_run ? formatDateTime(s.last_run.finished_at) : t('integration.libLastRunNone') }}
           </span>
@@ -1564,7 +1565,7 @@ async function onImport(): Promise<void> {
 }
 
 .lib-runcount {
-  width: 30px;
+  min-width: 44px;
   text-align: right;
 }
 

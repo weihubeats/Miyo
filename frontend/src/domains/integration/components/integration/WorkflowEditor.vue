@@ -2123,6 +2123,7 @@ function stepTimeoutOf(s: EditorStep): number | null {
               :disabled="!steps.length"
               @change="toggleCheckAll"
             >
+            <span>{{ t('integration.libSelectAll') }}</span>
           </label>
           <button
             class="miyo-btn miyo-btn-sm"
@@ -2132,6 +2133,7 @@ function stepTimeoutOf(s: EditorStep): number | null {
           >
             <Icon name="plus" :size="12" /> {{ t('integration.addStep') }}
           </button>
+          <span class="wf-head-sep" aria-hidden="true"></span>
           <IconButton
             name="list"
             :size="13"
@@ -2268,11 +2270,11 @@ function stepTimeoutOf(s: EditorStep): number | null {
             />
           </div>
 
-          <!-- 结束节点 -->
+          <!-- 结束节点（与开始节点同轴左对齐，流程阅读线连贯） -->
           <div class="wf-flow-node wf-node-end">
-            <span class="wf-node-line"></span>
             <span class="wf-node-dot"></span>
             <span class="wf-node-label">{{ t('integration.endNode') }}</span>
+            <span class="wf-node-line"></span>
           </div>
 
           <div v-if="!steps.length" class="wf-steps-empty">
@@ -2313,8 +2315,8 @@ function stepTimeoutOf(s: EditorStep): number | null {
       </section>
         </template>
         <template #second>
-      <!-- ===== 右栏：步骤详情 ===== -->
-      <aside class="wf-detail" :class="{ empty: !selectedStep }">
+      <!-- ===== 右栏：步骤详情 / 场景概览 ===== -->
+      <aside class="wf-detail" :class="{ overview: !selectedStep }">
         <template v-if="selectedStep">
           <div class="wf-detail-head">
             <IconButton
@@ -2939,12 +2941,25 @@ function stepTimeoutOf(s: EditorStep): number | null {
   display: flex;
   flex-direction: column;
   gap: 10px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  background: var(--bg-panel);
+  padding: 10px 12px;
 }
 
 .wf-flow-head {
   display: flex;
   align-items: center;
   gap: 8px;
+  padding-bottom: 8px;
+  border-bottom: 1px solid var(--border);
+}
+
+.wf-head-sep {
+  flex: none;
+  width: 1px;
+  height: 16px;
+  background: var(--border);
 }
 
 .wf-flow-title {
@@ -2976,20 +2991,20 @@ function stepTimeoutOf(s: EditorStep): number | null {
 .wf-step-wrap {
   display: flex;
   flex-direction: column;
-  padding-bottom: 6px;
+  padding-bottom: 4px;
 }
 
 .wf-edge {
   display: flex;
   align-items: center;
   gap: 6px;
-  min-height: 18px;
-  padding-left: 30px;
+  min-height: 22px;
+  padding: 2px 0 2px 30px;
   min-width: 0;
 }
 
 .wf-edge-entry {
-  min-height: 16px;
+  min-height: 20px;
 }
 
 .wf-edge-line {
@@ -3730,9 +3745,10 @@ function stepTimeoutOf(s: EditorStep): number | null {
   overflow: hidden;
 }
 
-.wf-detail.empty {
-  align-items: center;
-  justify-content: center;
+.wf-detail.overview {
+  align-items: stretch;
+  justify-content: flex-start;
+  padding: 14px 16px;
 }
 
 .wf-detail-head {
@@ -3772,13 +3788,12 @@ function stepTimeoutOf(s: EditorStep): number | null {
   font-size: var(--fs-xxs);
 }
 
-/* ---- 场景概览（未选中步骤时右栏；容器 empty 居中布局内限宽） ---- */
+/* ---- 场景概览（未选中步骤时右栏；顶部靠左自然排布） ---- */
 .wf-overview {
   width: 100%;
-  max-width: 560px;
   display: flex;
   flex-direction: column;
-  gap: 12px;
+  gap: 14px;
   min-height: 0;
   overflow-y: auto;
 }
@@ -3858,7 +3873,9 @@ function stepTimeoutOf(s: EditorStep): number | null {
 .wf-overview-times {
   display: flex;
   flex-direction: column;
-  gap: 2px;
+  gap: 3px;
+  padding-top: 10px;
+  border-top: 1px solid var(--border);
   font-family: var(--font-mono);
   font-size: var(--fs-2xxs);
   color: var(--text-3);
@@ -3936,8 +3953,19 @@ function stepTimeoutOf(s: EditorStep): number | null {
 .wf-select-all {
   display: inline-flex;
   align-items: center;
-  gap: 4px;
+  gap: 5px;
   flex: none;
+  padding: 2px 6px;
+  border-radius: var(--radius-sm);
+  font-size: var(--fs-xxs);
+  color: var(--text-2);
+  cursor: pointer;
+  user-select: none;
+}
+
+.wf-select-all:hover {
+  background: var(--bg-hover);
+  color: var(--text-1);
 }
 
 .wf-select-all input {
@@ -3971,7 +3999,7 @@ function stepTimeoutOf(s: EditorStep): number | null {
   display: flex;
   align-items: center;
   gap: 8px;
-  padding: 2px 0;
+  padding: 4px 2px;
   color: var(--text-3);
   font-size: var(--fs-xxs);
 }
