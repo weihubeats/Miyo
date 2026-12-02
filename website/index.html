@@ -283,11 +283,11 @@ footer a:hover { color: var(--text); }
 <section id="agent">
   <div class="container">
     <h2>AI Agent integration</h2>
-    <p class="section-sub">The app starts a loopback control plane on launch — save a cURL or backend snippet as an endpoint with one sentence. Full guide: <a href="./docs/en/agent/">Agent integration</a>.</p>
+    <p class="section-sub">The app starts a loopback control plane on launch, with one-click global client setup so agents in any repo can save endpoints or author integration tests. Full guide: <a href="./docs/en/agent/">Agent integration</a>.</p>
     <div class="features">
-      <div class="feature"><div class="icon">🤖</div><h3>MCP server (recommended)</h3><p>Configure the bundled <code>miyo-mcp</code> absolute path once in Claude Code / Cursor and get four tools: save_curl / list_projects / list_endpoints / agent_info.</p></div>
+      <div class="feature"><div class="icon">🤖</div><h3>MCP server (recommended)</h3><p>One-click setup in Settings → MCP configures global MCP for Cursor, Claude Code &amp; OpenCode plus a cross-repo <code>miyo</code> Skill, unlocking 37 tools for endpoints, test cases, and scenarios.</p></div>
       <div class="feature"><div class="icon">🔌</div><h3>Direct HTTP</h3><p>Any HTTP-capable tool can call the <code>127.0.0.1:4110</code> control plane: POST /agent/curl to import, GET /agent/projects, /agent/endpoints, /agent/health to query.</p></div>
-      <div class="feature"><div class="icon">🔒</div><h3>Local-first security</h3><p>Loopback-only binding; random UUID token (0600); import is the only write op; existing base_url values are never overwritten.</p></div>
+      <div class="feature"><div class="icon">🔒</div><h3>Local-first security</h3><p>Loopback-only binding with random UUID token (0600); 5-tier permission matrix enforced server-side, high-risk actions off by default, and sensitive values automatically redacted.</p></div>
     </div>
     <div class="codeblock">{
   "mcpServers": {

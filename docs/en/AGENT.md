@@ -8,7 +8,7 @@ Two integration options:
 
 | Option | Applies to | Prerequisite |
 | --- | --- | --- |
-| MCP server (recommended) | MCP-capable clients such as Claude Code, Cursor | The `miyo-mcp` binary |
+| MCP server (recommended) | MCP-capable clients such as Claude Code, Cursor, OpenCode | The `miyo-mcp` binary (bundled in installer; one-click setup in Settings) |
 | Direct HTTP | Any agent that can send HTTP / run commands | None |
 
 ---
@@ -70,9 +70,23 @@ sudo cp target/release/miyo-mcp /usr/local/bin/   # optional: put on PATH
 
 ### 3.2 Configure your client
 
+#### One-click global setup in Miyo (recommended)
+
+Open **Settings → MCP Service → Global AI Client Setup** in the Miyo desktop app and click **Setup All**:
+
+- Resolves the bundled `miyo-mcp` binary path and merges the `"miyo"` server into your global client configs (automatically migrating/removing any legacy `"rustfox"` entry while preserving other MCP servers):
+  - **Cursor**: `~/.cursor/mcp.json`
+  - **Claude Code**: `~/.claude.json`
+  - **OpenCode**: `~/.config/opencode/opencode.json`
+- Installs the cross-tool global **Miyo Skill** to `~/.agents/skills/miyo/SKILL.md` and symlinks `~/.claude/skills/miyo` (compatible with Cursor / Claude Code / OpenCode / ZCode), so agents in **any repository** recognize "save to Miyo" and "create integration tests" without searching local repo code or writing local test files.
+
+Restart or refresh MCP in your AI client after setup.
+
+#### Manual configuration
+
 For v0.0.10+ installs the binary is **not on PATH** — prefer the absolute paths from §3.1 (classic macOS pitfall: a bare `miyo-mcp` fails with `spawn ... ENOENT`). A bare command works only once it is on PATH.
 
-**Claude Code** — project root `.mcp.json`:
+**Claude Code** — user global `~/.claude.json` or project root `.mcp.json`:
 
 ```json
 {
@@ -82,21 +96,34 @@ For v0.0.10+ installs the binary is **not on PATH** — prefer the absolute path
 }
 ```
 
-In dev mode (tauri dev), or once on PATH:
+**Cursor** — global `~/.cursor/mcp.json` (or Settings → MCP → Add Server); set Command to `/Applications/Miyo.app/Contents/MacOS/miyo-mcp` (macOS) or your platform's path.
+
+**OpenCode** — `~/.config/opencode/opencode.json`:
 
 ```json
-{ "command": "miyo-mcp" }
+{
+  "mcp": {
+    "miyo": {
+      "type": "local",
+      "command": ["/Applications/Miyo.app/Contents/MacOS/miyo-mcp"],
+      "enabled": true
+    }
+  }
+}
 ```
 
-**Cursor** — Settings → MCP → Add Server; set Command to the absolute path `/Applications/Miyo.app/Contents/MacOS/miyo-mcp` (macOS) or your platform's path.
+In dev mode (`tauri dev`), or once on PATH, you can use `miyo-mcp`.
 
-Restart the client / reload the session; when the tool list shows 4 tools you're done:
+Restart the client / reload the session; when the 37 tools appear you're ready (see [MCP-INTEGRATION.md](../MCP-INTEGRATION.md) for the full list; common tools below):
 
 | Tool | Description |
 | --- | --- |
 | `save_curl` | Parse a cURL command and save it as an endpoint (returns endpointId) |
 | `list_projects` | List projects |
 | `list_endpoints` | List endpoints of a project (needs projectId) |
+| `get_endpoint` | Read a single endpoint definition |
+| `create_scenario` / `run_scenario` | Create and run integration test scenarios |
+| `create_test_case` / `run_test_case` | Create and run endpoint test cases |
 | `agent_info` | Control-plane address and token path |
 
 Then just say "save this curl to Miyo" in chat; on success the desktop sidebar refreshes live and shows a toast.

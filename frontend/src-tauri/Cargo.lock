@@ -3099,7 +3099,7 @@ dependencies = [
 
 [[package]]
 name = "miyo"
-version = "0.0.73"
+version = "0.0.74"
 dependencies = [
  "chrono",
  "miyo-storage",

@@ -9,7 +9,7 @@ AI Agent 可以直接把 cURL 命令保存为 Miyo 接口，也可以查询项�
 
 | 方式 | 适用 | 前置 |
 | --- | --- | --- |
-| MCP Server（推荐） | Claude Code、Cursor 等支持 MCP 的客户端 | 额外获取 `miyo-mcp` 二进制 |
+| MCP Server（推荐） | Claude Code、Cursor、OpenCode 等支持 MCP 的客户端 | 额外获取 `miyo-mcp` 二进制（安装包已内置，支持设置页一键接入） |
 | 直接 HTTP | 任意能发 HTTP 请求 / 执行命令的 Agent | 无 |
 
 ---
@@ -70,9 +70,23 @@ sudo cp target/release/miyo-mcp /usr/local/bin/   # 可选：放进 PATH
 
 ### 3.2 配置客户端
 
+#### 方式一：应用内一键全局接入（推荐）
+
+打开 Miyo 桌面端 **设置 → MCP 服务 → 全局接入 AI 客户端**，点击 **「一键全部配置」**：
+
+- 自动定位当前应用随附的 `miyo-mcp` 路径，并合并写入用户全局配置（同时迁移清理旧版 `rustfox` 残留，保留其它 MCP 服务器不动）：
+  - **Cursor**：`~/.cursor/mcp.json`
+  - **Claude Code**：`~/.claude.json`
+  - **OpenCode**：`~/.config/opencode/opencode.json`
+- 自动安装全局 **Miyo Skill** 到 `~/.agents/skills/miyo/SKILL.md` 并链接 `~/.claude/skills/miyo`（兼容 Cursor / Claude Code / OpenCode / ZCode 等工具），让 Agent 在**任意业务仓库目录**都能准确识别「保存到 Miyo」与「新建集成测试」，不会误搜本地代码或误生成本地测试文件。
+
+配置完成后，重启或刷新对应 AI 客户端的 MCP 服务即可生效。
+
+#### 方式二：手动配置
+
 v0.0.10+ 安装包的二进制**不在 PATH**，推荐直接填 §3.1 表中绝对路径（macOS 安装包常见坑：裸 `miyo-mcp` 报 `spawn ... ENOENT`）。仅在已加入 PATH 时才能写裸命令。
 
-**Claude Code** — 项目根目录 `.mcp.json`：
+**Claude Code** — 用户全局 `~/.claude.json` 或项目根目录 `.mcp.json`：
 
 ```json
 {
@@ -82,16 +96,25 @@ v0.0.10+ 安装包的二进制**不在 PATH**，推荐直接填 §3.1 表中绝�
 }
 ```
 
-开发模式（tauri dev）或已在 PATH，则可写：
+**Cursor** — 用户全局 `~/.cursor/mcp.json`（或 Settings → MCP → Add Server），Command 填绝对路径 `/Applications/Miyo.app/Contents/MacOS/miyo-mcp`（macOS）或对应平台路径。
+
+**OpenCode** — `~/.config/opencode/opencode.json`：
 
 ```json
-{ "command": "miyo-mcp" }
+{
+  "mcp": {
+    "miyo": {
+      "type": "local",
+      "command": ["/Applications/Miyo.app/Contents/MacOS/miyo-mcp"],
+      "enabled": true
+    }
+  }
+}
 ```
 
-**Cursor** — Settings → MCP → Add Server，Command 填绝对路径 `/Applications/Miyo.app/Contents/MacOS/miyo-mcp`（macOS）或对应平台路径。
+开发模式（tauri dev）或已在 PATH，则可写 `miyo-mcp`。
 
-配置后重启客户端 / 重载会话，工具列表出现 31 个工具即成功（完整清单见
-miyo-mcp `tools/list` 或下方表格节选）：
+配置后重启客户端 / 重载会话，工具列表出现 37 个工具（含完整清单见 [MCP-INTEGRATION.md](MCP-INTEGRATION.md)）即成功（下方为常用节选）：
 
 | 工具 | 说明 |
 | --- | --- |

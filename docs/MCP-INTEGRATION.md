@@ -143,7 +143,7 @@ list_projects → list_endpoints → get_endpoint（看清参数与响应结构�
 
 ## MCP 协议能力（2025-06-18 核心集）
 
-协议版本回显客户端请求值（兼容 2024-11-05 及以后客户端）。`initialize` 声明：
+协议版本回显客户端请求值（兼容 2024-11-05 及以后客户端）。`initialize` 返回自描述 `instructions`（说明 Miyo 定位、保存接口与集成测试标准工作流，避免延迟发现模式下任意目录误判）并声明：
 
 ```json
 {
