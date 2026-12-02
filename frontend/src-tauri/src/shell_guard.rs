@@ -67,6 +67,10 @@ static UNRESPONSIVE_SINCE: std::sync::Mutex<Option<Instant>> = std::sync::Mutex:
 #[cfg(target_os = "windows")]
 static SOFTWARE_RETRY_DONE: AtomicBool = AtomicBool::new(false);
 
+/// 是否已经用安全字体重建过一次窗口（只允许一次，且仅在启动阶段心跳为 0 时触发）。
+#[cfg(target_os = "windows")]
+static SAFE_FONTS_RETRY_DONE: AtomicBool = AtomicBool::new(false);
+
 /// 是否正在重建主窗（此时旧窗销毁会触发 ExitRequested，必须拦下）。
 static REBUILDING_WINDOW: AtomicBool = AtomicBool::new(false);
 
@@ -317,6 +321,14 @@ fn spawn_unresponsive_forensics(app: AppHandle, detail: String) {
                 return;
             }
         }
+        match try_recover_with_safe_fonts(&app) {
+            RebuildOutcome::Rebuilt => {
+                TRIGGERED.store(false, Ordering::SeqCst);
+                return;
+            }
+            RebuildOutcome::GaveUp => return,
+            RebuildOutcome::Unavailable => {}
+        }
         advance_to(Stage::Reported);
         let reason = if detail.is_empty() {
             "WebView2 渲染进程无响应（RENDER_PROCESS_UNRESPONSIVE）".to_string()
@@ -352,6 +364,11 @@ fn spawn_heartbeat_watchdog(app: AppHandle) {
         }
         loop {
             std::thread::sleep(Duration::from_millis(HEARTBEAT_POLL_MS));
+
+            if is_rebuilding_window() {
+                last_change = Instant::now();
+                continue;
+            }
 
             // 窗口没了（重建中 / 已销毁）：本线程的结论不再可信，直接退出。
             let Some(win) = app.get_webview_window("main") else {
@@ -399,9 +416,19 @@ fn spawn_heartbeat_watchdog(app: AppHandle) {
                 continue;
             }
 
-            // 心跳一次都没来（计数恒为 0）：更可能是前端没起来 / IPC 被权限拦住，
-            // 不是合成器冻结——重建窗口对这类故障无效，直接进三级提示。
+            // 心跳一次都没来（计数恒为 0）：更可能是前端启动期在 DirectWrite / 字体或首屏
+            // 渲染中卡死（或 IPC 被拦）。Windows 下若尚未启用安全字体且心跳为 0，先用安全字体
+            // 重建一次；已启用或非 Windows 则直接进三级提示。
             if count == 0 {
+                #[cfg(target_os = "windows")]
+                match try_recover_with_safe_fonts(&app) {
+                    RebuildOutcome::Rebuilt => {
+                        last_change = Instant::now();
+                        continue;
+                    }
+                    RebuildOutcome::GaveUp => return,
+                    RebuildOutcome::Unavailable => {}
+                }
                 tracing::error!(
                     stalled_secs = last_change.elapsed().as_secs(),
                     "render guard: heartbeat never reported (frontend or IPC unavailable)"
@@ -490,10 +517,21 @@ fn reload_with_software_compositing(_app: &AppHandle) -> RebuildOutcome {
 }
 
 #[cfg(target_os = "windows")]
+fn try_recover_with_safe_fonts(app: &AppHandle) -> RebuildOutcome {
+    if crate::is_safe_fonts_active()
+        || miyo_tauri::commands::render_heartbeat_count() != 0
+        || SAFE_FONTS_RETRY_DONE.swap(true, Ordering::SeqCst)
+    {
+        return RebuildOutcome::Unavailable;
+    }
+    tracing::warn!(
+        "render guard: startup froze before first heartbeat, rebuilding window with safe fonts"
+    );
+    rebuild_main_window(app, true, false, None, "安全字体")
+}
+
+#[cfg(target_os = "windows")]
 fn reload_with_software_compositing(app: &AppHandle) -> RebuildOutcome {
-    let Some(old) = app.get_webview_window("main") else {
-        return RebuildOutcome::GaveUp;
-    };
     if !SOFTWARE_RETRY_DONE.swap(true, Ordering::SeqCst) {
         tracing::warn!("render guard: rebuilding window with software compositing");
     } else {
@@ -502,15 +540,24 @@ fn reload_with_software_compositing(app: &AppHandle) -> RebuildOutcome {
         report_and_notify(app, "软件合成重建后画面仍未刷新");
         return RebuildOutcome::GaveUp;
     }
+    rebuild_main_window(
+        app,
+        crate::is_safe_fonts_active(),
+        true,
+        Some("webview2-software-recovery"),
+        "软件合成",
+    )
+}
 
-    let Some(config) = app
-        .config()
-        .app
-        .windows
-        .iter()
-        .find(|w| w.label == "main")
-        .cloned()
-    else {
+#[cfg(target_os = "windows")]
+fn rebuild_main_window(
+    app: &AppHandle,
+    force_safe_fonts: bool,
+    force_software: bool,
+    recovery_dir: Option<&str>,
+    mode_label: &str,
+) -> RebuildOutcome {
+    let Some(old) = app.get_webview_window("main") else {
         return RebuildOutcome::GaveUp;
     };
 
@@ -542,16 +589,11 @@ fn reload_with_software_compositing(app: &AppHandle) -> RebuildOutcome {
     }
 
     let result = (|| -> tauri::Result<()> {
-        let mut builder = tauri::WebviewWindowBuilder::from_config(app, &config)?;
-        builder = builder
-            .additional_browser_args(
-                "--disable-features=msWebOOUI,msPdfOOUI --disable-gpu --disable-gpu-compositing",
-            )
-            .shadow(false);
-        if let Ok(local_dir) = app.path().app_local_data_dir() {
-            builder = builder.data_directory(local_dir.join("webview2-software-recovery"));
-        }
-        let win = builder.build()?;
+        let Some(win) =
+            crate::build_main_window(app, force_safe_fonts, force_software, recovery_dir)?
+        else {
+            return Err(tauri::Error::WindowNotFound);
+        };
         if let Some(size) = size {
             let _ = win.set_size(size);
         }
@@ -568,15 +610,16 @@ fn reload_with_software_compositing(app: &AppHandle) -> RebuildOutcome {
 
     match result {
         Ok(()) => {
-            // 新会话要重新给足宽限：重置心跳纪元并清掉无响应计时。
+            // 新会话要重新给足宽限：重置心跳纪元、清掉无响应计时，并为新 WebView2 挂上监控。
             crate::FRONTEND_READY.store(false, Ordering::SeqCst);
             *UNRESPONSIVE_SINCE.lock().unwrap() = None;
-            tracing::info!("render guard: window rebuilt with software compositing");
+            install_render_session_monitor(app);
+            tracing::info!(mode = mode_label, "render guard: window rebuilt");
             RebuildOutcome::Rebuilt
         }
         Err(err) => {
-            tracing::error!(error = %err, "render guard: software rebuild failed");
-            report_and_notify(app, &format!("软件合成重建窗口失败：{err}"));
+            tracing::error!(error = %err, mode = mode_label, "render guard: window rebuild failed");
+            report_and_notify(app, &format!("{mode_label}重建窗口失败：{err}"));
             RebuildOutcome::GaveUp
         }
     }
@@ -594,10 +637,8 @@ fn platform_hints() -> String {
     };
     if cfg!(target_os = "windows") {
         format!(
-            "1) Windows Server 开启「桌面体验」(DesktopExperience) 后重启：\n\
-                dism /online /enable-feature /featurename=ServerMediaFoundation /all /norestart\n\
-                dism /online /enable-feature /featurename=DesktopExperience /all /norestart\n\
-             2) 启动前设置环境变量 MIYO_WEBVIEW_SOFTWARE=1（强制软件渲染）\n\
+            "1) 启动前设置环境变量 MIYO_WEBVIEW_SAFE_FONTS=1（改用系统安全字体，规避 DirectWrite 卡死）\n\
+             2) 或设置环境变量 MIYO_WEBVIEW_SOFTWARE=1（强制软件渲染，适用于虚拟机/远程桌面）\n\
              3) 窗口点不动时导出数据：\n    {export}"
         )
     } else {
@@ -630,6 +671,7 @@ fn report_and_notify(app: &AppHandle, reason: &str) {
     let arch = std::env::consts::ARCH;
     let webview = tauri::webview_version().unwrap_or_else(|e| format!("unavailable: {e}"));
     let heartbeat = miyo_tauri::commands::render_heartbeat_count();
+    let safe_fonts = crate::is_safe_fonts_active();
     let stages = miyo_tauri::commands::startup_stage_summary();
     let hang_evidence = miyo_tauri::crash_guard::renderer_hang_evidence();
     let crash_evidence = miyo_tauri::crash_guard::crash_evidence();
@@ -655,6 +697,7 @@ fn report_and_notify(app: &AppHandle, reason: &str) {
          原因: {reason}\n\
          平台: {os}/{arch}\n\
          WebView: {webview}\n\
+         安全字体: {safe_fonts}\n\
          心跳计数: {heartbeat}\n\
          窗口状态: {window_state}\n\
          降级阶段: {stage:?}\n\

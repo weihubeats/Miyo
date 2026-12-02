@@ -9,6 +9,7 @@ describe('startupDiagnostics', () => {
   afterEach(() => {
     delete (window as unknown as { __MIYO_DIAG_STARTUP__?: unknown }).__MIYO_DIAG_STARTUP__
     delete (window as unknown as { __TAURI_INTERNALS__?: unknown }).__TAURI_INTERNALS__
+    document.documentElement.removeAttribute('data-safe-fonts')
     document.getElementById('miyo-diag-no-fonts')?.remove()
     document.getElementById('miyo-diag-no-anim')?.remove()
   })
@@ -34,6 +35,7 @@ describe('startupDiagnostics', () => {
 
   it('applyDiagCssOverrides 注入对应样式覆盖', () => {
     applyDiagCssOverrides('no-fonts')
+    expect(document.documentElement.getAttribute('data-safe-fonts')).toBe('1')
     expect(document.getElementById('miyo-diag-no-fonts')?.textContent).toContain('sans-serif')
     applyDiagCssOverrides('no-anim')
     expect(document.getElementById('miyo-diag-no-anim')?.textContent).toContain('animation: none')

@@ -51,6 +51,12 @@
           root.setAttribute('data-style', c && (c.style === 'minimal' || c.style === 'soft') ? c.style : 'studio');
           root.classList.toggle('dark', base === 'dark');
           root.classList.toggle('light', base === 'light');
+          if (
+            window.__MIYO_SAFE_FONTS__ === true ||
+            String(window.__MIYO_DIAG_STARTUP__ || '').trim().toLowerCase() === 'no-fonts'
+          ) {
+            root.setAttribute('data-safe-fonts', '1');
+          }
         } catch (e) {
           // 存储不可用（隐私模式等）/JSON 损坏：保持 :root 深色基线，与 store 回退一致
         }

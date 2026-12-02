@@ -51,6 +51,7 @@ export function reportStartupStage(stage: string): void {
 export function applyDiagCssOverrides(mode: DiagStartupMode | null): void {
   if (!mode || typeof document === 'undefined') return
   if (mode === 'no-fonts') {
+    document.documentElement?.setAttribute('data-safe-fonts', '1')
     const style = document.createElement('style')
     style.id = 'miyo-diag-no-fonts'
     style.textContent =

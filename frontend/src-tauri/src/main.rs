@@ -47,6 +47,22 @@ const FRONTEND_READY_TIMEOUT_SECS: u64 = 8;
 /// 前端是否已就绪（`miyo:frontend-ready` 到达后置 true）。
 static FRONTEND_READY: AtomicBool = AtomicBool::new(false);
 
+/// 当前主窗口是否启用了安全字体回退（issue #192）。
+static SAFE_FONTS_ACTIVE: AtomicBool = AtomicBool::new(false);
+
+/// 查询当前主窗口是否已启用安全字体回退。
+pub(crate) fn is_safe_fonts_active() -> bool {
+    SAFE_FONTS_ACTIVE.load(Ordering::SeqCst)
+}
+
+/// Windows Server（含 2016/14393）及 Win10 < 1809（17763）的旧版 DirectWrite
+/// 在 Edge WebView2 下对内置 woff2 自定义字体 / 非 Windows 回退族做字形整形时，
+/// 可能引发渲染主线程 100% 死循环（issue #192 实测：`MIYO_DIAG_STARTUP=no-fonts` 恢复）。
+#[allow(dead_code)]
+fn should_use_safe_fonts_default(is_server: bool, os_major: u32, os_build: u32) -> bool {
+    is_server || os_major < 10 || (os_major == 10 && os_build < 17763)
+}
+
 #[cfg(target_os = "macos")]
 fn build_menu(app: &tauri::App) -> tauri::Result<Menu<tauri::Wry>> {
     let about = MenuItem::with_id(app, "about", "About Miyo", true, None::<&str>)?;
@@ -124,6 +140,7 @@ mod windows_compat {
         pub is_server: bool,
         pub is_rdp: bool,
         pub software_webview: bool,
+        pub safe_fonts: bool,
         pub native_decorations: bool,
     }
 
@@ -146,6 +163,9 @@ mod windows_compat {
         let legacy_or_virtual =
             is_server || ver.major < 10 || (ver.major == 10 && ver.build < 17763) || is_rdp;
         let software_webview = parse_bool_env("MIYO_WEBVIEW_SOFTWARE").unwrap_or(legacy_or_virtual);
+        let safe_fonts = parse_bool_env("MIYO_WEBVIEW_SAFE_FONTS").unwrap_or_else(|| {
+            super::should_use_safe_fonts_default(is_server, ver.major, ver.build)
+        });
         let native_decorations = parse_bool_env("MIYO_NATIVE_DECORATIONS").unwrap_or(false);
 
         CompatProfile {
@@ -155,6 +175,7 @@ mod windows_compat {
             is_server,
             is_rdp,
             software_webview,
+            safe_fonts,
             native_decorations,
         }
     }
@@ -287,6 +308,113 @@ fn parse_export_db_arg() -> Option<String> {
     None
 }
 
+/// 按平台兼容策略与恢复覆盖构建 `main` 窗口（初次启动与 `shell_guard` 重建共用）。
+///
+/// `force_safe_fonts` / `force_software` 用于运行期自动恢复，只允许单向加强，
+/// 不覆盖用户在 `windows_compat` 中本就启用的保护。
+pub(crate) fn build_main_window(
+    app: &tauri::AppHandle,
+    force_safe_fonts: bool,
+    force_software: bool,
+    recovery_dir: Option<&str>,
+) -> tauri::Result<Option<tauri::WebviewWindow>> {
+    let Some(mut main_config) = app
+        .config()
+        .app
+        .windows
+        .iter()
+        .find(|w| w.label == "main")
+        .cloned()
+    else {
+        return Ok(None);
+    };
+
+    let webview_ver = tauri::webview_version().unwrap_or_else(|err| format!("unavailable: {err}"));
+    let diag_startup = std::env::var("MIYO_DIAG_STARTUP")
+        .ok()
+        .map(|v| v.trim().to_ascii_lowercase())
+        .filter(|v| !v.is_empty());
+
+    if diag_startup.as_deref() == Some("plain-html") {
+        main_config.url = tauri::WebviewUrl::App("diag-plain.html".into());
+    }
+    #[allow(unused_mut)]
+    let mut builder = tauri::WebviewWindowBuilder::from_config(app, &main_config)?;
+    if let Some(mode) = &diag_startup {
+        let encoded = serde_json::to_string(mode).unwrap_or_else(|_| "\"\"".to_string());
+        builder =
+            builder.initialization_script(format!("window.__MIYO_DIAG_STARTUP__ = {encoded};"));
+        miyo_tauri::commands::record_startup_stage(&format!("shell:diag-mode={mode}"));
+    }
+
+    #[cfg(target_os = "windows")]
+    {
+        let compat = windows_compat::detect();
+        let safe_fonts = force_safe_fonts || compat.safe_fonts;
+        let software_webview = force_software || compat.software_webview;
+        SAFE_FONTS_ACTIVE.store(safe_fonts, Ordering::SeqCst);
+        if safe_fonts {
+            builder = builder.initialization_script("window.__MIYO_SAFE_FONTS__ = true;");
+            miyo_tauri::commands::record_startup_stage("shell:safe-fonts");
+        }
+        let extra_args = std::env::var("MIYO_WEBVIEW_ARGS")
+            .ok()
+            .map(|v| v.trim().to_string())
+            .filter(|v| !v.is_empty());
+        tracing::info!(
+            os = %format!("{}.{}.{}", compat.os_major, compat.os_minor, compat.os_build),
+            is_server = compat.is_server,
+            is_rdp = compat.is_rdp,
+            software_webview = software_webview,
+            safe_fonts = safe_fonts,
+            native_decorations = compat.native_decorations,
+            diag_startup = ?diag_startup,
+            extra_webview_args = ?extra_args,
+            recovery_dir = ?recovery_dir,
+            webview_version = %webview_ver,
+            "windows main window compat profile"
+        );
+        builder = builder.decorations(compat.native_decorations);
+        if software_webview || extra_args.is_some() || recovery_dir.is_some() {
+            // wry 一旦覆写 additional_browser_args 就必须自带默认 disable-features；
+            // 且不同浏览器参数的 WebView2 实例不能共用同一 data_directory（否则创建失败）。
+            let mut args = if software_webview {
+                "--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection --disable-gpu --disable-gpu-compositing".to_string()
+            } else {
+                "--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection".to_string()
+            };
+            if let Some(extra) = &extra_args {
+                args.push(' ');
+                args.push_str(extra);
+            }
+            builder = builder.additional_browser_args(&args);
+            if software_webview {
+                builder = builder.shadow(false);
+            }
+            let dir_name = recovery_dir.unwrap_or(if extra_args.is_some() {
+                "webview2-diag"
+            } else {
+                "webview2-software"
+            });
+            if let Ok(local_dir) = app.path().app_local_data_dir() {
+                builder = builder.data_directory(local_dir.join(dir_name));
+            }
+        }
+    }
+    #[cfg(not(target_os = "windows"))]
+    {
+        let _ = (force_safe_fonts, force_software, recovery_dir);
+        tracing::info!(
+            webview_version = %webview_ver,
+            diag_startup = ?diag_startup,
+            "main window startup"
+        );
+    }
+
+    let win = builder.build()?;
+    Ok(Some(win))
+}
+
 fn main() {
     // 排除 VISIBLE 与 DECORATIONS：由 main.rs 显式控制装饰与展示时机，
     // 防止异常退出残存 visible:false 或旧版 decorated:true 覆写启动状态。
@@ -318,86 +446,12 @@ fn main() {
             #[cfg(target_os = "macos")]
             app.set_menu(build_menu(app)?)?;
 
-            let webview_ver = tauri::webview_version()
-                .unwrap_or_else(|err| format!("unavailable: {err}"));
-            let diag_startup = std::env::var("MIYO_DIAG_STARTUP")
-                .ok()
-                .map(|v| v.trim().to_ascii_lowercase())
-                .filter(|v| !v.is_empty());
+            #[cfg(target_os = "windows")]
+            warn_if_webview2_missing();
 
             // tauri.conf.json 中 main 设为 create: false，统一在 setup 内按平台兼容策略构建：
             // 避免先建窗再改 decorations 触发的二次样式切换，也便于按系统环境注入 WebView2 启动参数。
-            if let Some(mut main_config) = app
-                .config()
-                .app
-                .windows
-                .iter()
-                .find(|w| w.label == "main")
-                .cloned()
-            {
-                if diag_startup.as_deref() == Some("plain-html") {
-                    main_config.url = tauri::WebviewUrl::App("diag-plain.html".into());
-                }
-                #[allow(unused_mut)]
-                let mut builder = tauri::WebviewWindowBuilder::from_config(app.handle(), &main_config)?;
-                if let Some(mode) = &diag_startup {
-                    let encoded = serde_json::to_string(mode).unwrap_or_else(|_| "\"\"".to_string());
-                    builder = builder.initialization_script(format!(
-                        "window.__MIYO_DIAG_STARTUP__ = {encoded};"
-                    ));
-                    miyo_tauri::commands::record_startup_stage(&format!("shell:diag-mode={mode}"));
-                }
-
-                #[cfg(target_os = "windows")]
-                {
-                    warn_if_webview2_missing();
-                    let compat = windows_compat::detect();
-                    let extra_args = std::env::var("MIYO_WEBVIEW_ARGS")
-                        .ok()
-                        .map(|v| v.trim().to_string())
-                        .filter(|v| !v.is_empty());
-                    tracing::info!(
-                        os = %format!("{}.{}.{}", compat.os_major, compat.os_minor, compat.os_build),
-                        is_server = compat.is_server,
-                        is_rdp = compat.is_rdp,
-                        software_webview = compat.software_webview,
-                        native_decorations = compat.native_decorations,
-                        diag_startup = ?diag_startup,
-                        extra_webview_args = ?extra_args,
-                        webview_version = %webview_ver,
-                        "windows main window compat profile"
-                    );
-                    builder = builder.decorations(compat.native_decorations);
-                    if compat.software_webview || extra_args.is_some() {
-                        // wry 一旦覆写 additional_browser_args 就必须自带默认 disable-features；
-                        // 且不同浏览器参数的 WebView2 实例不能共用同一 data_directory（否则创建失败）。
-                        let mut args = if compat.software_webview {
-                            "--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection --disable-gpu --disable-gpu-compositing".to_string()
-                        } else {
-                            "--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection".to_string()
-                        };
-                        if let Some(extra) = &extra_args {
-                            args.push(' ');
-                            args.push_str(extra);
-                        }
-                        builder = builder.additional_browser_args(&args);
-                        if compat.software_webview {
-                            builder = builder.shadow(false);
-                        }
-                        let dir_name = if extra_args.is_some() {
-                            "webview2-diag"
-                        } else {
-                            "webview2-software"
-                        };
-                        if let Ok(local_dir) = app.path().app_local_data_dir() {
-                            builder = builder.data_directory(local_dir.join(dir_name));
-                        }
-                    }
-                }
-                #[cfg(not(target_os = "windows"))]
-                tracing::info!(webview_version = %webview_ver, diag_startup = ?diag_startup, "main window startup");
-
-                let win = builder.build()?;
+            if let Some(win) = build_main_window(app.handle(), false, false, None)? {
                 if win.is_minimized().unwrap_or(false) {
                     let _ = win.unminimize();
                 }
@@ -476,4 +530,30 @@ fn main() {
                 }
             }
         });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::should_use_safe_fonts_default;
+
+    #[test]
+    fn safe_fonts_enabled_on_server_and_legacy_windows() {
+        // Windows Server 2016 (10.0.14393)
+        assert!(should_use_safe_fonts_default(true, 10, 14393));
+        // Windows Server 2019/2022
+        assert!(should_use_safe_fonts_default(true, 10, 17763));
+        assert!(should_use_safe_fonts_default(true, 10, 20348));
+        // Win7 / Win8 / Win10 < 1809
+        assert!(should_use_safe_fonts_default(false, 6, 7601));
+        assert!(should_use_safe_fonts_default(false, 10, 14393));
+        assert!(should_use_safe_fonts_default(false, 10, 17134));
+    }
+
+    #[test]
+    fn safe_fonts_disabled_on_modern_desktop_windows() {
+        // Win10 1809+ & Win11
+        assert!(!should_use_safe_fonts_default(false, 10, 17763));
+        assert!(!should_use_safe_fonts_default(false, 10, 19045));
+        assert!(!should_use_safe_fonts_default(false, 10, 22631));
+    }
 }
