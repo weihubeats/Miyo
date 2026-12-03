@@ -49,7 +49,6 @@ import IconButton from '@/components/ui/IconButton.vue'
 import { useToast } from '@/composables/useToast'
 import { useLocaleStore } from '@/stores/locale'
 import { copyText } from '@/utils/clipboard'
-import type { SavedJavaMethod } from '@/types/miyoApi.d'
 import { wouldCreateCycle } from '@/stores/treeOps'
 import {
   bindDragGuards,
