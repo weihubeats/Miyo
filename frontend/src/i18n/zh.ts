@@ -2379,6 +2379,8 @@ export const zh = {
   'java3.deleteFolderConfirm': '确定删除目录「{name}」及其下全部子目录与方法吗？',
   'java3.deleteMethod': '删除方法',
   'java3.deleteMethodConfirm': '确定删除已保存方法「{name}」吗？',
+  'java3.copyMethodName': '复制方法名',
+  'java3.methodNameCopied': '已复制方法名 {name}',
   'java3.emptyTitle': '当前项目还没有保存的 Java 方法',
   'java3.emptyDesc': '你可以手动创建或粘贴签名，也可以去「本地进程」探测并一键保存到项目。',
   'java3.goAttach': '从本地进程保存',

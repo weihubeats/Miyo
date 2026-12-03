@@ -2385,6 +2385,8 @@ export const en: Record<ZhKey, string> = {
   'java3.deleteFolderConfirm': 'Delete folder "{name}" and all nested folders and methods?',
   'java3.deleteMethod': 'Delete method',
   'java3.deleteMethodConfirm': 'Delete saved method "{name}"?',
+  'java3.copyMethodName': 'Copy method name',
+  'java3.methodNameCopied': 'Method name copied: {name}',
   'java3.emptyTitle': 'No saved Java methods in this project yet',
   'java3.emptyDesc': 'Create a method manually or by pasting a signature, or discover one in Local processes and save it here.',
   'java3.goAttach': 'Discover from local process',

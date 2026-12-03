@@ -8,7 +8,10 @@
 import { computed, reactive, ref, watch } from 'vue'
 import EmptyState from '@/components/ui/EmptyState.vue'
 import Icon from '@/components/ui/Icon.vue'
+import IconButton from '@/components/ui/IconButton.vue'
 import JsonCodeMirror from '@/components/ui/JsonCodeMirror.vue'
+import { useToast } from '@/composables/useToast'
+import { copyText } from '@/utils/clipboard'
 import Modal from '@/components/ui/Modal.vue'
 import SegmentedControl, { type SegmentOption } from '@/components/ui/SegmentedControl.vue'
 import Spinner from '@/components/ui/Spinner.vue'
@@ -50,6 +53,16 @@ const emit = defineEmits<{
 }>()
 
 const t = useLocaleStore().t
+const toast = useToast()
+
+/** 复制 Java 方法名，供去 IDEA 按符号定位源码。 */
+async function copyMethodName(): Promise<void> {
+  const name = props.method?.method_name.trim()
+  if (!name) return
+  const ok = await copyText(name)
+  if (ok) toast.success(t('java3.methodNameCopied', { name }))
+  else toast.error(t('java.copyFailed'))
+}
 
 const modeOptions = computed<SegmentOption[]>(() => [
   { value: 'form', label: t('java.modeForm') },
@@ -290,7 +303,16 @@ const canRun = computed(() => {
 
       <!-- 签名与备注 -->
       <div class="jme-meta">
-        <div class="jme-sig">{{ method.method_id }}</div>
+        <div class="jme-sig-row">
+          <div class="jme-sig">{{ method.method_id }}</div>
+          <IconButton
+            name="copy"
+            :size="12"
+            :title="t('java3.copyMethodName')"
+            data-testid="java-saved-copy-method"
+            @click="copyMethodName"
+          />
+        </div>
         <input
           :value="description"
           class="miyo-input jme-desc-input"
@@ -500,7 +522,14 @@ const canRun = computed(() => {
   flex-direction: column;
   gap: 6px;
 }
+.jme-sig-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 4px;
+}
 .jme-sig {
+  flex: 1;
+  min-width: 0;
   font-family: var(--font-mono);
   font-size: var(--fs-xxs);
   color: var(--text-2);

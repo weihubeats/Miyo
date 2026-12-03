@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it } from 'vitest'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { mount } from '@vue/test-utils'
@@ -81,6 +81,33 @@ describe('Java 项目方法 MVP UI 组件', () => {
     expect(wrapper.emitted('selectMethod')).toEqual([['m1']])
   })
 
+  it('已保存方法可复制 Java 方法名，点击复制不选中', async () => {
+    const writeText = vi.fn().mockResolvedValue(undefined)
+    Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true })
+
+    const wrapper = mount(JavaSavedTree, {
+      props: {
+        projects,
+        activeProjectId: 'p1',
+        folders,
+        methods: [method],
+        activeMethodId: null,
+        search: '',
+        loading: false,
+      },
+    })
+
+    await wrapper.get('[data-testid="copy-method-m1"]').trigger('click')
+    expect(writeText).toHaveBeenCalledWith('quote')
+    expect(wrapper.emitted('selectMethod')).toBeUndefined()
+
+    await wrapper.get('[data-testid="saved-method-m1"]').trigger('keydown', {
+      key: 'c',
+      metaKey: true,
+    })
+    expect(writeText).toHaveBeenCalledTimes(2)
+  })
+
   it('JavaCreateMethodDialog 可粘贴签名解析并提交创建', async () => {
     const wrapper = mount(JavaCreateMethodDialog, {
       props: { open: true, folders, defaultFolderId: 'f1' },
@@ -131,6 +158,11 @@ describe('Java 项目方法 MVP UI 组件', () => {
     expect(wrapper.get('[data-testid="java-saved-run-btn"]').attributes('disabled')).toBeUndefined()
     await wrapper.get('[data-testid="java-saved-run-btn"]').trigger('click')
     expect(wrapper.emitted('run')).toBeTruthy()
+
+    const writeText = vi.fn().mockResolvedValue(undefined)
+    Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true })
+    await wrapper.get('[data-testid="java-saved-copy-method"]').trigger('click')
+    expect(writeText).toHaveBeenCalledWith('quote')
   })
 
   it('JavaSavedTree 支持跨层级目录展示并配置了 SortableJS 跨目录拖拽与排序', () => {

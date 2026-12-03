@@ -46,7 +46,10 @@ import { computed, inject, nextTick, onBeforeUnmount, onMounted, ref, watch } fr
 import Sortable from 'sortablejs'
 import Icon from '@/components/ui/Icon.vue'
 import IconButton from '@/components/ui/IconButton.vue'
+import { useToast } from '@/composables/useToast'
 import { useLocaleStore } from '@/stores/locale'
+import { copyText } from '@/utils/clipboard'
+import type { SavedJavaMethod } from '@/types/miyoApi.d'
 import { wouldCreateCycle } from '@/stores/treeOps'
 import {
   bindDragGuards,
@@ -66,6 +69,7 @@ const props = withDefaults(
 
 const ctx = inject(JAVA_TREE_CTX)!
 const t = useLocaleStore().t
+const toast = useToast()
 
 const folderListEl = ref<HTMLElement | null>(null)
 const methodListEl = ref<HTMLElement | null>(null)
@@ -140,6 +144,33 @@ function onFolderRowClick(id: string, event: MouseEvent): void {
 function onMethodClick(id: string, event: MouseEvent): void {
   if (ctx.suppressClick.value || isInteractive(event)) return
   ctx.selectMethod(id)
+}
+
+/** 复制 Java 方法名（不是侧栏里的中文别名），方便去 IDEA 按符号搜索源码。 */
+async function copyMethodName(method: SavedJavaMethod): Promise<void> {
+  const name = method.method_name.trim()
+  if (!name) return
+  const ok = await copyText(name)
+  if (ok) toast.success(t('java3.methodNameCopied', { name }))
+  else toast.error(t('java.copyFailed'))
+}
+
+function onMethodKeydown(method: SavedJavaMethod, event: KeyboardEvent): void {
+  if (event.key === 'Enter') {
+    event.preventDefault()
+    ctx.selectMethod(method.id)
+    return
+  }
+  // 行聚焦时 ⌘/Ctrl+C 复制方法名。行本身禁选文本，系统复制没有可带走的内容。
+  if (
+    (event.metaKey || event.ctrlKey) &&
+    event.key.toLowerCase() === 'c' &&
+    !event.shiftKey &&
+    !event.altKey
+  ) {
+    event.preventDefault()
+    void copyMethodName(method)
+  }
 }
 
 function initSortables(): void {
@@ -442,7 +473,7 @@ onBeforeUnmount(() => {
           :aria-selected="m.id === ctx.activeMethodId.value"
           :data-testid="`saved-method-${m.id}`"
           @click="onMethodClick(m.id, $event)"
-          @keydown.enter.prevent="ctx.selectMethod(m.id)"
+          @keydown="onMethodKeydown(m, $event)"
         >
           <span class="jst-method-top">
             <span
@@ -454,6 +485,14 @@ onBeforeUnmount(() => {
           </span>
           <span class="jst-method-sub">{{ shortClass(m.class_name) }}#{{ m.method_name }}</span>
         </div>
+        <IconButton
+          class="jst-method-copy"
+          name="copy"
+          :size="12"
+          :title="t('java3.copyMethodName')"
+          :data-testid="`copy-method-${m.id}`"
+          @click.stop="copyMethodName(m)"
+        />
         <IconButton
           class="jst-method-del"
           name="trash"
@@ -563,17 +602,35 @@ onBeforeUnmount(() => {
   background: var(--border);
 }
 .jst-method-wrap {
+  position: relative;
   display: flex;
   align-items: center;
-  gap: 2px;
   border-radius: var(--radius-sm);
 }
-.jst-method-wrap:hover .jst-method-del {
+.jst-method-wrap:hover .jst-method-copy,
+.jst-method-wrap:hover .jst-method-del,
+.jst-method-wrap:focus-within .jst-method-copy,
+.jst-method-wrap:focus-within .jst-method-del {
   opacity: 1;
+  pointer-events: auto;
+}
+.jst-method-wrap:hover .jst-method-item,
+.jst-method-wrap:focus-within .jst-method-item {
+  padding-right: 58px;
+}
+.jst-method-copy,
+.jst-method-del {
+  position: absolute;
+  top: 50%;
+  margin-top: -14px;
+  opacity: 0;
+  pointer-events: none;
+}
+.jst-method-copy {
+  right: 30px;
 }
 .jst-method-del {
-  opacity: 0;
-  flex-shrink: 0;
+  right: 2px;
 }
 .jst-method-item {
   flex: 1;
