@@ -1,0 +1,13 @@
+# Automatically generated - DO NOT EDIT!
+
+"$schema" = "../../schemas/schema.json"
+
+[[permission]]
+identifier = "allow-list-saved-java-method-history"
+description = "Enables the list_saved_java_method_history command without any pre-configured scope."
+commands.allow = ["list_saved_java_method_history"]
+
+[[permission]]
+identifier = "deny-list-saved-java-method-history"
+description = "Denies the list_saved_java_method_history command without any pre-configured scope."
+commands.deny = ["list_saved_java_method_history"]

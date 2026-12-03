@@ -1005,6 +1005,9 @@ async fn create_scenario_handler(
         sort_order,
         steps,
         script: None,
+        folder_id: None,
+        tags: Vec::new(),
+        favorite: false,
         created_at: now,
         updated_at: now,
     };
@@ -1886,6 +1889,7 @@ async fn execute_scenario(
         teardown: &teardown_steps,
         teardown_enabled: scenario.teardown_enabled,
     };
+    let run_started_at = chrono::Utc::now();
     let result = miyo_test::runner::run_scenario_lifecycle(
         &lifecycle,
         steps,
@@ -1977,10 +1981,13 @@ async fn execute_scenario(
         // 同一份 results_json 会被 get_run_result / get_step_result 回读给 AI。
         redact_endpoint_result(r);
     }
+    // 失败分类与失败步骤定位（与 Tauri 侧 persist_scenario_run 同口径）。
+    let failed_step = miyo_test::failure::first_failed_step(&result.results);
     let record = miyo_core::model::ScenarioRun {
         id: uuid::Uuid::parse_str(run_id).unwrap_or_else(|_| uuid::Uuid::new_v4()),
         scenario_id: scenario.id,
         environment_id: req.environment_id,
+        started_at: Some(run_started_at),
         finished_at: chrono::Utc::now(),
         duration_ms: Some(
             result
@@ -1999,6 +2006,20 @@ async fn execute_scenario(
         results_json: serde_json::to_string(&history_results).unwrap_or_else(|_| "[]".into()),
         variables_json: serde_json::to_string(&redact_vars(&result.variables))
             .unwrap_or_else(|_| "{}".into()),
+        scenario_name: scenario.name.clone(),
+        folder_id: scenario.folder_id,
+        trigger: if matrix.is_some() {
+            "matrix".into()
+        } else {
+            "manual".into()
+        },
+        batch_id: None,
+        failure_kind: failed_step.as_ref().map(|f| f.kind.to_string()),
+        failed_step_index: failed_step
+            .as_ref()
+            .and_then(|f| f.step_index)
+            .map(|i| i as i64),
+        failed_step_name: failed_step.as_ref().map(|f| f.name.clone()),
         // 矩阵行标注（数据驱动 / 环境维度），包装为 {"matrix": {...}}——
         // 与 Tauri 侧 meta.matrix 同形状（前端 detail.meta.matrix 单一读取路径）；
         // 单场景运行为 None。
@@ -4950,6 +4971,9 @@ mod tests {
                 },
             ],
             script: None,
+            folder_id: None,
+            tags: Vec::new(),
+            favorite: false,
             created_at: chrono::Utc::now(),
             updated_at: chrono::Utc::now(),
         };
@@ -5432,6 +5456,9 @@ mod tests {
                 ..Default::default()
             }],
             script: None,
+            folder_id: None,
+            tags: Vec::new(),
+            favorite: false,
             created_at: chrono::Utc::now(),
             updated_at: chrono::Utc::now(),
         };
@@ -5562,6 +5589,9 @@ mod tests {
                 ..Default::default()
             }],
             script: None,
+            folder_id: None,
+            tags: Vec::new(),
+            favorite: false,
             created_at: chrono::Utc::now(),
             updated_at: chrono::Utc::now(),
         };
@@ -5630,6 +5660,9 @@ mod tests {
                 ..Default::default()
             }],
             script: None,
+            folder_id: None,
+            tags: Vec::new(),
+            favorite: false,
             created_at: chrono::Utc::now(),
             updated_at: chrono::Utc::now(),
         };
@@ -5689,6 +5722,9 @@ mod tests {
                 ..Default::default()
             }],
             script: None,
+            folder_id: None,
+            tags: Vec::new(),
+            favorite: false,
             created_at: chrono::Utc::now(),
             updated_at: chrono::Utc::now(),
         };
@@ -5857,6 +5893,9 @@ mod tests {
                 },
             ],
             script: None,
+            folder_id: None,
+            tags: Vec::new(),
+            favorite: false,
             created_at: chrono::Utc::now(),
             updated_at: chrono::Utc::now(),
         };
@@ -5940,6 +5979,9 @@ mod tests {
                 },
             ],
             script: None,
+            folder_id: None,
+            tags: Vec::new(),
+            favorite: false,
             created_at: chrono::Utc::now(),
             updated_at: chrono::Utc::now(),
         };
@@ -6027,6 +6069,9 @@ mod tests {
             sort_order: 0,
             steps: vec![],
             script: None,
+            folder_id: None,
+            tags: Vec::new(),
+            favorite: false,
             created_at: chrono::Utc::now(),
             updated_at: chrono::Utc::now(),
         };
@@ -6259,6 +6304,9 @@ mod tests {
                 ..Default::default()
             }],
             script: None,
+            folder_id: None,
+            tags: Vec::new(),
+            favorite: false,
             created_at: chrono::Utc::now(),
             updated_at: chrono::Utc::now(),
         };

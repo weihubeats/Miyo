@@ -11,9 +11,10 @@ use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Emitter, State};
 use uuid::Uuid;
 
-use miyo_core::model::{Endpoint, HttpMethod, Scenario, ScenarioRun};
+use miyo_core::model::{Endpoint, HttpMethod, Scenario, ScenarioFolder, ScenarioRun};
 use miyo_core::VariableMap;
 use miyo_storage::repository as repo;
+use miyo_storage::repository::FolderDeleteMode;
 use miyo_sync::redact::{is_sensitive_key, PLACEHOLDER};
 use miyo_test::runner::{ScenarioOptions, ScenarioProgress, ScenarioStepInput};
 
@@ -23,7 +24,7 @@ use crate::state::AppState;
 
 /// Java 步骤执行器注入：内置 Java 调试插件已启用才注入。
 /// 未启用时 runner 对 Java 步骤报「插件未启用」失败，其余步骤照常执行。
-async fn java_hook_for(
+pub(crate) async fn java_hook_for(
     state: &State<'_, AppState>,
 ) -> Option<Arc<miyo_test::runner::JavaInvokeFn>> {
     let enabled = repo::is_plugin_enabled(&state.db, miyo_plugin::JAVA_DEBUG_PLUGIN_ID)
@@ -107,6 +108,230 @@ pub async fn save_scenario(
 #[tauri::command(rename_all = "camelCase")]
 pub async fn delete_scenario(state: State<'_, AppState>, id: Uuid) -> CommandResult<()> {
     Ok(repo::delete_scenario(&state.db, id).await?)
+}
+
+// ---------- 业务目录（多级文件夹） ----------
+
+/// 目录名长度上限（字符数；与接口文件夹一致的宽松上限）。
+const SCENARIO_FOLDER_NAME_MAX: usize = 120;
+
+fn validate_folder_name(name: &str) -> CommandResult<String> {
+    let name = name.trim();
+    if name.is_empty() {
+        return Err(CommandError::validation("目录名称不能为空"));
+    }
+    if name.chars().count() > SCENARIO_FOLDER_NAME_MAX {
+        return Err(CommandError::validation(format!(
+            "目录名称不能超过 {SCENARIO_FOLDER_NAME_MAX} 个字符"
+        )));
+    }
+    Ok(name.to_string())
+}
+
+/// 校验父目录：存在、同项目、不构成环（自身或自身后代）。
+async fn validate_folder_parent(
+    state: &State<'_, AppState>,
+    project_id: Uuid,
+    folder_id: Option<Uuid>,
+    parent_id: Uuid,
+) -> CommandResult<()> {
+    if Some(parent_id) == folder_id {
+        return Err(CommandError::validation("目录不能作为自己的子目录"));
+    }
+    let parent = repo::get_scenario_folder(&state.db, parent_id).await?;
+    if parent.project_id != project_id {
+        return Err(CommandError::validation("父目录不属于当前项目"));
+    }
+    if let Some(id) = folder_id {
+        if repo::is_folder_in_subtree(&state.db, id, parent_id).await? {
+            return Err(CommandError::validation("不能把目录移动到自己的子目录下"));
+        }
+    }
+    Ok(())
+}
+
+/// 列出项目的全部业务目录（排序 → 名称序）。
+#[tauri::command(rename_all = "camelCase")]
+pub async fn list_scenario_folders(
+    state: State<'_, AppState>,
+    project_id: Uuid,
+) -> CommandResult<Vec<ScenarioFolder>> {
+    Ok(repo::list_scenario_folders(&state.db, project_id).await?)
+}
+
+/// 新建 / 保存目录（整体覆盖写；同级重名与环校验在写库前完成）。
+#[tauri::command(rename_all = "camelCase")]
+pub async fn save_scenario_folder(
+    state: State<'_, AppState>,
+    mut folder: ScenarioFolder,
+) -> CommandResult<ScenarioFolder> {
+    folder.name = validate_folder_name(&folder.name)?;
+    repo::get_project(&state.db, folder.project_id).await?;
+    if let Some(parent_id) = folder.parent_id {
+        validate_folder_parent(&state, folder.project_id, Some(folder.id), parent_id).await?;
+    }
+    if repo::scenario_folder_name_taken(
+        &state.db,
+        folder.project_id,
+        folder.parent_id,
+        &folder.name,
+        Some(folder.id),
+    )
+    .await?
+    {
+        return Err(CommandError::validation(format!(
+            "同级已存在目录「{}」",
+            folder.name
+        )));
+    }
+    // 已存在则保留原 created_at（前端复制对象时可能带入错误时间）。
+    // 查不到（新目录）时保持前端传入的时间即可。
+    if let Ok(existing) = repo::get_scenario_folder(&state.db, folder.id).await {
+        if existing.project_id != folder.project_id {
+            return Err(CommandError::validation("目录不属于当前项目"));
+        }
+        folder.created_at = existing.created_at;
+    }
+    folder.updated_at = chrono::Utc::now();
+    repo::save_scenario_folder(&state.db, &folder).await?;
+    Ok(folder)
+}
+
+/// 删除目录：`mode` = empty（仅空目录）/ keep（场景移到未分类）/ cascade（连场景删除）。
+#[tauri::command(rename_all = "camelCase")]
+pub async fn delete_scenario_folder(
+    state: State<'_, AppState>,
+    id: Uuid,
+    mode: String,
+) -> CommandResult<repo::FolderDeleteOutcome> {
+    let mode = match mode.as_str() {
+        "empty" => FolderDeleteMode::Empty,
+        "keep" => FolderDeleteMode::KeepScenarios,
+        "cascade" => FolderDeleteMode::Cascade,
+        other => {
+            return Err(CommandError::validation(format!(
+                "未知的目录删除策略：{other}"
+            )))
+        }
+    };
+    Ok(repo::delete_scenario_folder(&state.db, id, mode).await?)
+}
+
+/// 移动目录（防环：目标父级不得是自身或自身后代）。
+#[tauri::command(rename_all = "camelCase")]
+pub async fn move_scenario_folder(
+    state: State<'_, AppState>,
+    id: Uuid,
+    parent_id: Option<Uuid>,
+    sort_order: Option<i64>,
+) -> CommandResult<ScenarioFolder> {
+    let folder = repo::get_scenario_folder(&state.db, id).await?;
+    if let Some(pid) = parent_id {
+        validate_folder_parent(&state, folder.project_id, Some(id), pid).await?;
+    }
+    if repo::scenario_folder_name_taken(
+        &state.db,
+        folder.project_id,
+        parent_id,
+        &folder.name,
+        Some(id),
+    )
+    .await?
+    {
+        return Err(CommandError::validation(format!(
+            "目标目录下已存在同名目录「{}」",
+            folder.name
+        )));
+    }
+    Ok(repo::move_scenario_folder(&state.db, id, parent_id, sort_order).await?)
+}
+
+/// 同级目录重排（拖拽落点后按可见顺序写回 sort_order）。
+#[tauri::command(rename_all = "camelCase")]
+pub async fn reorder_scenario_folders(
+    state: State<'_, AppState>,
+    project_id: Uuid,
+    ids: Vec<Uuid>,
+) -> CommandResult<()> {
+    if !ids.is_empty() {
+        let all = repo::list_scenario_folders(&state.db, project_id).await?;
+        let owned: std::collections::HashSet<Uuid> = all.into_iter().map(|f| f.id).collect();
+        if ids.iter().any(|id| !owned.contains(id)) {
+            return Err(CommandError::validation("存在不属于当前项目的目录"));
+        }
+    }
+    Ok(repo::reorder_scenario_folders(&state.db, &ids).await?)
+}
+
+/// 批量移动场景到目录（`folder_id` 为 None = 未分类）。
+#[tauri::command(rename_all = "camelCase")]
+pub async fn move_scenarios(
+    state: State<'_, AppState>,
+    ids: Vec<Uuid>,
+    folder_id: Option<Uuid>,
+) -> CommandResult<i64> {
+    if ids.is_empty() {
+        return Ok(0);
+    }
+    let project_ids = repo::scenario_project_ids(&state.db, &ids).await?;
+    if project_ids.len() > 1 {
+        return Err(CommandError::validation("不能跨项目批量移动场景"));
+    }
+    if let (Some(pid), Some(fid)) = (project_ids.first(), folder_id) {
+        let folder = repo::get_scenario_folder(&state.db, fid).await?;
+        if folder.project_id != *pid {
+            return Err(CommandError::validation("目标目录不属于场景所在项目"));
+        }
+    }
+    Ok(repo::move_scenarios(&state.db, &ids, folder_id).await?)
+}
+
+/// 批量追加标签（去重合并，不覆盖已有标签）。
+#[tauri::command(rename_all = "camelCase")]
+pub async fn add_scenario_tags(
+    state: State<'_, AppState>,
+    ids: Vec<Uuid>,
+    tags: Vec<String>,
+) -> CommandResult<i64> {
+    let mut cleaned: Vec<String> = Vec::new();
+    for tag in tags {
+        let tag = tag.trim().to_string();
+        if tag.is_empty() || cleaned.iter().any(|t| t.eq_ignore_ascii_case(&tag)) {
+            continue;
+        }
+        if tag.chars().count() > 40 {
+            return Err(CommandError::validation(format!(
+                "标签「{tag}」超过 40 个字符"
+            )));
+        }
+        cleaned.push(tag);
+    }
+    if cleaned.is_empty() {
+        return Err(CommandError::validation("请至少输入一个标签"));
+    }
+    Ok(repo::add_scenario_tags(&state.db, &ids, &cleaned).await?)
+}
+
+/// 批量设置收藏标记。
+#[tauri::command(rename_all = "camelCase")]
+pub async fn set_scenarios_favorite(
+    state: State<'_, AppState>,
+    ids: Vec<Uuid>,
+    favorite: bool,
+) -> CommandResult<i64> {
+    Ok(repo::set_scenarios_favorite(&state.db, &ids, favorite).await?)
+}
+
+/// 批量删除场景（运行历史一并清理，单事务）。
+#[tauri::command(rename_all = "camelCase")]
+pub async fn delete_scenarios(state: State<'_, AppState>, ids: Vec<Uuid>) -> CommandResult<i64> {
+    Ok(repo::delete_scenarios(&state.db, &ids).await?)
+}
+
+/// 同级场景重排（拖拽落点后按可见顺序写回 sort_order）。
+#[tauri::command(rename_all = "camelCase")]
+pub async fn reorder_scenarios(state: State<'_, AppState>, ids: Vec<Uuid>) -> CommandResult<()> {
+    Ok(repo::reorder_scenarios(&state.db, &ids).await?)
 }
 
 /// 场景运行入参步骤（前端物化：endpoint 用当前配置，url 保留 {{}} 模板）。
@@ -376,7 +601,7 @@ pub async fn run_scenario(
     // 运行历史落库（fail-open：结果照常返回，历史失败仅告警）。
     if let Some(scenario_id) = args.scenario_id {
         if let Err(e) = persist_scenario_run(
-            &state,
+            &state.db,
             scenario_id,
             args.environment_id,
             args.run_id.as_deref(),
@@ -386,6 +611,8 @@ pub async fn run_scenario(
             &vars,
             total_enabled,
             &result,
+            None,
+            "manual",
             None,
         )
         .await
@@ -616,7 +843,7 @@ pub async fn run_scenario_matrix(
             if let Some(scenario_id) = args.scenario_id {
                 let result_ref = &row_result.result;
                 if let Err(e) = persist_scenario_run(
-                    &state,
+                    &state.db,
                     scenario_id,
                     row.environment_id.or(args.environment_id),
                     Some(&row_run_id.to_string()),
@@ -634,6 +861,8 @@ pub async fn run_scenario_matrix(
                         "total": total,
                         "groupId": args.group_id,
                     })),
+                    "matrix",
+                    None,
                 )
                 .await
                 {
@@ -765,7 +994,7 @@ pub async fn run_scenario_matrix(
                 result.results.iter().all(|r| r.ok || r.cancelled) && !result.results.is_empty();
             if let Some(scenario_id) = args.scenario_id {
                 if let Err(e) = persist_scenario_run(
-                    &state,
+                    &state.db,
                     scenario_id,
                     row.environment_id.or(args.environment_id),
                     Some(&row_run_id.to_string()),
@@ -783,6 +1012,8 @@ pub async fn run_scenario_matrix(
                         "total": total,
                         "groupId": args.group_id,
                     })),
+                    "matrix",
+                    None,
                 )
                 .await
                 {
@@ -1008,6 +1239,10 @@ pub struct ScenarioLibraryItem {
     #[serde(flatten)]
     pub scenario: Scenario,
     pub last_run: Option<ScenarioRunSummary>,
+    /// 全量执行次数 / 成功次数 / 失败次数（历史会修剪，计数由列累计）。
+    pub run_count: i64,
+    pub ok_run_count: i64,
+    pub fail_run_count: i64,
 }
 
 /// 列出项目的场景库条目（编排序 → 名称序；每项带最近一次运行摘要）。
@@ -1020,6 +1255,16 @@ pub async fn list_scenario_summaries(
     // 一次 SQL 批量取每场景最近一次运行摘要（替代逐场景 N+1 全量 JSON 查询）。
     let latest: HashMap<Uuid, repo::ScenarioRunSummaryRow> =
         repo::latest_run_summaries_for_project(&state.db, project_id)
+            .await?
+            .into_iter()
+            .filter_map(|r| {
+                let sid = Uuid::parse_str(&r.scenario_id).ok()?;
+                Some((sid, r))
+            })
+            .collect();
+    // 全量执行计数（历史修剪到最近 N 条，不能从 runs 聚合）。
+    let stats: HashMap<Uuid, repo::ScenarioRunStat> =
+        repo::list_scenario_run_stats(&state.db, project_id)
             .await?
             .into_iter()
             .filter_map(|r| {
@@ -1043,7 +1288,16 @@ pub async fn list_scenario_summaries(
                 cancelled: r.cancelled,
                 stopped_on_failure: r.stopped_on_failure,
             });
-            ScenarioLibraryItem { scenario, last_run }
+            ScenarioLibraryItem {
+                run_count: stats.get(&scenario.id).map(|s| s.run_count).unwrap_or(0),
+                ok_run_count: stats.get(&scenario.id).map(|s| s.ok_run_count).unwrap_or(0),
+                fail_run_count: stats
+                    .get(&scenario.id)
+                    .map(|s| s.fail_run_count)
+                    .unwrap_or(0),
+                scenario,
+                last_run,
+            }
         })
         .collect();
     Ok(items)
@@ -1105,8 +1359,8 @@ pub(crate) fn redact_vars(vars: &HashMap<String, String>) -> HashMap<String, Str
 /// 脱敏，meta_json 存开始时间 / 当时配置快照 / 初始变量（脱敏）/ 策略 /
 /// 预检警告；计数按执行状态；保留最近 N 条。
 #[allow(clippy::too_many_arguments)]
-async fn persist_scenario_run(
-    state: &State<'_, AppState>,
+pub(crate) async fn persist_scenario_run(
+    db: &sqlx::SqlitePool,
     scenario_id: Uuid,
     environment_id: Option<Uuid>,
     run_id: Option<&str>,
@@ -1117,6 +1371,8 @@ async fn persist_scenario_run(
     total_steps: usize,
     result: &miyo_test::runner::ScenarioRunResult,
     matrix: Option<serde_json::Value>,
+    trigger: &str,
+    batch_id: Option<Uuid>,
 ) -> CommandResult<()> {
     // 结果行 = setup(phase=setup) + 主步骤 + teardown(phase=teardown)：
     // 同一 results_json 承载全生命周期（旧读取端按 Vec<EndpointResult> 兼容）；
@@ -1193,6 +1449,10 @@ async fn persist_scenario_run(
     if let Some(m) = matrix {
         meta["matrix"] = m;
     }
+    // 运行时的场景快照（改名 / 移动目录后历史仍可读）+ 失败分类与失败步骤定位。
+    let scenario_meta = repo::get_scenario(db, scenario_id).await.ok();
+    let failed_step = miyo_test::failure::first_failed_step(&result.results);
+    let failure_kind = failed_step.as_ref().map(|f| f.kind.to_string());
     let record = ScenarioRun {
         // id 即前端生成的 run_id（同一次重试覆盖旧行，不膨胀）。
         id: run_id
@@ -1200,6 +1460,7 @@ async fn persist_scenario_run(
             .unwrap_or_else(Uuid::new_v4),
         scenario_id,
         environment_id,
+        started_at: Some(started_at),
         finished_at: chrono::Utc::now(),
         duration_ms: Some(results.iter().filter_map(|r| r.duration_ms).sum()),
         total_steps: total_steps as i64,
@@ -1212,10 +1473,28 @@ async fn persist_scenario_run(
             .map_err(|e| CommandError::validation(format!("运行结果序列化失败：{e}")))?,
         variables_json: serde_json::to_string(&redact_vars(&result.variables))
             .map_err(|e| CommandError::validation(format!("变量池序列化失败：{e}")))?,
+        scenario_name: scenario_meta
+            .as_ref()
+            .map(|s| s.name.clone())
+            .unwrap_or_default(),
+        folder_id: scenario_meta.as_ref().and_then(|s| s.folder_id),
+        trigger: trigger.to_string(),
+        batch_id,
+        failure_kind,
+        failed_step_index: failed_step
+            .as_ref()
+            .and_then(|f| f.step_index)
+            .map(|i| i as i64),
+        failed_step_name: failed_step.as_ref().map(|f| f.name.clone()),
         meta_json: Some(meta.to_string()),
     };
-    repo::save_scenario_run(&state.db, &record).await?;
-    repo::prune_scenario_runs(&state.db, scenario_id, repo::SCENARIO_RUN_KEEP).await?;
+    repo::save_scenario_run(db, &record).await?;
+    // 全量执行计数（历史会修剪，计数在场景行累计；失败计数不含取消）。
+    let run_ok = fail_count == 0 && !result.cancelled;
+    if let Err(e) = repo::bump_scenario_run_stats(db, scenario_id, run_ok, result.cancelled).await {
+        tracing::warn!("[persist_scenario_run] 累计执行计数失败：{e}");
+    }
+    repo::prune_scenario_runs(db, scenario_id, repo::SCENARIO_RUN_KEEP).await?;
     Ok(())
 }
 
@@ -1504,5 +1783,173 @@ mod java_step_tests {
         });
         let args: ScenarioStepArgs = serde_json::from_value(json).unwrap();
         assert!(args.java_invocation.is_none());
+    }
+}
+
+#[cfg(test)]
+mod persist_tests {
+    use super::*;
+
+    use std::collections::HashMap;
+
+    use miyo_core::model::Scenario;
+    use miyo_test::runner::{EndpointResult, ScenarioRunResult};
+    use uuid::Uuid;
+
+    fn scenario(project_id: Uuid) -> Scenario {
+        Scenario {
+            setup: Vec::new(),
+            teardown: Vec::new(),
+            teardown_enabled: true,
+            data_sets: Vec::new(),
+            id: Uuid::new_v4(),
+            project_id,
+            name: "落库场景".into(),
+            description: String::new(),
+            category: String::new(),
+            sort_order: 0,
+            steps: vec![],
+            script: None,
+            folder_id: None,
+            tags: Vec::new(),
+            favorite: false,
+            created_at: chrono::Utc::now(),
+            updated_at: chrono::Utc::now(),
+        }
+    }
+
+    fn step(name: &str, index: usize, status: Option<&str>, error: Option<&str>) -> EndpointResult {
+        EndpointResult {
+            endpoint_id: Uuid::new_v4(),
+            endpoint_name: name.into(),
+            method: "POST".into(),
+            path: "/login".into(),
+            ok: status == Some("success"),
+            status: Some(200),
+            duration_ms: Some(2.0),
+            request_error: error.map(str::to_string),
+            outcomes: Vec::new(),
+            extracted: HashMap::new(),
+            url: None,
+            step_index: Some(index),
+            cancelled: false,
+            response: None,
+            step_status: status.map(str::to_string),
+            blocked_reason: None,
+            loop_runs: None,
+            phase: None,
+            started_at: None,
+            retry_log: Vec::new(),
+        }
+    }
+
+    /// 落库链路端到端：失败分类 + 失败步骤位次 / 名称写入执行历史
+    /// （Tauri run_scenario 的 persist_scenario_run 路径）。
+    #[tokio::test]
+    async fn persist_writes_failure_kind_and_step() {
+        let db = miyo_storage::db::memory_pool().await.unwrap();
+        let project = repo::create_project(&db, "落库", "").await.unwrap();
+        let s = scenario(project.id);
+        repo::save_scenario(&db, &s).await.unwrap();
+
+        let result = ScenarioRunResult {
+            results: vec![
+                step("登录", 0, Some("success"), None),
+                step("支付", 1, Some("failed"), Some("请求超时（30s）")),
+            ],
+            cancelled: false,
+            stopped_on_failure: false,
+            variables: HashMap::new(),
+            vars_snapshots: vec![],
+            warnings: vec![],
+            setup_results: vec![],
+            teardown_results: vec![],
+        };
+        let run_id = Uuid::new_v4();
+        persist_scenario_run(
+            &db,
+            s.id,
+            None,
+            Some(&run_id.to_string()),
+            chrono::Utc::now(),
+            false,
+            "{}",
+            &HashMap::new(),
+            2,
+            &result,
+            None,
+            "manual",
+            None,
+        )
+        .await
+        .unwrap();
+
+        let saved = repo::get_scenario_run(&db, run_id).await.unwrap().unwrap();
+        assert_eq!(saved.failure_kind.as_deref(), Some("timeout"));
+        assert_eq!(saved.failed_step_index, Some(1));
+        assert_eq!(saved.failed_step_name.as_deref(), Some("支付"));
+        assert_eq!(saved.fail_count, 1);
+        assert_eq!(saved.ok_count, 1);
+        assert_eq!(saved.trigger, "manual");
+    }
+}
+
+#[cfg(test)]
+mod ipc_contract_tests {
+    use super::*;
+
+    /// IPC 键名契约：args 结构体走 serde 默认 snake_case（与 RunHistoryArgs /
+    /// RunTestBatchArgs 一致），前端 useMiyoApi 必须以 snake_case 传参。
+    /// 回归背景：run_scenario 曾被前端以 camelCase（scenarioId 等）传参，
+    /// serde 读不到 → scenario_id=None → **运行历史永远不落库**、run_id /
+    /// initial_vars 同步失效（静默，因 Option + serde default 吞掉不匹配键）。
+    #[test]
+    fn run_scenario_args_uses_snake_case_keys() {
+        let json = serde_json::json!({
+            "steps": [],
+            "environment_id": null,
+            "stop_on_failure": true,
+            "run_id": "run-abc",
+            "scenario_id": "00000000-0000-0000-0000-000000000001",
+            "initial_vars": { "token": "t" },
+            "teardown_enabled": false
+        });
+        let args: RunScenarioArgs = serde_json::from_value(json).expect("snake_case 契约解析");
+        assert_eq!(args.run_id.as_deref(), Some("run-abc"));
+        assert!(
+            args.scenario_id.is_some(),
+            "scenario_id 必须解析成功（落库依赖）"
+        );
+        assert!(args.stop_on_failure);
+        assert!(!args.teardown_enabled);
+        assert_eq!(
+            args.initial_vars.as_ref().and_then(|v| v.get("token")),
+            Some(&"t".to_string())
+        );
+        // 防御：camelCase 键不得误匹配（Option 字段会静默吞掉不匹配键）。
+        let camel = serde_json::json!({
+            "steps": [],
+            "environmentId": null,
+            "scenarioId": "00000000-0000-0000-0000-000000000001"
+        });
+        let args_camel: RunScenarioArgs = serde_json::from_value(camel).unwrap();
+        assert!(args_camel.scenario_id.is_none(), "camelCase 键不应被接受");
+    }
+
+    #[test]
+    fn run_scenario_matrix_args_uses_snake_case_keys() {
+        let json = serde_json::json!({
+            "steps": [],
+            "teardown_enabled": true,
+            "rows": [{ "key": "k", "label": "l", "environment_id": null, "vars": null }],
+            "stop_on_failure": true,
+            "group_id": "g1",
+            "scenario_id": "00000000-0000-0000-0000-000000000002"
+        });
+        let args: RunScenarioMatrixArgs =
+            serde_json::from_value(json).expect("snake_case 契约解析");
+        assert_eq!(args.group_id, "g1");
+        assert!(args.scenario_id.is_some());
+        assert!(args.stop_on_failure);
     }
 }

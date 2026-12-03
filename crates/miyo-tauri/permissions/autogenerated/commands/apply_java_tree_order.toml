@@ -1,0 +1,13 @@
+# Automatically generated - DO NOT EDIT!
+
+"$schema" = "../../schemas/schema.json"
+
+[[permission]]
+identifier = "allow-apply-java-tree-order"
+description = "Enables the apply_java_tree_order command without any pre-configured scope."
+commands.allow = ["apply_java_tree_order"]
+
+[[permission]]
+identifier = "deny-apply-java-tree-order"
+description = "Denies the apply_java_tree_order command without any pre-configured scope."
+commands.deny = ["apply_java_tree_order"]

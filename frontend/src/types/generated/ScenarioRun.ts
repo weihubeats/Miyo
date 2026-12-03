@@ -7,11 +7,15 @@
  * `results_json` / `variables_json` / `meta_json` 为 JSON 透传（与 IPC
  * 形状一致），schema 演进无需迁移；响应正文保留（64KB 上限，超限标记
  * `history_truncated`），敏感头 / 敏感变量落库前脱敏。
- * `meta_json`（迁移 0024）：`{started_at, scenario（配置快照）,
- * initial_vars（脱敏）, stop_on_failure, warnings}` —— 历史基于当时配置
+ * `meta_json`（迁移 0024）：`{startedAt, steps（配置快照）,
+ * initialVars（脱敏）, stopOnFailure, warnings}` —— 历史基于当时配置
  * 快照回看 / 重跑；旧行 NULL 视为无快照。
  */
 export type ScenarioRun = { id: string, scenario_id: string, environment_id: string | null, 
+/**
+ * 开始时刻（迁移 0038；旧行为 None）。
+ */
+started_at?: string | null, 
 /**
  * 完成时刻（落库前取 now）。
  */
@@ -20,6 +24,34 @@ finished_at: string,
  * 步骤耗时合计（毫秒）。
  */
 duration_ms: number | null, total_steps: number, ok_count: number, fail_count: number, skipped_count: number, cancelled: boolean, stopped_on_failure: boolean, results_json: string, variables_json: string, 
+/**
+ * 运行时的场景名快照（场景改名后历史仍可读；迁移 0037）。
+ */
+scenario_name: string, 
+/**
+ * 运行时的业务目录快照（迁移 0037）。
+ */
+folder_id: string | null, 
+/**
+ * 触发方式：manual / matrix / batch（迁移 0037）。
+ */
+trigger: string, 
+/**
+ * 所属批次（batch 触发；迁移 0037）。
+ */
+batch_id: string | null, 
+/**
+ * 失败分类（迁移 0037；无失败为 None）。
+ */
+failure_kind: string | null, 
+/**
+ * 首个失败步骤位次（启用步骤 0-based；迁移 0039；旧行 / 成功为 None）。
+ */
+failed_step_index: number | null, 
+/**
+ * 首个失败步骤名称（迁移 0039；旧行 / 成功为 None）。
+ */
+failed_step_name: string | null, 
 /**
  * 运行元信息（迁移 0024；旧行为 NULL）。
  */

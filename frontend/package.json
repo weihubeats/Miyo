@@ -1,7 +1,7 @@
 {
   "name": "miyo",
   "private": true,
-  "version": "0.0.68",
+  "version": "0.0.75",
   "description": "Miyo — lightweight cross-platform API debugging client (Tauri 2 + Vue 3 frontend)",
   "license": "Apache-2.0",
   "repository": {
@@ -21,7 +21,11 @@
     "clean:cache": "node ../scripts/clean-target.mjs incremental && node ../scripts/clean-target.mjs stale",
     "clean": "node ../scripts/clean-target.mjs full",
     "test:watch": "vitest",
-    "lint": "eslint ."
+    "lint": "eslint .",
+    "demo": "cargo run -p miyo-demo -- serve",
+    "demo:seed": "cargo run -p miyo-demo -- seed",
+    "demo:reset": "cargo run -p miyo-demo -- seed --reset",
+    "demo:reset-data": "cargo run -p miyo-demo -- reset-data"
   },
   "dependencies": {
     "@codemirror/autocomplete": "^6.20.4",
@@ -48,18 +52,18 @@
   "devDependencies": {
     "@tailwindcss/vite": "^4.0.0",
     "@tauri-apps/cli": "^2",
-    "@types/node": "^26.6.5",
+    "@types/node": "^26.6.6",
     "@types/sortablejs": "^1.15.9",
     "@vitejs/plugin-vue": "^6.0.10",
-    "@vue/test-utils": "^2.5.1",
+    "@vue/test-utils": "^2.6.0",
     "eslint": "^10.14.0",
     "eslint-plugin-vue": "^10.12.1",
     "jsdom": "^31.0.1",
-    "tailwindcss": "^4.0.0",
+    "tailwindcss": "^4.3.5",
     "typescript": "~5.6.0",
     "typescript-eslint": "^8.72.2",
     "vite": "^8.3.8",
-    "vitest": "^5.0.5",
+    "vitest": "^5.1.2",
     "vue-tsc": "^3.3.13"
   }
 }

@@ -1,0 +1,67 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Miyo Diagnostic (plain-html)</title>
+    <style>
+      body {
+        margin: 0;
+        padding: 32px;
+        background: #141418;
+        color: #eceef4;
+        font-family: Segoe UI, Microsoft YaHei, sans-serif;
+      }
+      .card {
+        max-width: 720px;
+        margin: 0 auto;
+        padding: 20px 24px;
+        background: #1b1b22;
+        border: 1px solid #2e303d;
+        border-radius: 10px;
+      }
+      h1 {
+        margin: 0 0 10px;
+        font-size: 18px;
+      }
+      p {
+        margin: 0 0 12px;
+        color: #a1a1aa;
+        font-size: 13px;
+        line-height: 1.6;
+      }
+      pre {
+        margin: 0 0 12px;
+        padding: 12px;
+        background: #0f0f13;
+        border: 1px solid #2e303d;
+        border-radius: 6px;
+        font-family: Consolas, monospace;
+        font-size: 12px;
+        white-space: pre-wrap;
+        word-break: break-all;
+      }
+      button {
+        padding: 6px 14px;
+        border-radius: 6px;
+        border: 1px solid #3f3f46;
+        background: #6366f1;
+        color: #fff;
+        font-size: 13px;
+        cursor: pointer;
+      }
+    </style>
+  </head>
+  <body>
+    <div class="card">
+      <h1>Miyo 极简诊断页（MIYO_DIAG_STARTUP=plain-html）</h1>
+      <p>
+        本页完全跳过 Vue / Vite 打包 CSS / 字体 / 业务视图，仅验证 WebView2 +
+        tauri.localhost + IPC + requestAnimationFrame 心跳是否正常工作。
+      </p>
+      <pre id="status">Initializing...</pre>
+      <button id="btn-ping" type="button">测试 IPC 调用</button>
+    </div>
+    <script src="/diag-plain.js"></script>
+  </body>
+</html>

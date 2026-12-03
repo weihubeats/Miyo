@@ -21,6 +21,7 @@ import { useProgress } from '@/composables/useProgress'
 import { useLocaleStore } from '@/stores/locale'
 import { startAutoUpdate, openAboutSignal, openReleaseSignal } from '@/domains/workspace/composables/useAutoUpdate'
 import { errorText } from '@/utils/errorText'
+import { reportStartupStage } from '@/utils/startupDiagnostics'
 
 const toast = useToast()
 const locale = useLocaleStore()
@@ -32,9 +33,11 @@ const routeProgress = useProgress()
 // 路由级加载指示：视图全量懒加载（router/index.ts），chunk 首拉期间整页
 // 空白——顶部进度条给反馈（done 在导航确认后触发，含组件挂载前的间隙）。
 router.beforeEach(() => {
+  reportStartupStage('router-before-each')
   routeProgress.start()
 })
 router.afterEach(() => {
+  reportStartupStage('router-after-each')
   routeProgress.done()
 })
 router.onError(() => {
@@ -91,6 +94,7 @@ function onWindowRejection(event: PromiseRejectionEvent): void {
 }
 
 onMounted(async () => {
+  reportStartupStage('app-onmounted')
   window.addEventListener('error', onWindowError)
   window.addEventListener('unhandledrejection', onWindowRejection)
   try {

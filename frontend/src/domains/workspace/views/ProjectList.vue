@@ -27,6 +27,7 @@ import { useShortcuts, shortcutDef } from '@/composables/useShortcuts'
 import { useWorkspaceStore } from '@/stores/workspace'
 import { useLocaleStore } from '@/stores/locale'
 import { hasPendingUpdate, pendingUpdateVersion } from '@/domains/workspace/composables/useAutoUpdate'
+import { reportStartupStage } from '@/utils/startupDiagnostics'
 import type { UnlistenFn } from '@tauri-apps/api/event'
 import { getCurrentWebview } from '@tauri-apps/api/webview'
 import Icon from '@/components/ui/Icon.vue'
@@ -68,6 +69,7 @@ import type { Project, ProjectQualityStat, ProjectStat, RecentActivity, Team } f
 import { errorText } from '@/utils/errorText'
 
 const api = useMiyoApi()
+reportStartupStage('projectlist-setup')
 const toast = useToast()
 const router = useRouter()
 const workspace = useWorkspaceStore()
@@ -582,10 +584,12 @@ async function load(): Promise<void> {
     toast.error(t('projectTabs.loadFail'), { message: loadError.value, duration: 6000 })
   } finally {
     loading.value = false
+    reportStartupStage('projectlist-ipc-settled')
   }
 }
 
 onMounted(() => {
+  reportStartupStage('projectlist-mounted')
   // 有快照：内容原地保留，只做静默刷新（不进入 loading 骨架态）
   if (!hasSnapshot.value) void load()
   else void refreshSilently()

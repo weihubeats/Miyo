@@ -141,3 +141,117 @@ export function buildRunReportMarkdown(input: {
 
   return out.join('\n')
 }
+
+/** CSV 单元格转义（引号 / 逗号 / 换行）。 */
+function csvCell(v: unknown): string {
+  const s = v == null ? '' : String(v)
+  return /[",\n\r]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s
+}
+
+/** 单场景执行报告导出为 CSV（一行一步；正文只给预览，避免 CSV 膨胀）。 */
+export function buildRunReportCsv(input: {
+  scenarioName: string
+  runId: string
+  startedAt: string | null
+  finishedAt: string | null
+  result: ScenarioRunResult
+  t: (k: string, params?: Record<string, string | number>) => string
+}): string {
+  const { scenarioName, runId, startedAt, finishedAt, result, t } = input
+  const head = [
+    'scenario',
+    'run_id',
+    'started_at',
+    'finished_at',
+    'step',
+    'name',
+    'method',
+    'path',
+    'status',
+    'http_status',
+    'duration_ms',
+    'assertions',
+    'assertions_failed',
+    'extracted',
+    'error',
+  ]
+  const lines = [head.join(',')]
+  result.results.forEach((r, i) => {
+    lines.push(
+      [
+        scenarioName,
+        runId,
+        startedAt ?? '',
+        finishedAt ?? '',
+        i + 1,
+        r.endpoint_name,
+        r.method,
+        r.path,
+        stepStatusText(r, t),
+        r.status ?? '',
+        r.duration_ms != null ? Math.round(r.duration_ms) : '',
+        r.outcomes.length,
+        r.outcomes.filter((o) => !o.passed).length,
+        Object.keys(r.extracted ?? {}).join(' '),
+        r.request_error ?? r.blocked_reason ?? '',
+      ]
+        .map(csvCell)
+        .join(','),
+    )
+  })
+  return lines.join('\n')
+}
+
+/** 单场景执行报告导出为 JSON（正文只保留 4KB 预览；敏感值沿用落库脱敏）。 */
+export function buildRunReportJson(input: {
+  scenarioName: string
+  runId: string
+  startedAt: string | null
+  finishedAt: string | null
+  result: ScenarioRunResult
+}): string {
+  const { scenarioName, runId, startedAt, finishedAt, result } = input
+  return JSON.stringify(
+    {
+      scenario: scenarioName,
+      runId,
+      startedAt,
+      finishedAt,
+      cancelled: result.cancelled,
+      stoppedOnFailure: result.stopped_on_failure,
+      variables: result.variables,
+      steps: result.results.map((r, i) => ({
+        index: i + 1,
+        name: r.endpoint_name,
+        method: r.method,
+        path: r.path,
+        status: r.step_status ?? (r.ok ? 'success' : 'failed'),
+        httpStatus: r.status ?? null,
+        durationMs: r.duration_ms ?? null,
+        requestError: r.request_error ?? null,
+        blockedReason: r.blocked_reason ?? null,
+        loopRuns: r.loop_runs ?? null,
+        extracted: r.extracted ?? {},
+        assertions: r.outcomes.map((o) => ({
+          description: o.description,
+          passed: o.passed,
+          reason: o.reason ?? null,
+          expected: o.expected ?? null,
+          actual: o.actual ?? null,
+        })),
+        response: r.response
+          ? {
+              status: r.response.status,
+              content_type: r.response.content_type,
+              size_bytes: r.response.size_bytes,
+              truncated: r.response.truncated,
+              history_truncated: r.response.history_truncated ?? false,
+              body_preview: (r.response.body ?? '').slice(0, 4096),
+            }
+          : null,
+      })),
+    },
+    null,
+    2,
+  )
+}

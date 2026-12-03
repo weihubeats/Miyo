@@ -1,0 +1,13 @@
+# Automatically generated - DO NOT EDIT!
+
+"$schema" = "../../schemas/schema.json"
+
+[[permission]]
+identifier = "allow-report-startup-failure"
+description = "Enables the report_startup_failure command without any pre-configured scope."
+commands.allow = ["report_startup_failure"]
+
+[[permission]]
+identifier = "deny-report-startup-failure"
+description = "Denies the report_startup_failure command without any pre-configured scope."
+commands.deny = ["report_startup_failure"]

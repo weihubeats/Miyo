@@ -249,6 +249,14 @@ export function useScenarioRun(options: UseScenarioRunOptions) {
     return m
   })
 
+  /** 步骤当前结果（卡片耗时 / HTTP 码 / 断言失败原因用；未执行为 null）。 */
+  function stepResult(i: number): ScenarioStepResult | null {
+    const pos = runStepIndexes.value.indexOf(i)
+    if (pos === -1) return null
+    if (running.value) return liveResults.value[pos] ?? null
+    return runResult.value?.results[pos] ?? null
+  }
+
   /** 结果按位对应 runStepIndexes；运行中已完成步按真实结果着色，
    * 在途步「执行中」，未到达的「待执行」。 */
   function stepTone(i: number): StepTone | null {
@@ -556,13 +564,13 @@ export function useScenarioRun(options: UseScenarioRunOptions) {
     try {
       const result = await api.runScenario({
         steps: built,
-        environmentId: store.activeEnvId,
-        stopOnFailure: stopOnFailure.value,
-        runId: runId.value,
-        scenarioId,
+        environment_id: store.activeEnvId,
+        stop_on_failure: stopOnFailure.value,
+        run_id: runId.value,
+        scenario_id: scenarioId,
         setup: lifecycleSetupPayload() as ApiLifecycleStep[],
         teardown: lifecycleTeardownPayload() as ApiLifecycleStep[],
-        teardownEnabled: lifecycleTeardownEnabled?.() ?? true,
+        teardown_enabled: lifecycleTeardownEnabled?.() ?? true,
       })
       finishRun(result, built)
     } catch (err) {
@@ -617,11 +625,11 @@ export function useScenarioRun(options: UseScenarioRunOptions) {
     try {
       const result = await api.runScenario({
         steps: subset,
-        environmentId: store.activeEnvId,
-        stopOnFailure: stopOnFailure.value,
-        runId: runId.value,
-        scenarioId,
-        initialVars,
+        environment_id: store.activeEnvId,
+        stop_on_failure: stopOnFailure.value,
+        run_id: runId.value,
+        scenario_id: scenarioId,
+        initial_vars: initialVars,
       })
       finishRun(result, subset)
     } catch (err) {
@@ -721,11 +729,11 @@ export function useScenarioRun(options: UseScenarioRunOptions) {
     try {
       const result = await api.runScenario({
         steps: built,
-        environmentId: store.activeEnvId,
-        stopOnFailure: false,
-        runId: runId.value,
-        scenarioId,
-        initialVars: initial,
+        environment_id: store.activeEnvId,
+        stop_on_failure: false,
+        run_id: runId.value,
+        scenario_id: scenarioId,
+        initial_vars: initial,
       })
       // 结果回填原位次：合并展示「原成功步 + 重跑步新结果」，变量池重跑值覆盖。
       const merged = [...res.results]
@@ -786,11 +794,11 @@ export function useScenarioRun(options: UseScenarioRunOptions) {
     try {
       const result = await api.runScenario({
         steps: built,
-        environmentId: store.activeEnvId,
-        stopOnFailure: meta.stopOnFailure ?? stopOnFailure.value,
-        runId: runId.value,
-        scenarioId,
-        initialVars,
+        environment_id: store.activeEnvId,
+        stop_on_failure: meta.stopOnFailure ?? stopOnFailure.value,
+        run_id: runId.value,
+        scenario_id: scenarioId,
+        initial_vars: initialVars,
       })
       finishRun(result, built)
     } catch (err) {
@@ -875,6 +883,7 @@ export function useScenarioRun(options: UseScenarioRunOptions) {
     execStrategy,
     // 步骤执行状态
     stepTone,
+    stepResult,
     STEP_TONE_TEXT,
     STEP_TONE_ICON,
     resultByStepIndex,

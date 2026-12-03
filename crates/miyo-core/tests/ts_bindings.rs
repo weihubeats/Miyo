@@ -14,8 +14,9 @@ use std::path::PathBuf;
 use miyo_core::model::{
     Endpoint, Environment, EnvironmentVariable, Folder, GlobalParam, GraphQLResponse,
     MockRequestLog, MockRule, Project, ProtoFile, RequestExample, RequestHistory, RequestSpec,
-    ResponseExample, Scenario, ScenarioRun, ScenarioStep, SeqCounter, SyncRemote, Team, TestCase,
-    TestCaseRun, TestCaseRunSummary, TestRun, WsMessageRecord,
+    ResponseExample, RunHistoryPage, RunHistoryRow, Scenario, ScenarioFolder, ScenarioRun,
+    ScenarioStep, SeqCounter, SyncRemote, Team, TestCase, TestCaseRun, TestCaseRunSummary, TestRun,
+    TestRunBatch, TestRunBatchItem, TestSuite, TestSuiteItem, WsMessageRecord,
 };
 use ts_rs::TS;
 
@@ -42,8 +43,15 @@ fn export_bindings() {
     TestCaseRunSummary::export_all(&cfg).unwrap();
     TestRun::export_all(&cfg).unwrap();
     Scenario::export_all(&cfg).unwrap();
+    ScenarioFolder::export_all(&cfg).unwrap();
     ScenarioStep::export_all(&cfg).unwrap();
     ScenarioRun::export_all(&cfg).unwrap();
+    TestSuite::export_all(&cfg).unwrap();
+    TestSuiteItem::export_all(&cfg).unwrap();
+    TestRunBatch::export_all(&cfg).unwrap();
+    TestRunBatchItem::export_all(&cfg).unwrap();
+    RunHistoryRow::export_all(&cfg).unwrap();
+    RunHistoryPage::export_all(&cfg).unwrap();
     Environment::export_all(&cfg).unwrap();
     EnvironmentVariable::export_all(&cfg).unwrap();
     GlobalParam::export_all(&cfg).unwrap();

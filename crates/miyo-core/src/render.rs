@@ -199,6 +199,12 @@ pub fn render_spec_typed(
     out
 }
 
+/// 递归渲染 JSON 值树（用于 Java 方法参数等纯 JSON 载荷的变量替换）。
+pub fn render_json_with_vars(v: &serde_json::Value, vars: &VariableMap) -> serde_json::Value {
+    let empty = std::collections::HashMap::new();
+    render_json_value(v, vars, &empty)
+}
+
 /// 递归渲染 JSON 值树：整值占位走 typed 替换，其余字符串走变量解析。
 fn render_json_value(
     v: &serde_json::Value,

@@ -186,6 +186,10 @@ fn default_fault_status() -> u16 {
     500
 }
 
+fn default_trigger() -> String {
+    "manual".to_string()
+}
+
 fn default_true() -> bool {
     true
 }
@@ -1081,6 +1085,15 @@ pub struct Scenario {
     /// 分类标签（场景库过滤用；空 = 未分类）。
     #[serde(default)]
     pub category: String,
+    /// 所属业务目录（None = 未分类）。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub folder_id: Option<Uuid>,
+    /// 标签（场景库过滤 / 批量打标用；空 = 无标签）。
+    #[serde(default)]
+    pub tags: Vec<String>,
+    /// 收藏标记（场景库列表置顶）。
+    #[serde(default)]
+    pub favorite: bool,
     #[serde(default)]
     pub sort_order: i64,
     #[serde(default)]
@@ -1172,6 +1185,22 @@ pub struct Project {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub struct Folder {
+    pub id: Uuid,
+    pub project_id: Uuid,
+    pub parent_id: Option<Uuid>,
+    pub name: String,
+    pub sort_order: i64,
+    pub created_at: DateTime<Utc>,
+    pub updated_at: DateTime<Utc>,
+}
+
+/// 集成测试业务目录（多级文件夹）。
+///
+/// 与接口 Folder 结构同形但独立成表：接口树与场景目录的组织方式互不影响，
+/// 删除场景目录不应波及接口，反之亦然。
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+pub struct ScenarioFolder {
     pub id: Uuid,
     pub project_id: Uuid,
     pub parent_id: Option<Uuid>,
@@ -1567,8 +1596,8 @@ pub struct TestRun {
 /// `results_json` / `variables_json` / `meta_json` 为 JSON 透传（与 IPC
 /// 形状一致），schema 演进无需迁移；响应正文保留（64KB 上限，超限标记
 /// `history_truncated`），敏感头 / 敏感变量落库前脱敏。
-/// `meta_json`（迁移 0024）：`{started_at, scenario（配置快照）,
-/// initial_vars（脱敏）, stop_on_failure, warnings}` —— 历史基于当时配置
+/// `meta_json`（迁移 0024）：`{startedAt, steps（配置快照）,
+/// initialVars（脱敏）, stopOnFailure, warnings}` —— 历史基于当时配置
 /// 快照回看 / 重跑；旧行 NULL 视为无快照。
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS))]
@@ -1576,6 +1605,9 @@ pub struct ScenarioRun {
     pub id: Uuid,
     pub scenario_id: Uuid,
     pub environment_id: Option<Uuid>,
+    /// 开始时刻（迁移 0038；旧行为 None）。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub started_at: Option<DateTime<Utc>>,
     /// 完成时刻（落库前取 now）。
     pub finished_at: DateTime<Utc>,
     /// 步骤耗时合计（毫秒）。
@@ -1588,9 +1620,348 @@ pub struct ScenarioRun {
     pub stopped_on_failure: bool,
     pub results_json: String,
     pub variables_json: String,
+    /// 运行时的场景名快照（场景改名后历史仍可读；迁移 0037）。
+    #[serde(default)]
+    pub scenario_name: String,
+    /// 运行时的业务目录快照（迁移 0037）。
+    #[serde(default)]
+    pub folder_id: Option<Uuid>,
+    /// 触发方式：manual / matrix / batch（迁移 0037）。
+    #[serde(default = "default_trigger")]
+    pub trigger: String,
+    /// 所属批次（batch 触发；迁移 0037）。
+    #[serde(default)]
+    pub batch_id: Option<Uuid>,
+    /// 失败分类（迁移 0037；无失败为 None）。
+    #[serde(default)]
+    pub failure_kind: Option<String>,
+    /// 首个失败步骤位次（启用步骤 0-based；迁移 0039；旧行 / 成功为 None）。
+    #[serde(default)]
+    pub failed_step_index: Option<i64>,
+    /// 首个失败步骤名称（迁移 0039；旧行 / 成功为 None）。
+    #[serde(default)]
+    pub failed_step_name: Option<String>,
     /// 运行元信息（迁移 0024；旧行为 NULL）。
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub meta_json: Option<String>,
+}
+
+// ---------------------------------------------------------------------------
+// 测试套件与批量执行（Test Suite / Test Run Batch）
+// ---------------------------------------------------------------------------
+
+/// 测试套件：项目级「场景集合」，只保存场景引用 + 排序 + 启用，
+/// 不复制场景步骤（同一场景可被多个套件引用）。
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+pub struct TestSuite {
+    pub id: Uuid,
+    pub project_id: Uuid,
+    pub name: String,
+    #[serde(default)]
+    pub description: String,
+    /// 归属业务目录（复用场景目录树；None = 未分类）。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub folder_id: Option<Uuid>,
+    pub created_at: DateTime<Utc>,
+    pub updated_at: DateTime<Utc>,
+}
+
+/// 套件成员：场景引用 + 套件内顺序 + 启用开关。
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+pub struct TestSuiteItem {
+    pub id: Uuid,
+    pub suite_id: Uuid,
+    pub scenario_id: Uuid,
+    #[serde(default)]
+    pub sort_order: i64,
+    #[serde(default = "default_true")]
+    pub enabled: bool,
+}
+
+/// 批次状态（七态；`interrupted` 专指应用异常退出 / 进程被杀后恢复标记，
+/// 与用户主动取消、真实失败严格区分）。
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+pub enum TestBatchStatus {
+    Pending,
+    Running,
+    Paused,
+    Completed,
+    Failed,
+    Cancelled,
+    Interrupted,
+}
+
+impl TestBatchStatus {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            TestBatchStatus::Pending => "pending",
+            TestBatchStatus::Running => "running",
+            TestBatchStatus::Paused => "paused",
+            TestBatchStatus::Completed => "completed",
+            TestBatchStatus::Failed => "failed",
+            TestBatchStatus::Cancelled => "cancelled",
+            TestBatchStatus::Interrupted => "interrupted",
+        }
+    }
+
+    pub fn parse(s: &str) -> Option<Self> {
+        Some(match s {
+            "pending" => TestBatchStatus::Pending,
+            "running" => TestBatchStatus::Running,
+            "paused" => TestBatchStatus::Paused,
+            "completed" => TestBatchStatus::Completed,
+            "failed" => TestBatchStatus::Failed,
+            "cancelled" => TestBatchStatus::Cancelled,
+            "interrupted" => TestBatchStatus::Interrupted,
+            _ => return None,
+        })
+    }
+
+    /// 终态（不可再恢复 / 续跑）。
+    pub fn is_terminal(self) -> bool {
+        matches!(
+            self,
+            TestBatchStatus::Completed
+                | TestBatchStatus::Failed
+                | TestBatchStatus::Cancelled
+                | TestBatchStatus::Interrupted
+        )
+    }
+}
+
+/// 执行模式：串行（默认）/ 并行（受最大并发数约束）。
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+pub enum TestBatchMode {
+    Serial,
+    Parallel,
+}
+
+impl TestBatchMode {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            TestBatchMode::Serial => "serial",
+            TestBatchMode::Parallel => "parallel",
+        }
+    }
+
+    pub fn parse(s: &str) -> Option<Self> {
+        Some(match s {
+            "serial" => TestBatchMode::Serial,
+            "parallel" => TestBatchMode::Parallel,
+            _ => return None,
+        })
+    }
+}
+
+/// 失败处理策略。
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+pub enum TestFailurePolicy {
+    /// 失败后继续执行后续场景（默认）。
+    Continue,
+    /// 失败后立即停止，未执行的场景标记 skipped。
+    Stop,
+    /// 失败后按 retry_count 重试，仍失败则继续后续场景。
+    Retry,
+    /// 失败后跳过尚未开始的场景（批次按 completed 收尾，区分于 stop 的 failed）。
+    SkipDependents,
+}
+
+impl TestFailurePolicy {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            TestFailurePolicy::Continue => "continue",
+            TestFailurePolicy::Stop => "stop",
+            TestFailurePolicy::Retry => "retry",
+            TestFailurePolicy::SkipDependents => "skip_dependents",
+        }
+    }
+
+    pub fn parse(s: &str) -> Option<Self> {
+        Some(match s {
+            "continue" => TestFailurePolicy::Continue,
+            "stop" => TestFailurePolicy::Stop,
+            "retry" => TestFailurePolicy::Retry,
+            "skip_dependents" => TestFailurePolicy::SkipDependents,
+            _ => return None,
+        })
+    }
+}
+
+/// 批次明细状态（与批次状态分开：明细没有 paused，新增 interrupted）。
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+pub enum TestBatchItemStatus {
+    Pending,
+    Running,
+    Passed,
+    Failed,
+    Skipped,
+    Cancelled,
+    Interrupted,
+}
+
+impl TestBatchItemStatus {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            TestBatchItemStatus::Pending => "pending",
+            TestBatchItemStatus::Running => "running",
+            TestBatchItemStatus::Passed => "passed",
+            TestBatchItemStatus::Failed => "failed",
+            TestBatchItemStatus::Skipped => "skipped",
+            TestBatchItemStatus::Cancelled => "cancelled",
+            TestBatchItemStatus::Interrupted => "interrupted",
+        }
+    }
+
+    pub fn parse(s: &str) -> Option<Self> {
+        Some(match s {
+            "pending" => TestBatchItemStatus::Pending,
+            "running" => TestBatchItemStatus::Running,
+            "passed" => TestBatchItemStatus::Passed,
+            "failed" => TestBatchItemStatus::Failed,
+            "skipped" => TestBatchItemStatus::Skipped,
+            "cancelled" => TestBatchItemStatus::Cancelled,
+            "interrupted" => TestBatchItemStatus::Interrupted,
+            _ => return None,
+        })
+    }
+
+    pub fn is_terminal(self) -> bool {
+        !matches!(
+            self,
+            TestBatchItemStatus::Pending | TestBatchItemStatus::Running
+        )
+    }
+}
+
+/// 批量执行批次（一次「运行套件 / 勾选场景 / 文件夹批量」的持久化记录）。
+///
+/// 计数列在每次明细状态变化后重算写回：列表页 / 崩溃恢复不依赖内存态。
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+pub struct TestRunBatch {
+    pub id: Uuid,
+    pub project_id: Uuid,
+    /// 来源套件（None = 手动勾选 / 文件夹批量执行的临时批次）。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub suite_id: Option<Uuid>,
+    /// 重跑来源批次（失败重试 / 整批重跑都会新建批次，不覆盖原记录）。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub parent_batch_id: Option<Uuid>,
+    pub environment_id: Option<Uuid>,
+    pub status: TestBatchStatus,
+    pub mode: TestBatchMode,
+    pub concurrency: i64,
+    pub failure_policy: TestFailurePolicy,
+    pub retry_count: i64,
+    pub skip_disabled: bool,
+    /// 套件级变量上下文（迁移 0040）：串行执行时前一个场景提取的变量
+    /// 合并进下一个场景；默认 false（旧行为）。
+    #[serde(default)]
+    pub pass_vars: bool,
+    pub total_count: i64,
+    pub passed_count: i64,
+    pub failed_count: i64,
+    pub skipped_count: i64,
+    pub cancelled_count: i64,
+    pub running_count: i64,
+    pub pending_count: i64,
+    pub started_at: Option<DateTime<Utc>>,
+    pub finished_at: Option<DateTime<Utc>>,
+    pub duration_ms: Option<f64>,
+    pub created_at: DateTime<Utc>,
+}
+
+/// 批次明细：单个场景在批次中的执行记录。
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+pub struct TestRunBatchItem {
+    pub id: Uuid,
+    pub batch_id: Uuid,
+    pub scenario_id: Uuid,
+    /// 场景名快照（场景改名 / 删除后报告仍可读）。
+    #[serde(default)]
+    pub scenario_name: String,
+    pub status: TestBatchItemStatus,
+    pub sort_order: i64,
+    /// 已执行次数（失败重试策略下 > 1）。
+    #[serde(default)]
+    pub attempt: i64,
+    pub duration_ms: Option<f64>,
+    pub error_message: Option<String>,
+    /// 对应的单场景执行记录（scenario_runs.id）。
+    pub execution_record_id: Option<Uuid>,
+    /// 首个失败步骤位次（启用步骤 0-based；迁移 0037）。
+    #[serde(default)]
+    pub failed_step_index: Option<i64>,
+    /// 首个失败步骤名称（迁移 0037）。
+    #[serde(default)]
+    pub failed_step_name: Option<String>,
+    /// 失败分类（迁移 0037；无失败为 None）。
+    #[serde(default)]
+    pub failure_kind: Option<String>,
+    pub started_at: Option<DateTime<Utc>>,
+    pub finished_at: Option<DateTime<Utc>>,
+}
+
+/// 统一执行历史行（项目级 / 场景级历史页；不含完整 results_json）。
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+pub struct RunHistoryRow {
+    pub id: Uuid,
+    pub scenario_id: Uuid,
+    /// 运行时的场景名快照（场景改名后历史仍可读）。
+    pub scenario_name: String,
+    /// 运行时所属业务目录快照。
+    pub folder_id: Option<Uuid>,
+    pub environment_id: Option<Uuid>,
+    /// manual / matrix / batch。
+    pub trigger: String,
+    /// 所属批次（batch 触发）。
+    pub batch_id: Option<Uuid>,
+    /// ok / fail / cancelled。
+    pub status: String,
+    /// 开始时刻（旧行为 None）。
+    pub started_at: Option<DateTime<Utc>>,
+    pub finished_at: DateTime<Utc>,
+    pub duration_ms: Option<f64>,
+    pub total_steps: i64,
+    pub ok_count: i64,
+    pub fail_count: i64,
+    pub skipped_count: i64,
+    /// 失败分类（无失败为 None）。
+    pub failure_kind: Option<String>,
+    /// 首个失败步骤位次（迁移 0039；旧行 / 成功为 None）。
+    #[serde(default)]
+    pub failed_step_index: Option<i64>,
+    /// 首个失败步骤名称（迁移 0039；旧行 / 成功为 None）。
+    #[serde(default)]
+    pub failed_step_name: Option<String>,
+    /// 失败后是否已有更新的成功运行（「失败场景是否已修复」）。
+    #[serde(default)]
+    pub recovered: bool,
+}
+
+/// 执行历史分页结果 + 当前筛选下的聚合统计。
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+pub struct RunHistoryPage {
+    pub rows: Vec<RunHistoryRow>,
+    pub total: i64,
+    pub ok_count: i64,
+    pub fail_count: i64,
+    pub cancelled_count: i64,
+    pub page: i64,
+    pub page_size: i64,
 }
 
 /// 请求历史。
@@ -1707,6 +2078,9 @@ pub struct JavaDebugProject {
 pub struct JavaInvocationRecord {
     pub id: Uuid,
     pub project_id: Uuid,
+    /// 关联的已保存方法 id（项目级资产调用时写入，即席探测调用为 None）。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub saved_method_id: Option<Uuid>,
     /// 类全限定名（冗余自 method_id，展示 / 过滤用）。
     pub class_name: String,
     /// 稳定方法标识 `Class#method(Types)`。
@@ -1734,6 +2108,89 @@ pub struct JavaInvocationRecord {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub finished_at: Option<String>,
     pub created_at: DateTime<Utc>,
+}
+
+fn default_java_instance_kind() -> String {
+    "auto".to_string()
+}
+
+fn default_java_target_mode() -> String {
+    "attach".to_string()
+}
+
+/// Java 方法目录（项目内树形组织，对标 HTTP Folder）。
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+pub struct JavaFolder {
+    pub id: Uuid,
+    pub project_id: Uuid,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub parent_id: Option<Uuid>,
+    pub name: String,
+    #[serde(default)]
+    pub sort_order: i64,
+    pub created_at: DateTime<Utc>,
+    pub updated_at: DateTime<Utc>,
+}
+
+/// 已保存 Java 方法的参数元信息（支持离线表单渲染与重放）。
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+pub struct SavedJavaParam {
+    pub name: String,
+    pub type_name: String,
+    #[serde(default)]
+    pub generic_type: String,
+    #[serde(default)]
+    pub required: bool,
+}
+
+/// 项目级已保存 Java 方法（对标 HTTP Endpoint：定义与运行目标分离）。
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+pub struct SavedJavaMethod {
+    pub id: Uuid,
+    pub project_id: Uuid,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub folder_id: Option<Uuid>,
+    pub name: String,
+    #[serde(default)]
+    pub description: String,
+    #[serde(default)]
+    pub sort_order: i64,
+    pub class_name: String,
+    pub method_id: String,
+    pub method_name: String,
+    #[serde(default)]
+    pub method_signature: String,
+    #[serde(default)]
+    pub return_type: String,
+    #[serde(default)]
+    pub return_generic: String,
+    #[serde(default)]
+    pub static_method: bool,
+    #[serde(default)]
+    pub params: Vec<SavedJavaParam>,
+    #[serde(default)]
+    pub param_types: Vec<String>,
+    #[serde(default = "default_java_instance_kind")]
+    pub instance_kind: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub bean_name: Option<String>,
+    #[serde(default)]
+    pub default_args: serde_json::Value,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub timeout_ms: Option<u64>,
+    #[serde(default = "default_java_target_mode")]
+    pub target_mode: String,
+    #[serde(default)]
+    pub target_hint: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub last_run_status: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub last_run_at: Option<DateTime<Utc>>,
+    pub created_at: DateTime<Utc>,
+    pub updated_at: DateTime<Utc>,
 }
 
 #[cfg(test)]

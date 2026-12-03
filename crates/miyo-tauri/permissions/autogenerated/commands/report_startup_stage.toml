@@ -1,0 +1,13 @@
+# Automatically generated - DO NOT EDIT!
+
+"$schema" = "../../schemas/schema.json"
+
+[[permission]]
+identifier = "allow-report-startup-stage"
+description = "Enables the report_startup_stage command without any pre-configured scope."
+commands.allow = ["report_startup_stage"]
+
+[[permission]]
+identifier = "deny-report-startup-stage"
+description = "Denies the report_startup_stage command without any pre-configured scope."
+commands.deny = ["report_startup_stage"]

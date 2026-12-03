@@ -330,6 +330,7 @@ async fn record_invocation(
     let record = JavaInvocationRecord {
         id: invocation_id,
         project_id: project.id,
+        saved_method_id: None,
         class_name: args
             .method_id
             .split_once('#')

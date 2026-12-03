@@ -118,6 +118,7 @@ pub fn java_invoke_hook(
             let record = JavaInvocationRecord {
                 id: invocation_id,
                 project_id: project.id,
+                saved_method_id: None,
                 class_name: req.class_name.clone(),
                 method_id: req.method_id.clone(),
                 method_signature: req.method_id.clone(),
@@ -192,6 +193,7 @@ async fn attach_invoke(
     let record = JavaInvocationRecord {
         id: invocation_id,
         project_id: project.id,
+        saved_method_id: None,
         class_name: class.to_string(),
         method_id: req.method_id.clone(),
         method_signature: req.method_id.clone(),

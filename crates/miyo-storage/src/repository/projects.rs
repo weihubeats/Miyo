@@ -290,6 +290,7 @@ pub async fn delete_project_children(
         // 运行历史在场景之前删（scenario_runs → scenarios 外键，先子后父）。
         "scenario_runs",
         "scenarios",
+        "scenario_folders",
     ] {
         sqlx::query(&format!("DELETE FROM {table} WHERE project_id = ?"))
             .bind(&pid)
@@ -406,6 +407,9 @@ mod tests {
                     sort_order: 0,
                     steps: Vec::new(),
                     script: None,
+                    folder_id: None,
+                    tags: Vec::new(),
+                    favorite: false,
                     created_at: chrono::Utc::now(),
                     updated_at: chrono::Utc::now(),
                 },
@@ -531,6 +535,9 @@ mod tests {
             sort_order: 0,
             steps: Vec::new(),
             script: None,
+            folder_id: None,
+            tags: Vec::new(),
+            favorite: false,
             created_at: chrono::Utc::now(),
             updated_at: chrono::Utc::now(),
         };
@@ -543,6 +550,7 @@ mod tests {
             id: Uuid::new_v4(),
             scenario_id,
             environment_id: None,
+            started_at: None,
             finished_at: chrono::Utc::now(),
             duration_ms: Some(10.0),
             total_steps: ok + fail,
@@ -553,6 +561,13 @@ mod tests {
             stopped_on_failure: false,
             results_json: "{}".into(),
             variables_json: "{}".into(),
+            scenario_name: String::new(),
+            folder_id: None,
+            trigger: "manual".into(),
+            batch_id: None,
+            failure_kind: None,
+            failed_step_index: None,
+            failed_step_name: None,
             meta_json: None,
         };
         tokio::time::sleep(std::time::Duration::from_millis(5)).await;

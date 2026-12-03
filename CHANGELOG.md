@@ -2,6 +2,67 @@
 
 版本变化速览（完整提交记录见 `git log`，发版流程见 `docs/RELEASE.md`）。
 
+## Unreleased（首屏渲染错误取证，issue #192 第五轮）
+
+修复：
+
+- **渲染阶段抛错不再静默**：第四轮在用户机器上「日志一条错误都没有」的根因是
+  Vue 在渲染 / 生命周期 / 异步 setup 里抛的错既不触发 `router.onError`，也不派发
+  window `error` 事件（生产构建里被重新抛出后消失）。现在 `main.ts` 接管
+  `app.config.errorHandler`，并在首屏自检窗口内兜一层 `console.error` 预警，
+  错误连同组件名 / 堆栈落进 `miyo.log`，首屏期间出错还会自动重载一次并盖诊断卡片
+- 首屏自检从「路由是否有 matched」收紧为**真实渲染判定**，超时 4000ms → 800ms
+  （用户实测 `frontend ready` 与页面加载只差 14ms，慢与坏可以秒级区分）
+- 新增手动诊断快捷键 `Ctrl+Shift+Alt+D`（`index.html` 的 ES5 桥，任何阶段可按下）：
+  界面画不出来时一键触发布局探针 + 启动失败上报，诊断文件、`miyo.log`、原生框
+  三条通道同时落证据
+- 新增命令 `probe_layout`：由壳侧注入脚本采集真实 DOM 状态（`#app` 子节点数、
+  品牌角标 / 进度条 / 兜底卡片是否存在及其尺寸、`document.readyState`、
+  视口尺寸），结果写进 `layout-probe-<时间>.txt` 与 `miyo.log`
+- 新增 Windows 崩溃取证（`crates/miyo-tauri/src/crash_guard.rs`）：
+  `SetUnhandledExceptionFilter` 记录未处理异常的 code / 地址 / 模块偏移，
+  启动时快照 WebView2 子进程（msedgewebview2.exe）并在诊断时比对消失情况，
+  同时列出本机 `CrashDumps` 目录中近期的 Miyo 转储——主进程被 WebView2 崩溃
+  带走时不再只留一行 `BrowserProcessExited`
+
+## Unreleased（首屏路由自检，issue #192 第四轮）
+
+修复：
+
+- 首屏路由自检（`frontend/src/main.ts`）：用户实测「窗口正常、`frontend ready`
+  准时到达、rAF 心跳照常，窗口里却只有左上角品牌角标」——该角标只在
+  `route.matched` 为空时渲染，说明 Vue 挂载成功、**首屏路由组件从未解析出来**，
+  页面本来就没有内容可画，前三层黑屏兜底（首帧看门狗 / 渲染会话监控 / 心跳停滞）
+  全部命中不了。现在挂载前显式预取首屏 chunk（失败先原样重试一次），挂载后 4s
+  路由仍未解析则自动重载一次，仍失败则盖诊断卡片；不再出现「只有角标」的黑屏
+- 新增命令 `report_startup_failure`：首屏失败原因写进 `miyo.log` 与
+  `startup-failure-<时间>.txt`，首次上报弹原生框（页面画不出来时它仍可见），并把
+  主窗切回原生标题栏——无边框窗口在页面失效时连拖都拖不动（用户实测加
+  `MIYO_NATIVE_DECORATIONS=1` 后才「能移动窗口」）
+- 新增命令 `log_frontend_error` + `index.html` 的 `console.error` 转发：Release 包
+  没有 DevTools，前端报错现在会落进 `miyo.log`（每条截断 2KB、每进程最多 30 条）
+- 首帧看门狗让位：前端已自报启动失败时不再弹「界面加载超时」，避免两个框说不同的话
+- 兜底卡片拆成 `buildFallbackCard` / `renderFallback`（挂载前替换 `#app`）/
+  `reportStartupFailure`（挂载后覆盖一层），文案不再只归因「WebView2 过旧」
+
+## Unreleased（集成测试场景目录）
+
+功能：
+
+- 场景库升级为「左侧业务目录树 + 右侧场景列表」：多级目录（新建 / 重命名 /
+  拖拽移动 / 展开折叠 / 同级排序），目录行展示场景数与子树执行状态汇总；
+- 场景支持所属目录 / 标签 / 收藏；列表新增执行次数、成功失败计数，
+  支持搜索（名称 / 描述 / 标签 / 目录路径）、状态 / 分类 / 收藏 / 目录筛选、
+  列表 / 卡片视图切换、按更新时间排序；
+- 批量操作：执行（顺序执行、失败即停）、移动目录、追加标签、收藏 / 取消、
+  删除（二次确认）；场景可拖入目录移动，目录可拖到其他目录 / 根级（防环）；
+- 目录删除三策略：仅空目录 / 场景移到未分类 / 连场景与运行历史一起删除
+  （级联需二次确认），任何策略都不静默丢数据；
+- 备份 schema 升到 v6（携带场景目录，恢复时重映射目录与场景归属），
+  同步覆盖一并保留目录结构；
+- 新增迁移 `0035_scenario_folders.sql`（`scenario_folders` 表 + 场景目录 /
+  标签 / 收藏 / 全量执行计数字段与索引）；说明见 `docs/SCENARIO-FOLDERS.md`。
+
 ## Unreleased（黑屏诊断，issue #192 复盘）
 
 修复：
@@ -14,6 +75,33 @@
 - WebView2 渲染进程监控：挂 `ICoreWebView2_2::ProcessFailed`，
   把渲染进程退出 / 无响应 / 浏览器进程退出连同 reason / exit code / 进程描述
   写进日志（此前完全无记录，只能靠用户偶然杀掉进程才看得见现象）
+- 误报修复（macOS 实测）：窗口切到后台 / 被遮挡 / 最小化时系统会暂停
+  `requestAnimationFrame`，心跳归零被当成「画面冻结」，正常使用中突然弹
+  「界面无法刷新」。判定前现在先确认窗口在前台（可见 / 未最小化 / 有焦点），
+  不满足只重新起算；心跳从未上报（计数恒为 0）单独归因，不再触发无效重建
+- **根因修复**：心跳调用漏了插件命名空间（`invoke('render_heartbeat')`，
+  而命令注册在 `plugin:miyo|` 下），Promise 被 `.catch` 吞掉、计数恒为 0，
+  守卫从启动起就必然误判。改为 `plugin:miyo|render_heartbeat`；
+  同类问题 `plugins/sdk.ts` 的 `ctx.paths.data()`（`plugin_dir_get`）一并修正
+- 新增门禁 `pluginInvokePattern.spec.ts`：以 Rust 侧 `build.rs` 的命令清单为
+  唯一真源扫描前端源码，裸命令名必须经 API 层封装（`call` / `quiet` /
+  `callIpc` / `callWithSession`）或带 `plugin:miyo|` 前缀，否则测试失败
+- 重建窗口修复：`close()` 只是投递 `CloseRequested`，webview 条目要等
+  `Destroyed` 派回事件循环才移除，紧接着建同 label 必撞
+  `a webview with label main already exists`。改为 `destroy()` + 轮询等 label
+  释放，并在重建期间拦下「最后一个窗口销毁 → 退出应用」；该路径收紧为
+  Windows 专属（`WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS` 只对 WebView2 生效，
+  其它平台重建只会丢表单与滚动位置）
+- 诊断文案按平台分流：macOS / Linux 不再给 Windows Server 的 `dism` 指引，
+  改为「切焦点 / 重启进程 / 命令行导出」，诊断文件另附判定时的窗口状态
+- 重建窗口修复：`close()` 只是投递 `CloseRequested`，webview 条目要等
+  `Destroyed` 派回事件循环才移除，紧接着建同 label 必撞
+  `a webview with label main already exists`。改为 `destroy()` + 轮询等 label
+  释放，并在重建期间拦下「最后一个窗口销毁 → 退出应用」；该路径收紧为
+  Windows 专属（`WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS` 只对 WebView2 生效，
+  其它平台重建只会丢表单与滚动位置）
+- 诊断文案按平台分流：macOS / Linux 不再给 Windows Server 的 `dism` 指引，
+  改为「切焦点 / 重启进程 / 命令行导出」，诊断文件另附判定时的窗口状态
 
 功能：
 

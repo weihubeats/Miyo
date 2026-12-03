@@ -35,6 +35,7 @@ const props = defineProps<{
   agentRiskReason?: string | null
   canInstantiate?: boolean
   isProxy?: boolean
+  canSaveToProject?: boolean
 }>()
 
 const emit = defineEmits<{
@@ -48,6 +49,7 @@ const emit = defineEmits<{
   cancel: []
   saveTemplate: []
   useTemplate: []
+  saveToProject: []
 }>()
 const timeoutValue = ref<number | null>(null)
 /** 参数编辑区锚点：选中方法后滚进视线（方法多时用户看不到调用入口）。 */
@@ -411,6 +413,15 @@ function onRunClick(): void {
           <div class="jmp-editor-head">
             <span class="jmp-section-title">{{ t('java.argsTitle') }}</span>
             <span class="jmp-head-actions">
+              <button
+                v-if="canSaveToProject"
+                type="button"
+                class="miyo-btn miyo-btn-primary jmp-mini-btn"
+                data-testid="java-save-to-project-btn"
+                @click="emit('saveToProject')"
+              >
+                {{ t('java3.saveToProjectBtn') }}
+              </button>
               <button
                 type="button"
                 class="miyo-btn jmp-mini-btn"

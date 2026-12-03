@@ -1041,6 +1041,16 @@ body {
   height: 100%;
 }
 
+/* ---- 安全字体回退（issue #192）：Windows Server / 旧版 DirectWrite 上，
+   WebView2 对内置 woff2 自定义字体或非 Windows 回退族做字形整形可能触发渲染主线程
+   100% 死循环。命中时绕开 @font-face（IBM Plex Sans / JetBrains Mono）与非
+   Windows 回退族，仅使用系统自带字体。 ---- */
+html[data-safe-fonts='1'] {
+  --font-ui: 'Segoe UI', 'Microsoft YaHei', sans-serif !important;
+  --font-mono: Consolas, 'Courier New', monospace !important;
+  --font-sans: 'Segoe UI', 'Microsoft YaHei', sans-serif !important;
+}
+
 body {
   background: var(--bg-app);
   color: var(--text-1);

@@ -8,7 +8,11 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { createPinia, setActivePinia } from 'pinia'
 import SettingsMcpTab from '@/domains/agent/components/settings/SettingsMcpTab.vue'
 import { useLocaleStore } from '@/stores/locale'
-import type { McpPermissionStatus, McpToolStatus } from '@/types/miyoApi.d'
+import type {
+  AgentIntegrationStatus,
+  McpPermissionStatus,
+  McpToolStatus,
+} from '@/types/miyoApi.d'
 
 const perms: McpPermissionStatus[] = [
   { level: 'read', label: '读取数据', description: 'r', toolCount: 17, highRisk: false, enabled: true },
@@ -18,6 +22,54 @@ const perms: McpPermissionStatus[] = [
   { level: 'destructive', label: '删除与清理（不可恢复）', description: 'd', toolCount: 2, highRisk: true, enabled: false },
 ]
 
+const integrationFixture: AgentIntegrationStatus = {
+  mcpBinPath: '/Applications/Miyo.app/Contents/MacOS/miyo-mcp',
+  mcpBinExists: true,
+  clients: [
+    {
+      id: 'cursor',
+      name: 'Cursor',
+      configPath: '/Users/demo/.cursor/mcp.json',
+      detected: true,
+      configExists: true,
+      miyoConfigured: false,
+      commandMatches: false,
+      currentCommand: null,
+      hasLegacyRustfox: true,
+    },
+    {
+      id: 'claude_code',
+      name: 'Claude Code',
+      configPath: '/Users/demo/.claude.json',
+      detected: false,
+      configExists: false,
+      miyoConfigured: false,
+      commandMatches: false,
+      currentCommand: null,
+      hasLegacyRustfox: false,
+    },
+    {
+      id: 'opencode',
+      name: 'OpenCode',
+      configPath: '/Users/demo/.config/opencode/opencode.json',
+      detected: false,
+      configExists: false,
+      miyoConfigured: false,
+      commandMatches: false,
+      currentCommand: null,
+      hasLegacyRustfox: false,
+    },
+  ],
+  skill: {
+    agentsSkillPath: '/Users/demo/.agents/skills/miyo/SKILL.md',
+    agentsSkillInstalled: false,
+    claudeSkillPath: '/Users/demo/.claude/skills/miyo/SKILL.md',
+    claudeSkillInstalled: false,
+    upToDate: false,
+    hasLegacyRustfox: false,
+  },
+}
+
 const apiMock = vi.hoisted(() => ({
   getMcpEnabled: vi.fn(async () => true),
   getMcpPort: vi.fn(async () => 4110),
@@ -26,6 +78,33 @@ const apiMock = vi.hoisted(() => ({
   setMcpToolEnabled: vi.fn(async () => undefined),
   getMcpPermissions: vi.fn(async () => perms),
   setMcpPermissions: vi.fn(async () => undefined),
+  getSensitivePatterns: vi.fn(async () => []),
+  setSensitivePatterns: vi.fn(async () => undefined),
+  getAgentIntegrationStatus: vi.fn(async () => integrationFixture),
+  installAgentIntegration: vi.fn(async (targets: string[]) => ({
+    ...integrationFixture,
+    clients: integrationFixture.clients.map((c) =>
+      targets.includes(c.id)
+        ? {
+            ...c,
+            detected: true,
+            configExists: true,
+            miyoConfigured: true,
+            commandMatches: true,
+            currentCommand: integrationFixture.mcpBinPath,
+            hasLegacyRustfox: false,
+          }
+        : c,
+    ),
+    skill: targets.includes('skill')
+      ? {
+          ...integrationFixture.skill,
+          agentsSkillInstalled: true,
+          claudeSkillInstalled: true,
+          upToDate: true,
+        }
+      : integrationFixture.skill,
+  })),
 }))
 
 vi.mock('@/composables/useMiyoApi.ts', () => ({ useMiyoApi: () => apiMock }))
@@ -44,6 +123,8 @@ beforeEach(() => {
   apiMock.setMcpPermissions.mockClear()
   apiMock.getMcpPermissions.mockClear()
   apiMock.getMcpPermissions.mockImplementation(async () => perms.map((x) => ({ ...x })))
+  apiMock.getAgentIntegrationStatus.mockClear()
+  apiMock.installAgentIntegration.mockClear()
 })
 
 /** 统一挂载：Modal stub 成内联渲染（真实组件走 Teleport，测试树外不可见）。 */
@@ -152,6 +233,24 @@ describe('SettingsMcpTab', () => {
       levels: ['read', 'write'],
       acknowledgeHighRisk: false,
     })
+    wrapper.unmount()
+  })
+
+  it('全局接入卡片展示旧 rustfox 提示并支持一键配置已检测客户端与 Skill', async () => {
+    const wrapper = mountTab()
+    await flushPromises()
+    expect(apiMock.getAgentIntegrationStatus).toHaveBeenCalled()
+    expect(wrapper.text()).toContain('全局接入 AI 客户端')
+    expect(wrapper.text()).toContain('含旧版 rustfox 配置')
+
+    const allBtn = wrapper.findAll('button').find((b) => b.text() === '一键全部配置')!
+    expect(allBtn).toBeTruthy()
+    await allBtn.trigger('click')
+    await flushPromises()
+
+    expect(apiMock.installAgentIntegration).toHaveBeenCalledWith(['cursor', 'skill'])
+    expect(wrapper.text()).toContain('已接入')
+    expect(wrapper.text()).toContain('已安装（最新）')
     wrapper.unmount()
   })
 })

@@ -61,9 +61,39 @@ Miyo 核心插件的默认权限：允许前端调用全部 miyo 命令
 - `allow-list-scenario-runs`
 - `allow-list-recent-scenario-runs`
 - `allow-project-scenario-run-stats`
+- `allow-list-run-history`
+- `allow-run-history-trend`
+- `allow-demo-start`
+- `allow-demo-stop`
+- `allow-demo-status`
 - `allow-list-scenario-summaries`
+- `allow-list-scenario-folders`
+- `allow-save-scenario-folder`
+- `allow-delete-scenario-folder`
+- `allow-move-scenario-folder`
+- `allow-reorder-scenario-folders`
+- `allow-move-scenarios`
+- `allow-add-scenario-tags`
+- `allow-set-scenarios-favorite`
+- `allow-delete-scenarios`
+- `allow-reorder-scenarios`
 - `allow-delete-scenario-run`
 - `allow-clear-scenario-runs`
+- `allow-list-test-suites`
+- `allow-save-test-suite`
+- `allow-delete-test-suite`
+- `allow-duplicate-test-suite`
+- `allow-reorder-test-suite-items`
+- `allow-set-test-suite-item-enabled`
+- `allow-run-test-batch`
+- `allow-resume-test-batch`
+- `allow-pause-test-batch`
+- `allow-cancel-test-batch`
+- `allow-list-test-batches`
+- `allow-list-test-batches-total`
+- `allow-get-test-batch`
+- `allow-delete-test-batch`
+- `allow-recover-test-batches`
 - `allow-get-scenario-run`
 - `allow-codegen-render`
 - `allow-cookie-list`
@@ -82,6 +112,8 @@ Miyo 核心插件的默认权限：允许前端调用全部 miyo 命令
 - `allow-agent-start`
 - `allow-agent-stop`
 - `allow-agent-status`
+- `allow-get-agent-integration-status`
+- `allow-install-agent-integration`
 - `allow-get-mcp-enabled`
 - `allow-set-mcp-enabled`
 - `allow-get-mcp-port`
@@ -109,6 +141,10 @@ Miyo 核心插件的默认权限：允许前端调用全部 miyo 命令
 - `allow-log-tail`
 - `allow-log-dir-path`
 - `allow-render-heartbeat`
+- `allow-report-startup-stage`
+- `allow-report-startup-failure`
+- `allow-log-frontend-error`
+- `allow-probe-layout`
 - `allow-get-log-retention-days`
 - `allow-set-log-retention-days`
 - `allow-grpc-list-services`
@@ -243,6 +279,16 @@ Miyo 核心插件的默认权限：允许前端调用全部 miyo 命令
 - `allow-get-java-invocation`
 - `allow-delete-java-invocation`
 - `allow-clear-java-history`
+- `allow-list-java-folders`
+- `allow-save-java-folder`
+- `allow-delete-java-folder`
+- `allow-apply-java-tree-order`
+- `allow-list-saved-java-methods`
+- `allow-get-saved-java-method`
+- `allow-save-saved-java-method`
+- `allow-delete-saved-java-method`
+- `allow-list-saved-java-method-history`
+- `allow-run-saved-java-method`
 
 ## Permission Table
 
@@ -252,6 +298,32 @@ Miyo 核心插件的默认权限：允许前端调用全部 miyo 命令
 <th>Description</th>
 </tr>
 
+
+<tr>
+<td>
+
+`miyo-tauri:allow-add-scenario-tags`
+
+</td>
+<td>
+
+Enables the add_scenario_tags command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`miyo-tauri:deny-add-scenario-tags`
+
+</td>
+<td>
+
+Denies the add_scenario_tags command without any pre-configured scope.
+
+</td>
+</tr>
 
 <tr>
 <td>
@@ -750,6 +822,32 @@ Denies the ai_test_connection command without any pre-configured scope.
 <tr>
 <td>
 
+`miyo-tauri:allow-apply-java-tree-order`
+
+</td>
+<td>
+
+Enables the apply_java_tree_order command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`miyo-tauri:deny-apply-java-tree-order`
+
+</td>
+<td>
+
+Denies the apply_java_tree_order command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
 `miyo-tauri:allow-backup-export`
 
 </td>
@@ -873,6 +971,32 @@ Enables the cancel_scenario_run command without any pre-configured scope.
 <td>
 
 Denies the cancel_scenario_run command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`miyo-tauri:allow-cancel-test-batch`
+
+</td>
+<td>
+
+Enables the cancel_test_batch command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`miyo-tauri:deny-cancel-test-batch`
+
+</td>
+<td>
+
+Denies the cancel_test_batch command without any pre-configured scope.
 
 </td>
 </tr>
@@ -1244,6 +1368,32 @@ Denies the delete_folder command without any pre-configured scope.
 <tr>
 <td>
 
+`miyo-tauri:allow-delete-java-folder`
+
+</td>
+<td>
+
+Enables the delete_java_folder command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`miyo-tauri:deny-delete-java-folder`
+
+</td>
+<td>
+
+Denies the delete_java_folder command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
 `miyo-tauri:allow-delete-java-invocation`
 
 </td>
@@ -1400,6 +1550,32 @@ Denies the delete_request_history command without any pre-configured scope.
 <tr>
 <td>
 
+`miyo-tauri:allow-delete-saved-java-method`
+
+</td>
+<td>
+
+Enables the delete_saved_java_method command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`miyo-tauri:deny-delete-saved-java-method`
+
+</td>
+<td>
+
+Denies the delete_saved_java_method command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
 `miyo-tauri:allow-delete-scenario`
 
 </td>
@@ -1426,6 +1602,32 @@ Denies the delete_scenario command without any pre-configured scope.
 <tr>
 <td>
 
+`miyo-tauri:allow-delete-scenario-folder`
+
+</td>
+<td>
+
+Enables the delete_scenario_folder command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`miyo-tauri:deny-delete-scenario-folder`
+
+</td>
+<td>
+
+Denies the delete_scenario_folder command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
 `miyo-tauri:allow-delete-scenario-run`
 
 </td>
@@ -1445,6 +1647,32 @@ Enables the delete_scenario_run command without any pre-configured scope.
 <td>
 
 Denies the delete_scenario_run command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`miyo-tauri:allow-delete-scenarios`
+
+</td>
+<td>
+
+Enables the delete_scenarios command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`miyo-tauri:deny-delete-scenarios`
+
+</td>
+<td>
+
+Denies the delete_scenarios command without any pre-configured scope.
 
 </td>
 </tr>
@@ -1504,6 +1732,32 @@ Denies the delete_team command without any pre-configured scope.
 <tr>
 <td>
 
+`miyo-tauri:allow-delete-test-batch`
+
+</td>
+<td>
+
+Enables the delete_test_batch command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`miyo-tauri:deny-delete-test-batch`
+
+</td>
+<td>
+
+Denies the delete_test_batch command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
 `miyo-tauri:allow-delete-test-case`
 
 </td>
@@ -1556,6 +1810,110 @@ Denies the delete_test_case_run command without any pre-configured scope.
 <tr>
 <td>
 
+`miyo-tauri:allow-delete-test-suite`
+
+</td>
+<td>
+
+Enables the delete_test_suite command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`miyo-tauri:deny-delete-test-suite`
+
+</td>
+<td>
+
+Denies the delete_test_suite command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`miyo-tauri:allow-demo-start`
+
+</td>
+<td>
+
+Enables the demo_start command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`miyo-tauri:deny-demo-start`
+
+</td>
+<td>
+
+Denies the demo_start command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`miyo-tauri:allow-demo-status`
+
+</td>
+<td>
+
+Enables the demo_status command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`miyo-tauri:deny-demo-status`
+
+</td>
+<td>
+
+Denies the demo_status command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`miyo-tauri:allow-demo-stop`
+
+</td>
+<td>
+
+Enables the demo_stop command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`miyo-tauri:deny-demo-stop`
+
+</td>
+<td>
+
+Denies the demo_stop command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
 `miyo-tauri:allow-duplicate-endpoint`
 
 </td>
@@ -1575,6 +1933,32 @@ Enables the duplicate_endpoint command without any pre-configured scope.
 <td>
 
 Denies the duplicate_endpoint command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`miyo-tauri:allow-duplicate-test-suite`
+
+</td>
+<td>
+
+Enables the duplicate_test_suite command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`miyo-tauri:deny-duplicate-test-suite`
+
+</td>
+<td>
+
+Denies the duplicate_test_suite command without any pre-configured scope.
 
 </td>
 </tr>
@@ -1783,6 +2167,32 @@ Enables the get_active_project command without any pre-configured scope.
 <td>
 
 Denies the get_active_project command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`miyo-tauri:allow-get-agent-integration-status`
+
+</td>
+<td>
+
+Enables the get_agent_integration_status command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`miyo-tauri:deny-get-agent-integration-status`
+
+</td>
+<td>
+
+Denies the get_agent_integration_status command without any pre-configured scope.
 
 </td>
 </tr>
@@ -2206,6 +2616,32 @@ Denies the get_response_body command without any pre-configured scope.
 <tr>
 <td>
 
+`miyo-tauri:allow-get-saved-java-method`
+
+</td>
+<td>
+
+Enables the get_saved_java_method command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`miyo-tauri:deny-get-saved-java-method`
+
+</td>
+<td>
+
+Denies the get_saved_java_method command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
 `miyo-tauri:allow-get-scenario-run`
 
 </td>
@@ -2251,6 +2687,32 @@ Enables the get_sensitive_patterns command without any pre-configured scope.
 <td>
 
 Denies the get_sensitive_patterns command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`miyo-tauri:allow-get-test-batch`
+
+</td>
+<td>
+
+Enables the get_test_batch command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`miyo-tauri:deny-get-test-batch`
+
+</td>
+<td>
+
+Denies the get_test_batch command without any pre-configured scope.
 
 </td>
 </tr>
@@ -2537,6 +2999,32 @@ Enables the import_environment command without any pre-configured scope.
 <td>
 
 Denies the import_environment command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`miyo-tauri:allow-install-agent-integration`
+
+</td>
+<td>
+
+Enables the install_agent_integration command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`miyo-tauri:deny-install-agent-integration`
+
+</td>
+<td>
+
+Denies the install_agent_integration command without any pre-configured scope.
 
 </td>
 </tr>
@@ -3298,6 +3786,32 @@ Denies the list_folders command without any pre-configured scope.
 <tr>
 <td>
 
+`miyo-tauri:allow-list-java-folders`
+
+</td>
+<td>
+
+Enables the list_java_folders command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`miyo-tauri:deny-list-java-folders`
+
+</td>
+<td>
+
+Denies the list_java_folders command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
 `miyo-tauri:allow-list-java-history`
 
 </td>
@@ -3532,6 +4046,110 @@ Denies the list_request_histories command without any pre-configured scope.
 <tr>
 <td>
 
+`miyo-tauri:allow-list-run-history`
+
+</td>
+<td>
+
+Enables the list_run_history command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`miyo-tauri:deny-list-run-history`
+
+</td>
+<td>
+
+Denies the list_run_history command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`miyo-tauri:allow-list-saved-java-method-history`
+
+</td>
+<td>
+
+Enables the list_saved_java_method_history command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`miyo-tauri:deny-list-saved-java-method-history`
+
+</td>
+<td>
+
+Denies the list_saved_java_method_history command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`miyo-tauri:allow-list-saved-java-methods`
+
+</td>
+<td>
+
+Enables the list_saved_java_methods command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`miyo-tauri:deny-list-saved-java-methods`
+
+</td>
+<td>
+
+Denies the list_saved_java_methods command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`miyo-tauri:allow-list-scenario-folders`
+
+</td>
+<td>
+
+Enables the list_scenario_folders command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`miyo-tauri:deny-list-scenario-folders`
+
+</td>
+<td>
+
+Denies the list_scenario_folders command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
 `miyo-tauri:allow-list-scenario-runs`
 
 </td>
@@ -3662,6 +4280,58 @@ Denies the list_teams command without any pre-configured scope.
 <tr>
 <td>
 
+`miyo-tauri:allow-list-test-batches`
+
+</td>
+<td>
+
+Enables the list_test_batches command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`miyo-tauri:deny-list-test-batches`
+
+</td>
+<td>
+
+Denies the list_test_batches command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`miyo-tauri:allow-list-test-batches-total`
+
+</td>
+<td>
+
+Enables the list_test_batches_total command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`miyo-tauri:deny-list-test-batches-total`
+
+</td>
+<td>
+
+Denies the list_test_batches_total command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
 `miyo-tauri:allow-list-test-case-runs`
 
 </td>
@@ -3707,6 +4377,32 @@ Enables the list_test_cases command without any pre-configured scope.
 <td>
 
 Denies the list_test_cases command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`miyo-tauri:allow-list-test-suites`
+
+</td>
+<td>
+
+Enables the list_test_suites command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`miyo-tauri:deny-list-test-suites`
+
+</td>
+<td>
+
+Denies the list_test_suites command without any pre-configured scope.
 
 </td>
 </tr>
@@ -3785,6 +4481,32 @@ Enables the log_files command without any pre-configured scope.
 <td>
 
 Denies the log_files command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`miyo-tauri:allow-log-frontend-error`
+
+</td>
+<td>
+
+Enables the log_frontend_error command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`miyo-tauri:deny-log-frontend-error`
+
+</td>
+<td>
+
+Denies the log_frontend_error command without any pre-configured scope.
 
 </td>
 </tr>
@@ -4000,6 +4722,58 @@ Denies the move_project_to_team command without any pre-configured scope.
 <tr>
 <td>
 
+`miyo-tauri:allow-move-scenario-folder`
+
+</td>
+<td>
+
+Enables the move_scenario_folder command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`miyo-tauri:deny-move-scenario-folder`
+
+</td>
+<td>
+
+Denies the move_scenario_folder command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`miyo-tauri:allow-move-scenarios`
+
+</td>
+<td>
+
+Enables the move_scenarios command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`miyo-tauri:deny-move-scenarios`
+
+</td>
+<td>
+
+Denies the move_scenarios command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
 `miyo-tauri:allow-oauth-access-token`
 
 </td>
@@ -4097,6 +4871,32 @@ Enables the parse_curl_command command without any pre-configured scope.
 <td>
 
 Denies the parse_curl_command command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`miyo-tauri:allow-pause-test-batch`
+
+</td>
+<td>
+
+Enables the pause_test_batch command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`miyo-tauri:deny-pause-test-batch`
+
+</td>
+<td>
+
+Denies the pause_test_batch command without any pre-configured scope.
 
 </td>
 </tr>
@@ -4936,6 +5736,32 @@ Denies the plugin_versions command without any pre-configured scope.
 <tr>
 <td>
 
+`miyo-tauri:allow-probe-layout`
+
+</td>
+<td>
+
+Enables the probe_layout command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`miyo-tauri:deny-probe-layout`
+
+</td>
+<td>
+
+Denies the probe_layout command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
 `miyo-tauri:allow-project-scenario-run-stats`
 
 </td>
@@ -4981,6 +5807,32 @@ Enables the read_text_file command without any pre-configured scope.
 <td>
 
 Denies the read_text_file command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`miyo-tauri:allow-recover-test-batches`
+
+</td>
+<td>
+
+Enables the recover_test_batches command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`miyo-tauri:deny-recover-test-batches`
+
+</td>
+<td>
+
+Denies the recover_test_batches command without any pre-configured scope.
 
 </td>
 </tr>
@@ -5040,6 +5892,58 @@ Denies the render_heartbeat command without any pre-configured scope.
 <tr>
 <td>
 
+`miyo-tauri:allow-reorder-scenario-folders`
+
+</td>
+<td>
+
+Enables the reorder_scenario_folders command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`miyo-tauri:deny-reorder-scenario-folders`
+
+</td>
+<td>
+
+Denies the reorder_scenario_folders command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`miyo-tauri:allow-reorder-scenarios`
+
+</td>
+<td>
+
+Enables the reorder_scenarios command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`miyo-tauri:deny-reorder-scenarios`
+
+</td>
+<td>
+
+Denies the reorder_scenarios command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
 `miyo-tauri:allow-reorder-test-cases`
 
 </td>
@@ -5066,6 +5970,84 @@ Denies the reorder_test_cases command without any pre-configured scope.
 <tr>
 <td>
 
+`miyo-tauri:allow-reorder-test-suite-items`
+
+</td>
+<td>
+
+Enables the reorder_test_suite_items command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`miyo-tauri:deny-reorder-test-suite-items`
+
+</td>
+<td>
+
+Denies the reorder_test_suite_items command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`miyo-tauri:allow-report-startup-failure`
+
+</td>
+<td>
+
+Enables the report_startup_failure command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`miyo-tauri:deny-report-startup-failure`
+
+</td>
+<td>
+
+Denies the report_startup_failure command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`miyo-tauri:allow-report-startup-stage`
+
+</td>
+<td>
+
+Enables the report_startup_stage command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`miyo-tauri:deny-report-startup-stage`
+
+</td>
+<td>
+
+Denies the report_startup_stage command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
 `miyo-tauri:allow-reset-data-dir`
 
 </td>
@@ -5085,6 +6067,84 @@ Enables the reset_data_dir command without any pre-configured scope.
 <td>
 
 Denies the reset_data_dir command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`miyo-tauri:allow-resume-test-batch`
+
+</td>
+<td>
+
+Enables the resume_test_batch command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`miyo-tauri:deny-resume-test-batch`
+
+</td>
+<td>
+
+Denies the resume_test_batch command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`miyo-tauri:allow-run-history-trend`
+
+</td>
+<td>
+
+Enables the run_history_trend command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`miyo-tauri:deny-run-history-trend`
+
+</td>
+<td>
+
+Denies the run_history_trend command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`miyo-tauri:allow-run-saved-java-method`
+
+</td>
+<td>
+
+Enables the run_saved_java_method command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`miyo-tauri:deny-run-saved-java-method`
+
+</td>
+<td>
+
+Denies the run_saved_java_method command without any pre-configured scope.
 
 </td>
 </tr>
@@ -5137,6 +6197,32 @@ Enables the run_scenario_matrix command without any pre-configured scope.
 <td>
 
 Denies the run_scenario_matrix command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`miyo-tauri:allow-run-test-batch`
+
+</td>
+<td>
+
+Enables the run_test_batch command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`miyo-tauri:deny-run-test-batch`
+
+</td>
+<td>
+
+Denies the run_test_batch command without any pre-configured scope.
 
 </td>
 </tr>
@@ -5300,6 +6386,32 @@ Denies the save_global_variables command without any pre-configured scope.
 <tr>
 <td>
 
+`miyo-tauri:allow-save-java-folder`
+
+</td>
+<td>
+
+Enables the save_java_folder command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`miyo-tauri:deny-save-java-folder`
+
+</td>
+<td>
+
+Denies the save_java_folder command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
 `miyo-tauri:allow-save-java-project`
 
 </td>
@@ -5404,6 +6516,32 @@ Denies the save_request_example command without any pre-configured scope.
 <tr>
 <td>
 
+`miyo-tauri:allow-save-saved-java-method`
+
+</td>
+<td>
+
+Enables the save_saved_java_method command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`miyo-tauri:deny-save-saved-java-method`
+
+</td>
+<td>
+
+Denies the save_saved_java_method command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
 `miyo-tauri:allow-save-scenario`
 
 </td>
@@ -5430,6 +6568,32 @@ Denies the save_scenario command without any pre-configured scope.
 <tr>
 <td>
 
+`miyo-tauri:allow-save-scenario-folder`
+
+</td>
+<td>
+
+Enables the save_scenario_folder command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`miyo-tauri:deny-save-scenario-folder`
+
+</td>
+<td>
+
+Denies the save_scenario_folder command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
 `miyo-tauri:allow-save-test-case`
 
 </td>
@@ -5449,6 +6613,32 @@ Enables the save_test_case command without any pre-configured scope.
 <td>
 
 Denies the save_test_case command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`miyo-tauri:allow-save-test-suite`
+
+</td>
+<td>
+
+Enables the save_test_suite command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`miyo-tauri:deny-save-test-suite`
+
+</td>
+<td>
+
+Denies the save_test_suite command without any pre-configured scope.
 
 </td>
 </tr>
@@ -5768,6 +6958,32 @@ Denies the set_mcp_tool_enabled command without any pre-configured scope.
 <tr>
 <td>
 
+`miyo-tauri:allow-set-scenarios-favorite`
+
+</td>
+<td>
+
+Enables the set_scenarios_favorite command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`miyo-tauri:deny-set-scenarios-favorite`
+
+</td>
+<td>
+
+Denies the set_scenarios_favorite command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
 `miyo-tauri:allow-set-sensitive-patterns`
 
 </td>
@@ -5839,6 +7055,32 @@ Enables the set_test_case_folder command without any pre-configured scope.
 <td>
 
 Denies the set_test_case_folder command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`miyo-tauri:allow-set-test-suite-item-enabled`
+
+</td>
+<td>
+
+Enables the set_test_suite_item_enabled command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`miyo-tauri:deny-set-test-suite-item-enabled`
+
+</td>
+<td>
+
+Denies the set_test_suite_item_enabled command without any pre-configured scope.
 
 </td>
 </tr>

@@ -151,8 +151,18 @@ export function bindDragGuards(
   container.addEventListener('mousedown', onDown, true);
   container.addEventListener('mousemove', onMove, true);
   container.addEventListener('mouseup', onUp, true);
-  // 只接管未被排除的按下：被 filter 掉的按钮本身不在列表里拖，也不该影响 onEnd
-  const onInstanceEnd = (): void => reset();
+  // 只接管未被排除的按下：被 filter 掉的按钮本身不在列表里拖，也不该影响 onEnd；
+  // 从 instance.options 读取原始 onEnd 并串联调用，避免 option('onEnd', ...) 覆盖掉业务回调，
+  // 同时保持只调用一次 option('onEnd', fn)（兼容 sortable.spec.ts 的 mock 断言）。
+  const prevOnEnd = (
+    instance as unknown as {
+      options?: { onEnd?: (evt: Sortable.SortableEvent) => void }
+    }
+  ).options?.onEnd;
+  const onInstanceEnd = (evt: Sortable.SortableEvent): void => {
+    reset();
+    prevOnEnd?.(evt);
+  };
   instance.option('onEnd', onInstanceEnd);
 
   return () => {

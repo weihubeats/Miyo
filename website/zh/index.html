@@ -296,11 +296,11 @@ footer a:hover { color: var(--text); }
 <section id="agent">
   <div class="container">
     <h2>AI Agent 集成</h2>
-    <p class="section-sub">应用启动自动拉起本机控制面，一句话把 cURL 或后端代码存为接口。完整指南见 <a href="../docs/agent/">Agent 集成手册</a>。</p>
+    <p class="section-sub">应用启动自动拉起本机控制面，支持设置页一键全局接入，在任意仓库用一句话存接口或建集成测试。完整指南见 <a href="../docs/agent/">Agent 集成手册</a>。</p>
     <div class="features">
-      <div class="feature"><div class="icon">🤖</div><h3>MCP Server（推荐）</h3><p>Claude Code / Cursor 配一次安装包内 <code>miyo-mcp</code> 绝对路径，即得 save_curl / list_projects / list_endpoints / agent_info 四个工具。</p></div>
+      <div class="feature"><div class="icon">🤖</div><h3>MCP Server（推荐）</h3><p>在「设置 → MCP 服务」一键配置 Cursor / Claude Code / OpenCode 全局 MCP 与跨目录 <code>miyo</code> Skill，解锁 37 个接口、测试用例与集成场景编排工具。</p></div>
       <div class="feature"><div class="icon">🔌</div><h3>直接 HTTP</h3><p>任意能发 HTTP 的工具调 <code>127.0.0.1:4110</code> 控制面：POST /agent/curl 导入，GET /agent/projects、/agent/endpoints、/agent/health 查询。</p></div>
-      <div class="feature"><div class="icon">🔒</div><h3>本地安全</h3><p>只绑回环地址；随机 UUID 令牌（0600）；写操作仅限导入；不覆盖已有 base_url；不读加密变量明文。</p></div>
+      <div class="feature"><div class="icon">🔒</div><h3>本地安全与分级权限</h3><p>只绑回环地址与随机 UUID 令牌（0600）；五级权限矩阵服务端逐调用校验，高风险操作默认关闭，敏感变量自动脱敏。</p></div>
     </div>
     <div class="codeblock">{
   "mcpServers": {

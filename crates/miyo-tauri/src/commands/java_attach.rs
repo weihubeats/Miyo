@@ -441,6 +441,7 @@ pub async fn java_agent_invoke(
             .flatten()
             .map(|p| p.id)
             .unwrap_or_else(Uuid::nil),
+        saved_method_id: None,
         class_name: class.to_string(),
         method_id: args.method_id.clone(),
         method_signature: args.method_signature.clone().unwrap_or_default(),

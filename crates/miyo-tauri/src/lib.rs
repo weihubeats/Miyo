@@ -49,6 +49,7 @@
 //! 并在 `useMiyoApi.ts` 中统一入口，保证单点修改。
 
 pub mod commands;
+pub mod crash_guard;
 pub mod error;
 pub mod sessions;
 pub mod state;
@@ -247,6 +248,9 @@ pub mod plugin {
                     // 数据库路径都依赖默认数据目录，整目录改名后其余逻辑无需感知。
                     miyo_core::paths::migrate_legacy_default_dirs();
                     init_tracing();
+                    // 跨进程崩溃取证（issue #192 第五轮）：未处理异常过滤器必须尽早
+                    // 安装，晚于 WebView2 / 安全软件注入的 DLL 就可能抢不到异常。
+                    crate::crash_guard::install_crash_filter();
                     // 开发构建（tauri dev / debug）：先删库文件，迁移重建后写入种子
                     // 测试数据，保证每次重启都是一致的测试数据集；release 为空操作。
                     miyo_storage::db::reset_dev_database();
@@ -317,6 +321,23 @@ pub mod plugin {
                     {
                         tracing::warn!("开发种子数据写入失败（不影响应用使用）：{e}");
                     }
+                    // 电商业务 Demo：补种幂等（固定 UUID upsert；用户改过的
+                    // 场景跳过不覆盖）。有状态 Demo API 在 manage(state) 之后
+                    // 启动（handle 挂 AppState.demo）。仅开发构建编译该分支。
+                    #[cfg(debug_assertions)]
+                    match tauri::async_runtime::block_on(
+                        miyo_storage::seed::ecom::seed_ecom_demo(&db),
+                    ) {
+                        Ok(report) => tracing::info!(
+                            "[demo] 电商 Demo seed：目录 {} · 场景 新建 {} / 更新 {} / 跳过(用户已改) {} · 套件 {}",
+                            report.folders,
+                            report.scenarios_created,
+                            report.scenarios_updated,
+                            report.scenarios_skipped_user_modified,
+                            report.suites
+                        ),
+                        Err(e) => tracing::warn!("[demo] 电商 Demo seed 失败：{e}"),
+                    }
                     // 四项互不依赖（各只读 settings、各自恢复自己的全局态）：
                     // 代理设置（失败静默保持直连）/ 自增序列 `{{$seq:key}}`
                     // （失败静默从 1 起）/ MCP 开关（控制面是否随应用自启）/
@@ -335,6 +356,13 @@ pub mod plugin {
                     });
                     // 按保留天数清理过期日志（失败仅记日志）
                     commands::log::cleanup_logs_on_startup(&db);
+                    // 启动恢复：上次进程遗留的未完成批量执行标记 interrupted
+                    // （不误报失败；UI 可恢复续跑或重新执行）。
+                    if let Err(e) = tauri::async_runtime::block_on(
+                        miyo_storage::repository::recover_interrupted_batches(&db),
+                    ) {
+                        tracing::warn!("批量执行启动恢复失败（不影响应用使用）：{e}");
+                    }
                     // 恢复持久化的激活项目 / 环境（settings 表，含归属校验）
                     let state = AppState::new(
                         db,
@@ -363,6 +391,17 @@ pub mod plugin {
                     });
                     let _ = tauri::async_runtime::block_on(state.restore_active());
                     app.manage(state);
+                    // 电商业务 Demo API 随 dev 应用自动启动（127.0.0.1:4050 起
+                    // 探测；幂等，失败仅记日志不阻断启动）。仅开发构建编译。
+                    #[cfg(debug_assertions)]
+                    {
+                        let state_for_demo: tauri::State<AppState> = app.state();
+                        if let Err(e) = tauri::async_runtime::block_on(
+                            crate::commands::demo::demo_start(state_for_demo),
+                        ) {
+                            tracing::warn!("[demo] 电商 Demo API 启动失败：{e}");
+                        }
+                    }
                     // Agent 控制面随应用自动拉起（幂等；失败仅记日志不阻断启动）；
                     // 用户在设置中关闭 MCP 后跳过自动拉起
                     if mcp_enabled {
@@ -451,6 +490,8 @@ pub mod plugin {
                 commands::agent_start,
                 commands::agent_stop,
                 commands::agent_status,
+                commands::get_agent_integration_status,
+                commands::install_agent_integration,
                 commands::get_mcp_enabled,
                 commands::set_mcp_enabled,
                 commands::get_mcp_port,
@@ -532,6 +573,16 @@ pub mod plugin {
                 commands::get_java_invocation,
                 commands::delete_java_invocation,
                 commands::clear_java_history,
+                commands::list_java_folders,
+                commands::save_java_folder,
+                commands::delete_java_folder,
+                commands::apply_java_tree_order,
+                commands::list_saved_java_methods,
+                commands::get_saved_java_method,
+                commands::save_saved_java_method,
+                commands::delete_saved_java_method,
+                commands::list_saved_java_method_history,
+                commands::run_saved_java_method,
                 commands::list_teams,
                 commands::create_team,
                 commands::update_team,
@@ -549,6 +600,10 @@ pub mod plugin {
                 commands::log_tail,
                 commands::log_dir_path,
                 commands::render_heartbeat,
+                commands::report_startup_stage,
+                commands::report_startup_failure,
+                commands::log_frontend_error,
+                commands::probe_layout,
                 commands::get_log_retention_days,
                 commands::set_log_retention_days,
                 commands::cancel_load_test,
@@ -591,9 +646,39 @@ pub mod plugin {
                 commands::get_scenario_run,
                 commands::list_recent_scenario_runs,
                 commands::project_scenario_run_stats,
+                commands::list_run_history,
+                commands::run_history_trend,
+                commands::list_test_batches_total,
                 commands::list_scenario_summaries,
+                commands::list_scenario_folders,
+                commands::save_scenario_folder,
+                commands::delete_scenario_folder,
+                commands::move_scenario_folder,
+                commands::reorder_scenario_folders,
+                commands::move_scenarios,
+                commands::add_scenario_tags,
+                commands::set_scenarios_favorite,
+                commands::delete_scenarios,
+                commands::reorder_scenarios,
                 commands::delete_scenario_run,
                 commands::clear_scenario_runs,
+                commands::list_test_suites,
+                commands::save_test_suite,
+                commands::delete_test_suite,
+                commands::duplicate_test_suite,
+                commands::reorder_test_suite_items,
+                commands::set_test_suite_item_enabled,
+                commands::run_test_batch,
+                commands::resume_test_batch,
+                commands::pause_test_batch,
+                commands::cancel_test_batch,
+                commands::list_test_batches,
+                commands::demo_start,
+                commands::demo_stop,
+                commands::demo_status,
+                commands::get_test_batch,
+                commands::delete_test_batch,
+                commands::recover_test_batches,
                 commands::get_data_dir,
                 commands::get_default_data_dir,
                 commands::set_data_dir,

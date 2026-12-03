@@ -322,6 +322,7 @@ pub const JAVA_INVOCATION_KEEP: u32 = 200;
 struct InvocationRow {
     id: String,
     project_id: String,
+    saved_method_id: Option<String>,
     class_name: String,
     method_id: String,
     method_signature: String,
@@ -341,6 +342,11 @@ impl InvocationRow {
         Ok(JavaInvocationRecord {
             id: parse_uuid(&self.id)?,
             project_id: parse_uuid(&self.project_id)?,
+            saved_method_id: self
+                .saved_method_id
+                .as_deref()
+                .map(parse_uuid)
+                .transpose()?,
             class_name: self.class_name,
             method_id: self.method_id,
             method_signature: self.method_signature,
@@ -374,11 +380,12 @@ pub async fn insert_java_invocation(db: &SqlitePool, record: &JavaInvocationReco
         .map(|v| v.to_string())
         .unwrap_or_default();
     sqlx::query(
-        "INSERT INTO java_invocations (id, project_id, class_name, method_id, method_signature, args_json, status, result_json, result_truncated, exception_json, duration_ms, started_at, finished_at, created_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        "INSERT INTO java_invocations (id, project_id, saved_method_id, class_name, method_id, method_signature, args_json, status, result_json, result_truncated, exception_json, duration_ms, started_at, finished_at, created_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
     )
     .bind(record.id.to_string())
     .bind(record.project_id.to_string())
+    .bind(record.saved_method_id.map(|id| id.to_string()))
     .bind(record.class_name.trim())
     .bind(record.method_id.trim())
     .bind(record.method_signature.trim())
@@ -423,7 +430,7 @@ pub async fn list_java_invocations(
 ) -> Result<Vec<JavaInvocationRecord>> {
     let limit = limit.clamp(1, 500) as i64;
     let rows: Vec<InvocationRow> = sqlx::query_as(
-        "SELECT id, project_id, class_name, method_id, method_signature, args_json, status, result_json, result_truncated, exception_json, duration_ms, started_at, finished_at, created_at
+        "SELECT id, project_id, saved_method_id, class_name, method_id, method_signature, args_json, status, result_json, result_truncated, exception_json, duration_ms, started_at, finished_at, created_at
          FROM java_invocations WHERE project_id = ? ORDER BY created_at DESC LIMIT ?",
     )
     .bind(project_id.to_string())
@@ -433,9 +440,27 @@ pub async fn list_java_invocations(
     rows.into_iter().map(InvocationRow::into_model).collect()
 }
 
+/// 按已保存方法列出调用历史（时间倒序，`limit` 上限 500）。
+pub async fn list_saved_java_method_invocations(
+    db: &SqlitePool,
+    saved_method_id: Uuid,
+    limit: u32,
+) -> Result<Vec<JavaInvocationRecord>> {
+    let limit = limit.clamp(1, 500) as i64;
+    let rows: Vec<InvocationRow> = sqlx::query_as(
+        "SELECT id, project_id, saved_method_id, class_name, method_id, method_signature, args_json, status, result_json, result_truncated, exception_json, duration_ms, started_at, finished_at, created_at
+         FROM java_invocations WHERE saved_method_id = ? ORDER BY created_at DESC LIMIT ?",
+    )
+    .bind(saved_method_id.to_string())
+    .bind(limit)
+    .fetch_all(db)
+    .await.map_err(db_err)?;
+    rows.into_iter().map(InvocationRow::into_model).collect()
+}
+
 pub async fn get_java_invocation(db: &SqlitePool, id: Uuid) -> Result<JavaInvocationRecord> {
     let row: Option<InvocationRow> = sqlx::query_as(
-        "SELECT id, project_id, class_name, method_id, method_signature, args_json, status, result_json, result_truncated, exception_json, duration_ms, started_at, finished_at, created_at
+        "SELECT id, project_id, saved_method_id, class_name, method_id, method_signature, args_json, status, result_json, result_truncated, exception_json, duration_ms, started_at, finished_at, created_at
          FROM java_invocations WHERE id = ?",
     )
     .bind(id.to_string())
@@ -562,6 +587,7 @@ mod tests {
         let record = JavaInvocationRecord {
             id: Uuid::new_v4(),
             project_id: id,
+            saved_method_id: None,
             class_name: "com.example.calculator.Calculator".into(),
             method_id: "com.example.calculator.Calculator#add(long,long)".into(),
             method_signature: "add(long, long)".into(),
@@ -615,6 +641,7 @@ mod tests {
             let record = JavaInvocationRecord {
                 id: Uuid::new_v4(),
                 project_id: p.id,
+                saved_method_id: None,
                 class_name: "com.example.OrderService".into(),
                 method_id: format!("com.example.OrderService#m{}(long)", i),
                 method_signature: "m(long)".into(),

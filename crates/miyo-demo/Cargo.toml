@@ -1,0 +1,23 @@
+[package]
+name = "miyo-demo"
+version = "0.0.1"
+edition = "2021"
+description = "电商业务 Demo：本地有状态 API 服务 + seed 工具（仅开发环境使用，不属于产品功能）"
+license = "Apache-2.0"
+publish = false
+
+[dependencies]
+axum = { workspace = true }
+tokio = { workspace = true, features = ["signal"] }
+tokio-util = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+uuid = { workspace = true }
+sqlx = { workspace = true }
+miyo-core = { path = "../miyo-core" }
+miyo-storage = { path = "../miyo-storage" }
+miyo-test = { path = "../miyo-test" }
+
+[dev-dependencies]
+chrono = { workspace = true }
+miyo-http = { path = "../miyo-http" }

@@ -28,6 +28,7 @@ import type {
   AiSettingsView,
   AiMessageView,
   AuthSpec,
+  AgentIntegrationStatus,
   AgentStatusInfo,
   JavaClassListResponse,
   JavaClassStats,
@@ -38,13 +39,18 @@ import type {
   JavaClassInfo,
   JavaDebugProject,
   JavaDiscoveredRuntime,
+  JavaFolder,
+  JavaFolderOrderPatch,
   JavaInvocationRecord,
   JavaInvokeResponse,
   JavaMethodInfo,
+  JavaMethodOrderPatch,
   JavaProcessInfo,
   JavaProcessListSummary,
   JavaRuntimeInfo,
   JavaSpringStatus,
+  RunSavedJavaMethodArgs,
+  SavedJavaMethod,
   BackupSummary,
   BodySpec,
   CodeLang,
@@ -97,11 +103,23 @@ import type {
   ResponseExample,
   Scenario,
   ScenarioLibraryItem,
+  ScenarioFolder,
+  ScenarioFolderDeleteMode,
+  ScenarioFolderDeleteOutcome,
   StepCondition,
   StepLoop,
   ScenarioRunResult,
   ScenarioRunSummary,
   ScenarioRunDetail,
+  TestSuiteWithItems,
+  TestSuite,
+  TestSuiteItem,
+  TestRunBatch,
+  TestBatchDetail,
+  RunTestBatchArgs,
+  RunHistoryPage,
+  RunHistoryArgs,
+  RunHistoryTrendBucket,
   BackupExportDoc,
   SeqCounter,
   ServiceCatalog,
@@ -464,6 +482,48 @@ export function useMiyoApi() {
 
   const deleteScenario = (id: string) => run(() => call<void>('delete_scenario', { id }))
 
+  // ---------- 场景业务目录（多级文件夹）----------
+  const listScenarioFolders = (projectId: string) =>
+    run(() => call<ScenarioFolder[]>('list_scenario_folders', { projectId }))
+
+  const saveScenarioFolder = (folder: ScenarioFolder) =>
+    run(() => call<ScenarioFolder>('save_scenario_folder', { folder }))
+
+  /** 删除目录：mode = empty（仅空目录）/ keep（场景移到未分类）/ cascade（连场景删除）。 */
+  const deleteScenarioFolder = (id: string, mode: ScenarioFolderDeleteMode) =>
+    run(() => call<ScenarioFolderDeleteOutcome>('delete_scenario_folder', { id, mode }))
+
+  /** 移动目录（parentId 为 null = 根级；sortOrder 缺省追加到目标同级末尾）。 */
+  const moveScenarioFolder = (id: string, parentId: string | null, sortOrder?: number | null) =>
+    run(() =>
+      call<ScenarioFolder>('move_scenario_folder', {
+        id,
+        parentId,
+        sortOrder: sortOrder ?? null,
+      }),
+    )
+
+  const reorderScenarioFolders = (projectId: string, ids: string[]) =>
+    run(() => call<void>('reorder_scenario_folders', { projectId, ids }))
+
+  /** 批量移动场景到目录（folderId 为 null = 未分类）。 */
+  const moveScenarios = (ids: string[], folderId: string | null) =>
+    run(() => call<number>('move_scenarios', { ids, folderId }))
+
+  /** 批量追加标签（去重合并，不覆盖已有标签）。 */
+  const addScenarioTags = (ids: string[], tags: string[]) =>
+    run(() => call<number>('add_scenario_tags', { ids, tags }))
+
+  const setScenariosFavorite = (ids: string[], favorite: boolean) =>
+    run(() => call<number>('set_scenarios_favorite', { ids, favorite }))
+
+  const deleteScenarios = (ids: string[]) =>
+    run(() => call<number>('delete_scenarios', { ids }))
+
+  /** 同级场景重排（拖拽后按可见顺序写回 sort_order）。 */
+  const reorderScenarios = (ids: string[]) =>
+    run(() => call<void>('reorder_scenarios', { ids }))
+
   const runScenario = (args: {
     steps: {
       endpoint: Endpoint
@@ -477,13 +537,13 @@ export function useMiyoApi() {
       parallel?: boolean
       retry?: StepRetry | null
     }[]
-    environmentId?: string | null
-    stopOnFailure: boolean
-    runId: string
+    environment_id?: string | null
+    stop_on_failure: boolean
+    run_id: string
     /** 归属场景（提供则后端运行完成后自动落运行历史）。 */
-    scenarioId?: string | null
+    scenario_id?: string | null
     /** 初始变量（重跑失败步骤：传前次运行的 runtime 快照重建链路上下文）。 */
-    initialVars?: Record<string, string> | null
+    initial_vars?: Record<string, string> | null
     /** 生命周期：setup / teardown 步骤（形状同 steps）。 */
     setup?: {
       endpoint: Endpoint
@@ -502,7 +562,7 @@ export function useMiyoApi() {
       retry?: StepRetry | null
     }[]
     /** 自动清理开关（缺省 true）。 */
-    teardownEnabled?: boolean
+    teardown_enabled?: boolean
   }) => run(() => call<ScenarioRunResult>('run_scenario', { args }))
 
   /**
@@ -524,17 +584,17 @@ export function useMiyoApi() {
     }[]
     setup?: unknown[]
     teardown?: unknown[]
-    teardownEnabled?: boolean
+    teardown_enabled?: boolean
     rows: {
       key: string
       label: string
-      environmentId?: string | null
+      environment_id?: string | null
       vars?: Record<string, string> | null
     }[]
-    stopOnFailure?: boolean
-    groupId: string
-    scenarioId?: string | null
-    environmentId?: string | null
+    stop_on_failure?: boolean
+    group_id?: string
+    scenario_id?: string | null
+    environment_id?: string | null
   }) => run(() => call<MatrixRunOutcome>('run_scenario_matrix', { args }))
 
   /** 导出场景测试报告（HTML / JUnit XML / 统计 JSON）。 */
@@ -570,6 +630,14 @@ export function useMiyoApi() {
       call<ScenarioRunSummary[]>('list_recent_scenario_runs', { projectId, limit }),
     )
 
+  /** 统一执行历史（筛选 + 分页 + 当前筛选聚合）。 */
+  const listRunHistory = (args: RunHistoryArgs) =>
+    run(() => call<RunHistoryPage>('list_run_history', { args }))
+
+  /** 执行历史成功率趋势（与历史页同筛选口径；bucket：day / hour）。 */
+  const listRunHistoryTrend = (args: RunHistoryArgs, bucket?: 'day' | 'hour') =>
+    run(() => call<RunHistoryTrendBucket[]>('run_history_trend', { args, bucket }))
+
   /** 项目级运行聚合统计（历史面板统计条：总数 / 成功 / 失败 / 取消）。 */
   const projectScenarioRunStats = (projectId: string) =>
     run(() =>
@@ -580,6 +648,68 @@ export function useMiyoApi() {
         cancelledRuns: number
       }>('project_scenario_run_stats', { projectId }),
     )
+
+  // ---------- 测试套件与批量执行 ----------
+  /** 项目全部套件（含成员；列表页单次 IPC）。 */
+  const listTestSuites = (projectId: string) =>
+    run(() => call<TestSuiteWithItems[]>('list_test_suites', { projectId }))
+
+  /** 保存套件（整体覆盖写：套件字段 + 成员列表）。 */
+  const saveTestSuite = (suite: TestSuite, items: TestSuiteItem[]) =>
+    run(() => call<TestSuiteWithItems>('save_test_suite', { suite, items }))
+
+  const deleteTestSuite = (id: string) =>
+    run(() => call<void>('delete_test_suite', { id }))
+
+  /** 复制套件（新 id / 新成员 id；名称追加「副本」）。 */
+  const duplicateTestSuite = (id: string) =>
+    run(() => call<TestSuiteWithItems>('duplicate_test_suite', { id }))
+
+  /** 套件内重排（按传入 id 顺序写回）。 */
+  const reorderTestSuiteItems = (suiteId: string, ids: string[]) =>
+    run(() => call<void>('reorder_test_suite_items', { suiteId, ids }))
+
+  const setTestSuiteItemEnabled = (itemId: string, enabled: boolean) =>
+    run(() => call<void>('set_test_suite_item_enabled', { itemId, enabled }))
+
+  /** 启动批量执行（三个入口统一走同一批次表；返回最终批次详情）。 */
+  const runTestBatch = (args: RunTestBatchArgs) =>
+    run(() => call<TestBatchDetail>('run_test_batch', { args }))
+
+  /** 恢复执行（暂停 / 中断 / 尚未开始的批次：未完成项重置 pending 后续跑）。 */
+  const resumeTestBatch = (batchId: string) =>
+    run(() => call<TestBatchDetail>('resume_test_batch', { batchId }))
+
+  /** 暂停（只停止调度尚未开始的后续场景；在途场景跑完当前波次）。 */
+  const pauseTestBatch = (batchId: string) =>
+    run(() => call<boolean>('pause_test_batch', { batchId }))
+
+  /** 取消整个批次（在途场景协作式取消；未开始项标记 cancelled）。 */
+  const cancelTestBatch = (batchId: string) =>
+    run(() => call<boolean>('cancel_test_batch', { batchId }))
+
+  /** 项目最近批次列表（新→旧）。 */
+  const listTestBatches = (
+    projectId: string,
+    limit?: number,
+    suiteId?: string | null,
+    status?: string | null,
+    offset?: number,
+  ) =>
+    run(() =>
+      call<TestRunBatch[]>('list_test_batches', { projectId, limit, suiteId, status, offset }),
+    )
+
+  /** 批次详情（批次 + 明细）。 */
+  const getTestBatch = (id: string) =>
+    run(() => call<TestBatchDetail | null>('get_test_batch', { id }))
+
+  const deleteTestBatch = (id: string) =>
+    run(() => call<void>('delete_test_batch', { id }))
+
+  /** 启动恢复：把上次进程遗留的未完成批次标记 interrupted（返回标记数量）。 */
+  const recoverTestBatches = () =>
+    run(() => call<number>('recover_test_batches'))
 
   // ---------- 代码生成 ----------
   const codegenRender = (args: {
@@ -699,6 +829,14 @@ export function useMiyoApi() {
   /** 查询控制面运行状态与令牌路径。 */
   const agentStatus = () => quiet<AgentStatusInfo>('agent_status')
 
+  /** 查询本机 AI 客户端与全局 `miyo` Skill 接入状态。 */
+  const getAgentIntegrationStatus = () =>
+    quiet<AgentIntegrationStatus>('get_agent_integration_status')
+
+  /** 一键写入 AI 客户端全局 MCP 配置与全局 `miyo` Skill。 */
+  const installAgentIntegration = (targets: string[]) =>
+    run(() => call<AgentIntegrationStatus>('install_agent_integration', { targets }))
+
   // ---------- 备份/恢复 ----------
   const backupExport = (projectId: string) =>
     run(() => call<BackupExportDoc>('backup_export', { projectId }))
@@ -777,15 +915,15 @@ export function useMiyoApi() {
 
   /** 多格式文档导出：endpointId 为 null 时导出整个项目。 */
   const exportDocs = (args: {
-    projectId: string
-    endpointId: string | null
+    projectId?: string
+    endpointId?: string | null
     format: ExportFormat
   }) => run(() => call<ExportedDoc>('export_docs', args))
 
   /** 导出测试用例为冒烟测试文档：endpointId 为 null 时导出整个项目；includeResults 附带运行结果，runResults 为前端内存态运行元信息。 */
   const exportSmokeDocs = (args: {
-    projectId: string
-    endpointId: string | null
+    projectId?: string
+    endpointId?: string | null
     includeResults: boolean
     runResults?: Record<string, { status: number; durationMs: number }>
   }) => run(() => call<ExportedDoc>('export_smoke_docs', args))
@@ -1001,6 +1139,16 @@ export function useMiyoApi() {
     listScenarioSummaries,
     saveScenario,
     deleteScenario,
+    listScenarioFolders,
+    saveScenarioFolder,
+    deleteScenarioFolder,
+    moveScenarioFolder,
+    reorderScenarioFolders,
+    moveScenarios,
+    addScenarioTags,
+    setScenariosFavorite,
+    deleteScenarios,
+    reorderScenarios,
     runScenario,
     runScenarioMatrix,
     exportScenarioReport,
@@ -1011,6 +1159,22 @@ export function useMiyoApi() {
     clearScenarioRuns,
     listRecentScenarioRuns,
     projectScenarioRunStats,
+    listRunHistory,
+    listRunHistoryTrend,
+    listTestSuites,
+    saveTestSuite,
+    deleteTestSuite,
+    duplicateTestSuite,
+    reorderTestSuiteItems,
+    setTestSuiteItemEnabled,
+    runTestBatch,
+    resumeTestBatch,
+    pauseTestBatch,
+    cancelTestBatch,
+    listTestBatches,
+    getTestBatch,
+    deleteTestBatch,
+    recoverTestBatches,
     codegenRender,
     listRequestHistories,
     listRecentActivities,
@@ -1046,6 +1210,8 @@ export function useMiyoApi() {
     getMcpPort,
     setMcpPort,
     agentStatus,
+    getAgentIntegrationStatus,
+    installAgentIntegration,
     backupExport,
     backupRestore,
     listTeams,
@@ -1154,13 +1320,20 @@ export function useMiyoApi() {
     return invoke('plugin:miyo|ai_propose_fix', { runId, notes: notes ?? null })
   },
   async aiSaveScenarioDraft(args: {
-    scenarioId: string
+    scenarioId?: string
     base: unknown
     draft: unknown
     summary?: string | null
     source?: string | null
   }): Promise<string> {
-    return invoke('plugin:miyo|ai_save_scenario_draft', { args })
+    // 命令参数为平铺 camelCase（此前误用 { args } 包装导致参数全部丢失）。
+    return invoke('plugin:miyo|ai_save_scenario_draft', {
+      scenarioId: args.scenarioId ?? null,
+      base: args.base,
+      draft: args.draft,
+      summary: args.summary ?? null,
+      source: args.source ?? null,
+    })
   },
   async aiListScenarioDrafts(scenarioId: string, limit?: number): Promise<ScenarioDraftView[]> {
     return invoke('plugin:miyo|ai_list_scenario_drafts', { scenarioId, limit: limit ?? 20 })
@@ -1358,6 +1531,47 @@ export function useMiyoApi() {
   /** 取消在途调用（协作式中断）。 */
   javaAgentCancel(pid: number, invocationId: string): Promise<Record<string, unknown>> {
     return quiet<Record<string, unknown>>('java_agent_cancel', { pid, invocationId })
+  },
+
+  // ---- Java 项目级资产（目录 + 已保存方法） ----
+  listJavaFolders(projectId: string): Promise<JavaFolder[]> {
+    return quiet<JavaFolder[]>('list_java_folders', { projectId })
+  },
+  saveJavaFolder(folder: JavaFolder): Promise<JavaFolder> {
+    return run(() => call<JavaFolder>('save_java_folder', { folder }))
+  },
+  async deleteJavaFolder(id: string): Promise<void> {
+    await run(() => call<void>('delete_java_folder', { id }))
+  },
+  async applyJavaTreeOrder(
+    projectId: string,
+    folderPatches: JavaFolderOrderPatch[],
+    methodPatches: JavaMethodOrderPatch[],
+  ): Promise<void> {
+    await run(() =>
+      call<void>('apply_java_tree_order', { projectId, folderPatches, methodPatches }),
+    )
+  },
+  listSavedJavaMethods(projectId: string): Promise<SavedJavaMethod[]> {
+    return quiet<SavedJavaMethod[]>('list_saved_java_methods', { projectId })
+  },
+  getSavedJavaMethod(id: string): Promise<SavedJavaMethod> {
+    return quiet<SavedJavaMethod>('get_saved_java_method', { id })
+  },
+  saveSavedJavaMethod(method: SavedJavaMethod): Promise<SavedJavaMethod> {
+    return run(() => call<SavedJavaMethod>('save_saved_java_method', { method }))
+  },
+  async deleteSavedJavaMethod(id: string): Promise<void> {
+    await run(() => call<void>('delete_saved_java_method', { id }))
+  },
+  listSavedJavaMethodHistory(savedMethodId: string, limit?: number): Promise<JavaInvocationRecord[]> {
+    return quiet<JavaInvocationRecord[]>('list_saved_java_method_history', {
+      savedMethodId,
+      limit: limit ?? 50,
+    })
+  },
+  runSavedJavaMethod(id: string, args?: RunSavedJavaMethodArgs): Promise<JavaInvokeResponse> {
+    return run(() => call<JavaInvokeResponse>('run_saved_java_method', { id, args: args ?? {} }))
   },
   }
 }

@@ -51,6 +51,12 @@
           root.setAttribute('data-style', c && (c.style === 'minimal' || c.style === 'soft') ? c.style : 'studio');
           root.classList.toggle('dark', base === 'dark');
           root.classList.toggle('light', base === 'light');
+          if (
+            window.__MIYO_SAFE_FONTS__ === true ||
+            String(window.__MIYO_DIAG_STARTUP__ || '').trim().toLowerCase() === 'no-fonts'
+          ) {
+            root.setAttribute('data-safe-fonts', '1');
+          }
         } catch (e) {
           // 存储不可用（隐私模式等）/JSON 损坏：保持 :root 深色基线，与 store 回退一致
         }
@@ -95,30 +101,20 @@
         }
 
         /**
-         * 渲染启动异常兜底页。也由「运行时能力探测」在核心 JS 语法不受支持时调用：
-         * 那种情况下 main.ts / style.css 根本跑不起来，页面只剩窗口底色 = 用户说的
-         * 黑屏（issue #192：Win Server 2016 + 旧 WebView2）。
+         * 构建启动异常兜底卡片（ES5 + inline style，不依赖任何外部样式表/框架）。
+         *
+         * 两处复用：
+         * - 挂载前故障（脚本报错 / 模块语法不支持 / 启动超时）→ 直接替换 #app；
+         * - 挂载后首屏视图没渲染出来（路由 chunk 加载失败 / 模块顶层抛错）→
+         *   盖在页面最上层。否则页面只剩左上角品牌角标 + 一片黑，用户连日志
+         *   路径都读不到（issue #192：Windows Server 2016 实测）。
          *
          * 注意两点踩坑：
          * 1) 只用 inline style，不依赖任何外部样式表（style.css 此时可能未加载）；
          * 2) 不用 flex 居中（Chromium 90 之前带前缀），改用 margin:auto + 固定宽度。
          */
-        function renderFallback(timeoutReason, detail) {
-          if (boot.mounted || rendered) return;
-          var app = document.getElementById('app');
-          if (!app) return;
-          if (app.childNodes && app.childNodes.length > 0 && !timeoutReason && !detail) return;
-          rendered = true;
-
+        function buildFallbackCard(reason, detail) {
           var diag = collectDiagnostics(detail);
-
-          // 同步落到 console：即使本页没画出来（背景色被强制 / 字体渲染异常），
-          // WebView2 用户数据目录里的日志文件与 Console 里也能看到原因。
-          try {
-            console.error('[miyo.boot-fallback]', timeoutReason || detail || 'error', diag);
-          } catch (e) {
-            /* console 不可用时忽略 */
-          }
 
           var isLight = document.documentElement.getAttribute('data-theme') === 'light';
           var isZh = (navigator.language || '').toLowerCase().indexOf('zh') === 0;
@@ -129,7 +125,6 @@
           var muted = isLight ? '#52525b' : '#9ca3af';
           var codeBg = isLight ? '#f4f4f5' : '#0f0f13';
 
-          app.innerHTML = '';
           var wrap = document.createElement('div');
           wrap.setAttribute(
             'style',
@@ -157,9 +152,9 @@
           var desc = document.createElement('p');
           desc.setAttribute('style', 'margin:0 0 12px 0;font-size:13px;line-height:1.6;color:' + muted + ';');
           desc.textContent = isZh
-            ? '前端未能正常初始化。最常见原因是系统里的 WebView2 运行时过旧（Windows Server 2016 / Windows 8.1 / 早期 Win10 自带的是 IE 内核）。' +
+            ? 'Miyo 的界面没能渲染出来。常见原因：WebView2 运行时缺失或被策略禁用、界面资源加载失败、首屏视图初始化报错。' +
               '修复方法：安装「Microsoft Edge WebView2 Runtime」常青版后重启 Miyo。下方诊断信息可直接反馈给开发者。'
-            : 'The frontend failed to initialize. The usual cause is an outdated WebView2 runtime (Windows Server 2016, Windows 8.1 and early Windows 10 ship the old IE engine). ' +
+            : 'The Miyo interface could not be rendered. Usual causes: a missing or policy-blocked WebView2 runtime, a failed asset load, or an error while initializing the first view. ' +
               'Fix: install the evergreen Microsoft Edge WebView2 Runtime, then restart Miyo. The diagnostics below can be shared with the developer.';
 
           var pre = document.createElement('pre');
@@ -171,7 +166,7 @@
               border +
               ';font-family:Consolas,monospace;font-size:12px;line-height:1.5;white-space:pre-wrap;word-break:break-all;max-height:320px;overflow:auto;'
           );
-          var detailLines = ['Reason: ' + (timeoutReason || detail || 'error')];
+          var detailLines = ['Reason: ' + reason];
           for (var i = 0; i < diag.length; i++) detailLines.push(diag[i]);
           for (var j = 0; j < errors.length; j++) detailLines.push('[Error ' + (j + 1) + '] ' + errors[j]);
           pre.textContent = detailLines.join('\n');
@@ -226,7 +221,122 @@
           card.appendChild(pre);
           card.appendChild(actions);
           wrap.appendChild(card);
-          app.appendChild(wrap);
+          return { wrap: wrap, pre: pre, lines: detailLines };
+        }
+
+        /** 挂载前兜底：直接替换 #app（此时页面里还没有任何内容）。 */
+        function renderFallback(timeoutReason, detail) {
+          if (boot.mounted || rendered) return;
+          var app = document.getElementById('app');
+          if (!app) return;
+          if (app.childNodes && app.childNodes.length > 0 && !timeoutReason && !detail) return;
+          rendered = true;
+
+          var reason = timeoutReason || detail || 'error';
+          var card = buildFallbackCard(reason, detail);
+
+          // 同步落到 console：即使本页没画出来（背景色被强制 / 字体渲染异常），
+          // WebView2 用户数据目录里的日志文件与 Console 里也能看到原因。
+          try {
+            console.error('[miyo.boot-fallback]', reason, card.lines);
+          } catch (e) {
+            /* console 不可用时忽略 */
+          }
+
+          app.innerHTML = '';
+          app.appendChild(card.wrap);
+          reportToShell('boot fallback: ' + reason + ' | ' + card.lines.join(' | '));
+        }
+
+        /**
+         * 挂载后兜底：首屏视图没渲染出来时盖一层卡片。
+         *
+         * 由 main.ts 在「路由首屏失败 / 超时」时调用（`__MIYO_BOOT__.reportStartupFailure`）。
+         * 这一路故障的表现是「窗口一片黑，只有左上角品牌角标」——挂载其实成功了，
+         * 所以任何「页面没起来」的旧兜底都不会触发。
+         */
+        function reportStartupFailure(reason) {
+          if (document.getElementById('miyo-startup-fallback')) return;
+          var card = buildFallbackCard(reason, null);
+          card.wrap.id = 'miyo-startup-fallback';
+          card.wrap.setAttribute('style', card.wrap.getAttribute('style') + 'z-index:2147483647;');
+          document.body.appendChild(card.wrap);
+          reportToShell('first view not rendered: ' + reason);
+        }
+
+        /**
+         * 上报壳侧：写 miyo.log + `startup-failure-*.txt`，Windows 另弹原生框。
+         *
+         * 页面画不出来时，原生框与日志文件是仅有的两条可读通道；用户点不动界面，
+         * 只能靠文件把原因带出来。没有 IPC（浏览器预览 / 旧壳）时静默跳过。
+         */
+        function reportToShell(reason) {
+          invokeShell('plugin:miyo|report_startup_failure', { reason: String(reason).slice(0, 4000) });
+        }
+
+        /** 只写日志、不弹框（普通前端错误用）。 */
+        function logToShell(message) {
+          invokeShell('plugin:miyo|log_frontend_error', { message: String(message).slice(0, 2000) });
+        }
+
+        /**
+         * 手动诊断快捷键（issue #192 第五轮）：Ctrl+Shift+Alt+D。
+         *
+         * 界面「没画出来」时，前端自己的兜底也随故障一起失效——用户唯一能做的就是
+         * 按一次快捷键。这里让壳侧注入布局探针（页面 DOM 真实状态）+ 强制上报一次
+         * 启动失败：诊断文件、miyo.log、原生框三条通道同时落证据。
+         *
+         * 用 AltGr 组合而不是 F12：F12 在部分环境被系统/浏览器占用，且用户已知这个
+         * 组合（问题单里提过）。任何阶段都可按，不属于正常操作的破坏性动作。
+         */
+        function installManualDiagnostics() {
+          try {
+            window.addEventListener('keydown', function (e) {
+              if (!e || !e.ctrlKey || !e.shiftKey || !e.altKey) return;
+              if (String(e.key || '').toLowerCase() !== 'd') return;
+              e.preventDefault();
+              invokeShell('plugin:miyo|probe_layout', { reason: 'manual shortcut (Ctrl+Shift+Alt+D)' });
+              reportToShell('manual diagnostics requested by user (Ctrl+Shift+Alt+D)');
+            });
+          } catch (err) {
+            /* 老内核不支持 addEventListener 选项：忽略 */
+          }
+        }
+
+        /** 调壳侧命令（带插件命名空间；失败/无 IPC 一律静默）。 */
+        function invokeShell(cmd, args) {
+          try {
+            var internals = window.__TAURI_INTERNALS__;
+            if (!internals || !internals.invoke) return;
+            internals.invoke(cmd, args).catch(function () {});
+          } catch (e) {
+            /* 无 IPC：忽略 */
+          }
+        }
+
+        /**
+         * 把 `console.error` 转发进壳侧日志。
+         *
+         * Release 包没有 DevTools（`devtools: false`），用户也看不到 Console：
+         * 界面「看起来正常但某块没渲染」时，日志里的这几十行往往是唯一线索。
+         * 每条截断到 2KB、每次进程最多 30 条，避免刷爆日志。
+         */
+        function forwardConsoleErrors() {
+          if (typeof console === 'undefined' || typeof console.error !== 'function') return;
+          var original = console.error;
+          var sent = 0;
+          console.error = function () {
+            try {
+              original.apply(console, arguments);
+            } catch (e) {
+              /* 原生 console 异常不影响转发 */
+            }
+            if (sent >= 30) return;
+            sent += 1;
+            var parts = [];
+            for (var i = 0; i < arguments.length && i < 6; i++) parts.push(formatErr(arguments[i]));
+            logToShell(parts.join(' '));
+          };
         }
 
         /** 诊断行：UA / URL / 内核版本；WebView2 不可用（IE 内核）时也能正常工作。 */
@@ -275,10 +385,14 @@
             }
             window.removeEventListener('error', onPreMountError);
             window.removeEventListener('unhandledrejection', onPreMountRejection);
-          }
+          },
+          /** 挂载成功后首屏视图仍未渲染时的可见出口（由 main.ts 调用）。 */
+          reportStartupFailure: reportStartupFailure
         };
 
         window.__MIYO_BOOT__ = boot;
+        forwardConsoleErrors();
+        installManualDiagnostics();
         window.addEventListener('error', onPreMountError);
         window.addEventListener('unhandledrejection', onPreMountRejection);
         timer = setTimeout(function () {

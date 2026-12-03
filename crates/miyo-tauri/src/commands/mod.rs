@@ -1,4 +1,5 @@
 pub mod agent;
+pub mod agent_integration;
 pub mod ai;
 pub mod backup;
 pub mod clipboard;
@@ -14,6 +15,8 @@ pub mod grpc;
 pub mod history;
 pub mod import_export;
 #[cfg(feature = "java")]
+pub mod java_assets;
+#[cfg(feature = "java")]
 pub mod java_attach;
 #[cfg(feature = "java")]
 pub mod java_components;
@@ -26,6 +29,7 @@ pub mod java_gate;
 pub mod java_stub_commands;
 #[cfg(not(feature = "java"))]
 pub use java_stub_commands::*;
+pub mod demo;
 pub mod load_test;
 pub mod log;
 pub mod mock;
@@ -35,6 +39,7 @@ pub mod plugins;
 pub mod project;
 pub mod request;
 pub mod request_example;
+pub mod run_history;
 pub mod scenarios;
 pub mod seq;
 pub mod settings;
@@ -42,15 +47,18 @@ pub mod sidecar;
 pub mod sync;
 pub mod team;
 pub mod test_case;
+pub mod test_suites;
 pub mod ws;
 
 pub use agent::*;
+pub use agent_integration::*;
 pub use ai::*;
 pub use backup::*;
 pub use clipboard::*;
 pub use codegen::*;
 pub use cookie::*;
 pub use curl::*;
+pub use demo::*;
 pub use diagnostics::*;
 pub use endpoint::*;
 pub use environment::*;
@@ -59,6 +67,8 @@ pub use folder::*;
 pub use grpc::*;
 pub use history::*;
 pub use import_export::*;
+#[cfg(feature = "java")]
+pub use java_assets::*;
 #[cfg(feature = "java")]
 pub use java_attach::*;
 #[cfg(feature = "java")]
@@ -74,6 +84,7 @@ pub use plugins::*;
 pub use project::*;
 pub use request::*;
 pub use request_example::*;
+pub use run_history::*;
 pub use scenarios::*;
 pub use seq::*;
 pub use settings::*;
@@ -81,4 +92,5 @@ pub use sidecar::*;
 pub use sync::*;
 pub use team::*;
 pub use test_case::*;
+pub use test_suites::*;
 pub use ws::*;

@@ -26,6 +26,7 @@ import type { RequestHistory } from '@/types/generated/RequestHistory';
 import type { RequestSnapshot } from '@/types/generated/RequestSnapshot';
 import type { RequestSpec } from '@/types/generated/RequestSpec';
 import type { ResponseExample } from '@/types/generated/ResponseExample';
+import type { ScenarioFolder } from '@/types/generated/ScenarioFolder';
 import type { ScenarioRunSummary } from '@/types/generated/ScenarioRunSummary';
 import type { ScriptRunSummary } from '@/types/generated/ScriptRunSummary';
 import type { StepRetry } from '@/types/generated/StepRetry';
@@ -44,6 +45,7 @@ export type { RequestHistory };
 export type { RequestSnapshot };
 export type { RequestSpec };
 export type { ResponseExample };
+export type { ScenarioFolder };
 export type { ScenarioRunSummary };
 export type { ScriptRunSummary };
 export type { StepRetry };
@@ -145,6 +147,37 @@ export interface AgentStatusInfo {
   running: boolean
   address: string | null
   token_path: string
+}
+
+/** AI 客户端 MCP 接入状态（Rust `AgentMcpClientStatus`，camelCase）。 */
+export interface AgentMcpClientStatus {
+  id: 'cursor' | 'claude_code' | 'opencode'
+  name: string
+  configPath: string
+  detected: boolean
+  configExists: boolean
+  miyoConfigured: boolean
+  commandMatches: boolean
+  currentCommand: string | null
+  hasLegacyRustfox: boolean
+}
+
+/** 全局 `miyo` Skill 安装状态（Rust `AgentSkillStatus`，camelCase）。 */
+export interface AgentSkillStatus {
+  agentsSkillPath: string
+  agentsSkillInstalled: boolean
+  claudeSkillPath: string
+  claudeSkillInstalled: boolean
+  upToDate: boolean
+  hasLegacyRustfox: boolean
+}
+
+/** AI 客户端与全局 Skill 接入汇总状态（Rust `AgentIntegrationStatus`，camelCase）。 */
+export interface AgentIntegrationStatus {
+  mcpBinPath: string
+  mcpBinExists: boolean
+  clients: AgentMcpClientStatus[]
+  skill: AgentSkillStatus
 }
 
 /** 项目（Rust `Project`）。 */
@@ -347,6 +380,73 @@ export interface ScenarioRunResult {
   /** 生命周期：Setup 步骤结果（实时运行随 IPC 下发；历史走 results 的 phase 行）。 */
   setup_results?: ScenarioStepResult[]
   teardown_results?: ScenarioStepResult[]
+}
+
+/** 统一执行历史行（Rust `RunHistoryRow`）。 */
+export interface RunHistoryRow {
+  id: string
+  scenario_id: string
+  scenario_name: string
+  folder_id?: string | null
+  environment_id?: string | null
+  /** manual / matrix / batch。 */
+  trigger: string
+  batch_id?: string | null
+  /** ok / fail / cancelled。 */
+  status: string
+  started_at?: string | null
+  finished_at: string
+  duration_ms?: number | null
+  total_steps: number
+  ok_count: number
+  fail_count: number
+  skipped_count: number
+  failure_kind?: string | null
+  /** 首个失败步骤位次（启用步骤 0-based；旧行 / 成功为 null）。 */
+  failed_step_index?: number | null
+  /** 首个失败步骤名称（旧行 / 成功为 null）。 */
+  failed_step_name?: string | null
+  /** 失败后是否已有更新的成功运行（失败已修复）。 */
+  recovered: boolean
+}
+
+/** 执行历史分页 + 当前筛选聚合（Rust `RunHistoryPage`）。 */
+export interface RunHistoryPage {
+  rows: RunHistoryRow[]
+  total: number
+  ok_count: number
+  fail_count: number
+  cancelled_count: number
+  page: number
+  page_size: number
+}
+
+/** 执行历史趋势分桶（成功率时间序列；bucket：day = YYYY-MM-DD（UTC） / hour = MM-DD HH:00）。 */
+export interface RunHistoryTrendBucket {
+  bucket: string
+  total: number
+  ok_count: number
+  fail_count: number
+  cancelled_count: number
+}
+
+/** 执行历史筛选入参（嵌套结构走 serde snake_case）。 */
+export interface RunHistoryArgs {
+  project_id: string
+  scenario_id?: string | null
+  folder_id?: string | null
+  /** 仅未分类场景。 */
+  uncategorized?: boolean
+  suite_id?: string | null
+  batch_id?: string | null
+  environment_id?: string | null
+  status?: string | null
+  /** 失败分类（http_request / http_status / assertion / extract / script / environment / timeout / other）。 */
+  failure_kind?: string | null
+  from?: string | null
+  to?: string | null
+  page?: number
+  page_size?: number
 }
 
 /** 场景运行历史（Rust `ScenarioRunSummary`；命令层已剥 results/variables 正文）。 */
@@ -1171,6 +1271,12 @@ export interface Scenario {
   description: string
   /** 分类标签（场景库过滤；空 = 未分类）。 */
   category: string
+  /** 所属业务目录（缺省 = 未分类）。 */
+  folder_id?: string | null
+  /** 标签（场景库过滤 / 批量打标用）。 */
+  tags?: string[]
+  /** 收藏标记（列表置顶）。 */
+  favorite?: boolean
   sort_order: number
   steps: ScenarioStep[]
   /** 自定义脚本（脚本视图编辑后持久化）；缺省 = 未自定义，视图实时由 steps 生成。 */
@@ -1238,6 +1344,181 @@ export interface ScenarioInlineRequest {
 /** 场景库列表项（Rust `ScenarioLibraryItem`；场景字段平铺 + 最近运行摘要）。 */
 export interface ScenarioLibraryItem extends Scenario {
   last_run?: ScenarioRunSummary | null
+  /** 全量执行次数 / 成功次数 / 失败次数（运行历史会修剪，计数由后端累计）。 */
+  run_count?: number
+  ok_run_count?: number
+  fail_run_count?: number
+}
+
+// ---------------------------------------------------------------------------
+// 测试套件与批量执行（Test Suite / Test Run Batch）
+// ---------------------------------------------------------------------------
+
+/** 测试套件（Rust `TestSuite`）。只保存场景引用，不复制场景步骤。 */
+export interface TestSuite {
+  id: string
+  project_id: string
+  name: string
+  description: string
+  /** 归属业务目录（复用场景目录树；null / 缺省 = 未分类）。 */
+  folder_id?: string | null
+  created_at: string
+  updated_at: string
+}
+
+/** 套件成员：场景引用 + 套件内顺序 + 启用开关。 */
+export interface TestSuiteItem {
+  id: string
+  suite_id: string
+  scenario_id: string
+  sort_order: number
+  enabled: boolean
+}
+
+/** 套件 + 成员（列表页单次 IPC）。 */
+export interface TestSuiteWithItems extends TestSuite {
+  items: TestSuiteItem[]
+}
+
+/** 批量执行模式。 */
+export type TestBatchMode = 'serial' | 'parallel'
+
+/** 失败处理策略。 */
+export type TestFailurePolicy = 'continue' | 'stop' | 'retry' | 'skip_dependents'
+
+/** 批次状态（interrupted = 应用异常退出后的恢复标记，非真实失败）。 */
+export type TestBatchStatus =
+  | 'pending'
+  | 'running'
+  | 'paused'
+  | 'completed'
+  | 'failed'
+  | 'cancelled'
+  | 'interrupted'
+
+/** 批次明细状态。 */
+export type TestBatchItemStatus =
+  | 'pending'
+  | 'running'
+  | 'passed'
+  | 'failed'
+  | 'skipped'
+  | 'cancelled'
+  | 'interrupted'
+
+/** 批量执行批次（Rust `TestRunBatch`）。 */
+export interface TestRunBatch {
+  id: string
+  project_id: string
+  /** 来源套件（null = 手动勾选 / 文件夹批量）。 */
+  suite_id?: string | null
+  /** 重跑来源批次（失败重试 / 整批重跑都新建批次，不覆盖历史）。 */
+  parent_batch_id?: string | null
+  /** 套件级变量上下文：串行时前一个场景提取的变量传入下一个场景。 */
+  pass_vars?: boolean
+  environment_id?: string | null
+  status: TestBatchStatus
+  mode: TestBatchMode
+  concurrency: number
+  failure_policy: TestFailurePolicy
+  retry_count: number
+  skip_disabled: boolean
+  /** 套件级变量上下文开关（串行时前场景变量传入后场景）。 */
+  pass_vars: boolean
+  total_count: number
+  passed_count: number
+  failed_count: number
+  skipped_count: number
+  cancelled_count: number
+  running_count: number
+  pending_count: number
+  started_at?: string | null
+  finished_at?: string | null
+  duration_ms?: number | null
+  created_at: string
+}
+
+/** 批次明细：单个场景在批次中的执行记录。 */
+export interface TestRunBatchItem {
+  id: string
+  batch_id: string
+  scenario_id: string
+  /** 场景名快照（场景改名 / 删除后报告仍可读）。 */
+  scenario_name: string
+  status: TestBatchItemStatus
+  sort_order: number
+  /** 已执行次数（失败重试策略下 > 1）。 */
+  attempt: number
+  duration_ms?: number | null
+  error_message?: string | null
+  /** 对应的单场景执行记录（scenario_runs.id）。 */
+  execution_record_id?: string | null
+  /** 首个失败步骤位次（启用步骤 0-based）。 */
+  failed_step_index?: number | null
+  /** 首个失败步骤名称。 */
+  failed_step_name?: string | null
+  /** 失败分类（http_request / http_status / assertion / ...）。 */
+  failure_kind?: string | null
+  started_at?: string | null
+  finished_at?: string | null
+}
+
+/** 批次详情（批次 + 明细）。 */
+export interface TestBatchDetail extends TestRunBatch {
+  items: TestRunBatchItem[]
+}
+
+/** 批量执行入参（嵌套结构走 serde 默认 snake_case）。 */
+export interface RunTestBatchArgs {
+  project_id: string
+  /** 套件全量执行入口（与 scenario_ids / folder_id 三选一）。 */
+  suite_id?: string | null
+  /** 手动勾选场景（保持传入顺序）。 */
+  scenario_ids?: string[]
+  /** 文件夹内全部场景执行（含子目录）。 */
+  folder_id?: string | null
+  environment_id?: string | null
+  mode?: TestBatchMode
+  concurrency?: number | null
+  failure_policy?: TestFailurePolicy
+  retry_count?: number | null
+  /** 跳过套件里被禁用的场景（默认 true；跳过项仍出现在报告里）。 */
+  skip_disabled?: boolean
+  /** 重跑来源批次（失败重试 / 整批重跑）。 */
+  parent_batch_id?: string | null
+  /** 套件级变量上下文：串行时前一个场景提取的变量传入下一个场景。 */
+  pass_vars?: boolean
+}
+
+/** 批次进度事件负载（事件 `miyo:test-batch-progress`）。 */
+export interface TestBatchProgressEvent {
+  batch_id: string
+  status: string
+  total: number
+  done: number
+  passed: number
+  failed: number
+  skipped: number
+  cancelled: number
+  running: number
+  /** 当前正在执行的场景（逐项事件里与 item 同时出现）。 */
+  current?: {
+    item_id: string
+    scenario_id: string
+    scenario_name: string
+  } | null
+  /** 状态变化的明细（批次汇总事件为 null）。 */
+  item?: TestRunBatchItem | null
+}
+
+/** 删除场景目录时的场景处理策略：仅空目录 / 场景移到未分类 / 连同场景删除。 */
+export type ScenarioFolderDeleteMode = 'empty' | 'keep' | 'cascade'
+
+/** 目录删除结果（Rust `FolderDeleteOutcome`）。 */
+export interface ScenarioFolderDeleteOutcome {
+  deletedFolders: number
+  movedScenarios: number
+  deletedScenarios: number
 }
 
 // TestCase 同上：assertions / extractors 是 miyo-test 方言 JSON 透传，
@@ -1641,4 +1922,73 @@ export interface JavaBeanInfo {
   proxy?: boolean
   proxy_kind?: string
   error?: string
+}
+
+// ---------------------------------------------------------------------------
+// Java 项目级资产（目录 + 已保存方法，0041_java_assets）
+// ---------------------------------------------------------------------------
+
+/** Java 方法目录（归属 Miyo Project）。 */
+export interface JavaFolder {
+  id: string
+  project_id: string
+  parent_id?: string | null
+  name: string
+  sort_order: number
+  created_at: string
+  updated_at: string
+}
+
+/** 已保存的 Java 方法（定义与运行时进程/Endpoint 解耦）。 */
+export interface SavedJavaMethod {
+  id: string
+  project_id: string
+  folder_id?: string | null
+  name: string
+  description: string
+  sort_order: number
+  class_name: string
+  method_id: string
+  method_name: string
+  method_signature: string
+  return_type: string
+  return_generic: string
+  static_method: boolean
+  params: JavaParamInfo[]
+  param_types: string[]
+  instance_kind: 'auto' | 'static' | 'bean' | 'new'
+  bean_name?: string | null
+  default_args: unknown
+  timeout_ms?: number | null
+  target_mode: 'attach' | 'runtime'
+  target_hint: string
+  last_run_status?: string | null
+  last_run_at?: string | null
+  created_at: string
+  updated_at: string
+}
+
+/** 执行已保存 Java 方法的覆盖参数。 */
+export interface RunSavedJavaMethodArgs {
+  pid?: number | null
+  javaProjectId?: string | null
+  arguments?: unknown
+  instanceKind?: 'auto' | 'static' | 'bean' | 'new' | null
+  newConsent?: boolean
+  timeoutMs?: number | null
+  environmentId?: string | null
+}
+
+/** 批量调整 Java 目录父级与排序补丁。 */
+export interface JavaFolderOrderPatch {
+  id: string
+  parent_id: string | null
+  sort_order: number
+}
+
+/** 批量调整已保存 Java 方法所属目录与排序补丁。 */
+export interface JavaMethodOrderPatch {
+  id: string
+  folder_id: string | null
+  sort_order: number
 }
