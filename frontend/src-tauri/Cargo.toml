@@ -37,7 +37,7 @@ miyo-storage = { path = "../../crates/miyo-storage" }
 rfd = "0.18"
 
 [target.'cfg(target_os = "windows")'.dependencies]
-windows-version = "0.1"
+windows-version = "0.100"
 windows-sys = { version = "0.59", features = [
     "Win32_UI_WindowsAndMessaging",
     "Win32_System_Com",
