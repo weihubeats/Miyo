@@ -230,6 +230,7 @@ provide(JAVA_TREE_CTX, {
         :model-value="activeProjectId ?? ''"
         :options="projectOptions"
         size="sm"
+        pop-auto-width
         :placeholder="t('java3.projectSelect')"
         data-testid="java-assets-project-select"
         @update:model-value="(v: string | number | null) => emit('update:activeProjectId', v ? String(v) : null)"
@@ -323,6 +324,10 @@ provide(JAVA_TREE_CTX, {
 }
 .jst-project {
   flex-shrink: 0;
+}
+/* 选择器铺满侧栏，关闭态也能放下「团队 · 项目」这类长名称 */
+.jst-project :deep(.cs) {
+  width: 100%;
 }
 .jst-toolbar {
   display: flex;

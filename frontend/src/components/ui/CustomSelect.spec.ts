@@ -65,6 +65,16 @@ describe('CustomSelect：下拉行为', () => {
     wide.unmount()
   })
 
+  it('popAutoWidth 弹层按最长选项撑开，不再锁死在触发器宽度', async () => {
+    const wrapper = mountSelect({ modelValue: '', popAutoWidth: true })
+    await wrapper.find('.cs-trigger').trigger('click')
+    await nextTick()
+    const pop = document.querySelector('.cs-pop') as HTMLElement
+    expect(pop.style.width).toBe('max-content')
+    expect(pop.classList.contains('fit')).toBe(true)
+    wrapper.unmount()
+  })
+
   it('选项带 title，截断的长标签悬停可查看全文', async () => {
     const wrapper = mountSelect({ modelValue: '' })
     await wrapper.find('.cs-trigger').trigger('click')

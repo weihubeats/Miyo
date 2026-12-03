@@ -814,6 +814,7 @@ const modeOptions = computed(() => [
           :model-value="runtimeStore.activeProjectId ?? ''"
           :options="projectOptions"
           size="sm"
+          pop-auto-width
           :placeholder="t('java.projectSelect')"
           data-testid="java-project-select"
           @update:model-value="(v: string | number | null) => (runtimeStore.activeProjectId = v ? String(v) : null)"

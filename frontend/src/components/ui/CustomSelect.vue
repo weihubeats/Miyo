@@ -42,7 +42,7 @@ const props = withDefaults(
     popClass?: string
     /** 弹窗最小宽度（px）：触发器太窄时（如请求栏模块选择）保证选项可读，默认跟触发器等宽。 */
     popMinWidth?: number
-    /** 弹层宽度随内容自适应（w-auto，不窄于触发器/popMinWidth）：长文案选项（如 JavaScript）不再被触发器宽度截断。 */
+    /** 弹层宽度随内容自适应（max-content，不窄于触发器/popMinWidth）：长文案选项不再被触发器宽度截断。 */
     popAutoWidth?: boolean
   }>(),
   { modelValue: null, placeholder: '', disabled: false, size: 'md', popClass: '', popMinWidth: 0, popAutoWidth: false },
@@ -65,7 +65,7 @@ const open = ref(false)
 const highlight = ref(-1)
 const triggerEl = ref<HTMLButtonElement | null>(null)
 const popupEl = ref<HTMLDivElement | null>(null)
-const pos = ref<{ left: number; top: number; width: number | 'auto'; minWidth: number; up: boolean }>({
+const pos = ref<{ left: number; top: number; width: number | 'max-content'; minWidth: number; up: boolean }>({
   left: 0,
   top: 0,
   width: 0,
@@ -114,8 +114,8 @@ function measure(): void {
   pos.value = {
     left,
     top: up ? rect.top - height - 4 : rect.bottom + 4,
-    // auto 模式：宽度随内容（w-auto），不窄于触发器——长选项文案不再截断
-    width: props.popAutoWidth ? 'auto' : minW,
+    // auto 模式：宽度按最长选项撑开（max-content），不窄于触发器——长选项文案不再截断
+    width: props.popAutoWidth ? 'max-content' : minW,
     minWidth: minW,
     up,
   }
@@ -257,7 +257,7 @@ defineExpose({ close })
       @click="open ? close() : openPopup()"
       @keydown="onKeydown"
     >
-      <span class="cs-value" :class="{ 'is-empty': !displayLabel }">
+      <span class="cs-value" :class="{ 'is-empty': !displayLabel }" :title="displayLabel || undefined">
         <slot name="display" :label="displayLabel" :selected="options[selectedIndex] ?? null">
           {{ displayLabel || effectivePlaceholder }}
         </slot>
@@ -270,11 +270,11 @@ defineExpose({ close })
         v-if="open"
         ref="popupEl"
         class="cs-pop"
-        :class="[popClass, { up: pos.up }]"
+        :class="[popClass, { up: pos.up, fit: popAutoWidth }]"
         :style="{
           left: `${pos.left}px`,
           top: `${pos.top}px`,
-          width: pos.width === 'auto' ? 'auto' : `${pos.width}px`,
+          width: typeof pos.width === 'number' ? `${pos.width}px` : pos.width,
           minWidth: `${pos.minWidth}px`,
         }"
         role="listbox"
@@ -493,6 +493,16 @@ defineExpose({ close })
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+/* 按内容撑开时，选项文本不再被 flex 收缩成省略号；超长仍受视口上限约束。
+   行本身保持拉满弹层，勾选留在行尾。 */
+.cs-pop.fit .cs-opt {
+  overflow: visible;
+}
+.cs-pop.fit .cs-opt-label {
+  flex: none;
+  width: max-content;
+  max-width: calc(100vw - 64px);
 }
 
 @keyframes cs-in {
