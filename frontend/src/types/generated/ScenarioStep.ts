@@ -57,6 +57,7 @@ overrides?: JsonValue | null,
  */
 retry?: StepRetry | null, 
 /**
- * 分支分组（同一场景里的平行链路）。空 = 共享步骤，按组运行时仍执行。
+ * 分支分组（同一场景里的平行链路，如「新卡 / 钱包」）。
+ * 空 = 共享步骤：按 `groups` 过滤运行时仍会执行。
  */
 group?: string | null, };
