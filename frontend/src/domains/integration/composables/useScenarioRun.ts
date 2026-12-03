@@ -15,7 +15,6 @@
  * 留在宿主的视图层：Sortable 拖拽、locateStep、historyMenu DOM 锚点经 options 传入。
  */
 import { computed, ref, type ComputedRef } from 'vue'
-import type { useWorkspaceStore } from '@/stores/workspace'
 import type { useMiyoApi } from '@/composables/useMiyoApi'
 import type { useToast } from '@/composables/useToast'
 import type {
@@ -81,7 +80,8 @@ export interface BuiltRunStep {
 }
 
 export interface UseScenarioRunOptions {
-  store: ReturnType<typeof useWorkspaceStore>
+  // 运行时只读当前环境 id。按这个字段收，Pinia 4 的 setup store 才能从别的 store 传进来。
+  store: { activeEnvId: string | null }
   api: ReturnType<typeof useMiyoApi>
   toast: ReturnType<typeof useToast>
   /** 文案函数（组件 setup 内的 locale.t）。 */
