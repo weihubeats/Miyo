@@ -352,8 +352,6 @@ pub struct ScenarioStepDetail {
     pub enabled: bool,
     pub extract: serde_json::Value,
     pub assertions: serde_json::Value,
-    /// 生效请求规格（头 / Body / 认证形态），写脚本时照抄。
-    pub request: RequestSpec,
     /// 执行控制（保存后原样读回——此前 get_scenario 不回显这些字段，
     /// AI 写完 waitMs / loop / condition 后读不到，误判为被静默丢弃，issue #156）。
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -366,6 +364,12 @@ pub struct ScenarioStepDetail {
     pub parallel: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub overrides: Option<serde_json::Value>,
+    /// 分支分组（按组运行时用来区分平行链路）。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub group: Option<String>,
+    /// 生效请求规格。`includeEndpointSnapshot=false` 时省略，避免 15 步场景把每个接口的完整快照塞进上下文。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub request: Option<RequestSpec>,
 }
 
 /// GET `/agent/scenarios/{id}` 详情。
@@ -409,6 +413,15 @@ pub struct CreateScenarioRequest {
     /// 完整步骤列表（引擎或 AI 方言；提供时优先于 endpointIds）。
     #[serde(default)]
     pub steps: Option<Vec<serde_json::Value>>,
+    /// 前置步骤（主步骤之前；失败则主步骤跳过）。
+    #[serde(default)]
+    pub setup: Option<Vec<serde_json::Value>>,
+    /// 清理步骤（主步骤结束后，失败时仍尽量执行）。
+    #[serde(default)]
+    pub teardown: Option<Vec<serde_json::Value>>,
+    /// 缺省 true。
+    #[serde(default, rename = "teardownEnabled")]
+    pub teardown_enabled: Option<bool>,
 }
 
 /// POST `/agent/scenarios` 响应体。
@@ -532,6 +545,36 @@ pub struct RunScenarioRequest {
     /// 同一步骤循环重试共用一键——AI 重试不会重复下单。
     #[serde(default, rename = "autoIdempotency")]
     pub auto_idempotency: bool,
+    /// 只跑这些 0-based 步骤。与 `startFromStep` / `groups` 同时给出时取交集。
+    #[serde(default, alias = "step_indices")]
+    pub step_indices: Option<Vec<usize>>,
+    /// 从该步（含）跑到末尾。前面的步骤记为 skipped，不发请求。
+    #[serde(default, alias = "start_from_step")]
+    pub start_from_step: Option<usize>,
+    /// 只跑这些分支（步骤 `group`）。未标 group 的共享步骤仍执行。
+    #[serde(default)]
+    pub groups: Option<Vec<String>>,
+    /// 把某次运行落库的变量池注入本次（显式 `variables` 优先）。
+    /// 脱敏占位符不会注入。用于修完后一步、复用已有 orderNo 而不重下单。
+    #[serde(
+        default,
+        alias = "reuse_variables_from_run_id",
+        rename = "reuseVariablesFromRunId"
+    )]
+    pub reuse_variables_from_run_id: Option<String>,
+    /// 是否执行场景的 setup / teardown。缺省：全量运行为 true；
+    /// 指定了 stepIndices / startFromStep / reuseVariablesFromRunId 时为 false
+    ///（续跑不应再走会创建数据的前置）。
+    #[serde(default, alias = "include_lifecycle", rename = "includeLifecycle")]
+    pub include_lifecycle: Option<bool>,
+    /// 响应是否内联每步 body 预览。缺省 true（HTTP 兼容）；MCP 默认传 false，
+    /// 详情用 get_step_result 按需拉取。
+    #[serde(
+        default = "default_true",
+        alias = "include_body",
+        rename = "includeBody"
+    )]
+    pub include_body: bool,
 }
 
 fn default_true() -> bool {
@@ -544,6 +587,12 @@ fn default_true() -> bool {
 pub struct ScenarioStepRunResult {
     /// 启用步骤 0-based 位次（与结果数组下标一致）。
     pub index: usize,
+    /// 步骤自己的名字（分支里多次复用同一接口时用来区分）。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub step_name: Option<String>,
+    /// 分支分组。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub group: Option<String>,
     pub endpoint_name: String,
     pub method: String,
     /// 渲染变量后的实际 URL；发送失败时为 null。
@@ -555,8 +604,10 @@ pub struct ScenarioStepRunResult {
     pub assertion_failures: Vec<String>,
     /// 本步提取到的链路变量。
     pub extracted: std::collections::HashMap<String, String>,
-    /// 响应正文预览（超 [`STEP_BODY_LIMIT`] 截断）。
+    /// 响应正文预览（超 [`STEP_BODY_LIMIT`] 截断）。`includeBody=false` 时省略。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub body_preview: Option<String>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub body_truncated: bool,
     pub error: Option<String>,
     /// 执行阶段（None = 主步骤；"setup" / "teardown"）。
@@ -918,6 +969,37 @@ async fn resolve_project_read(
     }
 }
 
+/// 把 MCP / AI 方言步骤数组归一成引擎步骤，并校验引用接口属于本项目。
+async fn normalize_incoming_steps(
+    db: &SqlitePool,
+    project_id: uuid::Uuid,
+    raw_steps: &[serde_json::Value],
+    label: &str,
+) -> Result<Vec<ScenarioStep>, (StatusCode, Json<ApiErrorBody>)> {
+    let mut out = Vec::with_capacity(raw_steps.len());
+    for (i, raw) in raw_steps.iter().enumerate() {
+        let step = normalize_step_json(raw).map_err(|e| {
+            api_error(miyo_core::AppError::Validation(format!(
+                "{label}第 {} 步无效：{e}",
+                i + 1
+            )))
+        })?;
+        if let Some(ep_id) = step.endpoint_id {
+            match repo::get_endpoint(db, ep_id).await {
+                Ok(ep) if ep.project_id == project_id => {}
+                _ => {
+                    return Err(api_error(miyo_core::AppError::Validation(format!(
+                        "{label}第 {} 步引用的接口 {ep_id} 不存在或不属于本项目",
+                        i + 1
+                    ))))
+                }
+            }
+        }
+        out.push(step);
+    }
+    Ok(out)
+}
+
 /// POST `/agent/scenarios`：新建场景（可带初始步骤）。
 ///
 /// 写路径：`projectId` 缺省时沿用「唯一项目自动选中」，多项目报错列候选，
@@ -957,35 +1039,20 @@ async fn create_scenario_handler(
     let now = chrono::Utc::now();
     // 步骤来源：steps（完整定义，AI 方言或引擎形状）优先；否则 endpointIds 顺序引用。
     let steps: Vec<ScenarioStep> = match &body.steps {
-        Some(raw_steps) => {
-            let mut out = Vec::with_capacity(raw_steps.len());
-            for (i, raw) in raw_steps.iter().enumerate() {
-                let step = normalize_step_json(raw).map_err(|e| {
-                    api_error(miyo_core::AppError::Validation(format!(
-                        "第 {} 步无效：{e}",
-                        i + 1
-                    )))
-                })?;
-                if let Some(ep_id) = step.endpoint_id {
-                    match repo::get_endpoint(&state.db, ep_id).await {
-                        Ok(ep) if ep.project_id == project.id => {}
-                        _ => {
-                            return Err(api_error(miyo_core::AppError::Validation(format!(
-                                "第 {} 步引用的接口 {ep_id} 不存在或不属于本项目",
-                                i + 1
-                            ))))
-                        }
-                    }
-                }
-                out.push(step);
-            }
-            out
-        }
+        Some(raw_steps) => normalize_incoming_steps(&state.db, project.id, raw_steps, "").await?,
         None => body
             .endpoint_ids
             .iter()
             .map(|id| ScenarioStep::referenced(*id))
             .collect(),
+    };
+    let setup = match &body.setup {
+        Some(rows) => normalize_incoming_steps(&state.db, project.id, rows, "setup ").await?,
+        None => Vec::new(),
+    };
+    let teardown = match &body.teardown {
+        Some(rows) => normalize_incoming_steps(&state.db, project.id, rows, "teardown ").await?,
+        None => Vec::new(),
     };
     // sort_order 接在该项目现有场景之后，列表里排在末尾（与手动新建一致）。
     let sort_order = repo::list_scenarios(&state.db, project.id)
@@ -993,9 +1060,9 @@ async fn create_scenario_handler(
         .map_err(api_error)?
         .len() as i64;
     let scenario = Scenario {
-        setup: Vec::new(),
-        teardown: Vec::new(),
-        teardown_enabled: true,
+        setup,
+        teardown,
+        teardown_enabled: body.teardown_enabled.unwrap_or(true),
         data_sets: Vec::new(),
         id: uuid::Uuid::new_v4(),
         project_id: project.id,
@@ -1049,9 +1116,18 @@ async fn list_scenarios_handler(
     ))
 }
 
+#[derive(Debug, serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct ScenarioDetailQuery {
+    /// 缺省 true：HTTP 旧客户端仍拿到完整请求规格。MCP 默认传 false。
+    #[serde(default = "default_true")]
+    include_endpoint_snapshot: bool,
+}
+
 async fn get_scenario_handler(
     State(state): State<AgentState>,
     AxumPath(id): AxumPath<uuid::Uuid>,
+    Query(q): Query<ScenarioDetailQuery>,
 ) -> ApiResult<ScenarioDetail> {
     ensure_tool_allowed(&state, "get_scenario").await?;
     let scenario = repo::get_scenario(&state.db, id).await.map_err(api_error)?;
@@ -1110,12 +1186,13 @@ async fn get_scenario_handler(
             enabled: step.enabled,
             extract: step.extract.clone(),
             assertions: step.assertions.clone(),
-            request,
+            request: q.include_endpoint_snapshot.then_some(request),
             condition: step.condition.clone(),
             r#loop: step.r#loop.clone(),
             wait_ms: step.wait_ms,
             parallel: step.parallel,
             overrides: step.overrides.clone(),
+            group: step.group.clone(),
         });
     }
     let project = repo::get_project(&state.db, scenario.project_id)
@@ -1554,6 +1631,109 @@ const SCENARIO_TOTAL_TIMEOUT: std::time::Duration = std::time::Duration::from_se
 /// 落运行历史（响应正文 64KB 截断保留，run_id 即历史行 id）。
 /// `cancel`：外部取消令牌（异步运行的注册表句柄；None = 内部新建，
 /// 仅服务总超时 watchdog）。
+fn validate_step_filter(len: usize, req: &RunScenarioRequest) -> Result<(), miyo_core::AppError> {
+    if let Some(start) = req.start_from_step {
+        if start >= len {
+            return Err(miyo_core::AppError::Validation(format!(
+                "startFromStep {start} 超出步骤范围（共 {len} 步，0-based）"
+            )));
+        }
+    }
+    if let Some(indices) = &req.step_indices {
+        for idx in indices {
+            if *idx >= len {
+                return Err(miyo_core::AppError::Validation(format!(
+                    "stepIndices 含越界位次 {idx}（共 {len} 步，0-based）"
+                )));
+            }
+        }
+    }
+    Ok(())
+}
+
+/// 未标 group 的步骤是共享步骤：按组过滤时仍然执行。
+fn step_is_selected(idx: usize, group: Option<&str>, req: &RunScenarioRequest) -> bool {
+    if let Some(indices) = &req.step_indices {
+        if !indices.is_empty() && !indices.contains(&idx) {
+            return false;
+        }
+    }
+    if let Some(start) = req.start_from_step {
+        if idx < start {
+            return false;
+        }
+    }
+    if let Some(groups) = &req.groups {
+        let wanted: Vec<&str> = groups
+            .iter()
+            .map(|g| g.trim())
+            .filter(|g| !g.is_empty())
+            .collect();
+        if !wanted.is_empty() {
+            match group.map(str::trim).filter(|g| !g.is_empty()) {
+                None => {}
+                Some(g) if wanted.iter().any(|w| w.eq_ignore_ascii_case(g)) => {}
+                Some(_) => return false,
+            }
+        }
+    }
+    true
+}
+
+/// 指定位次或复用上次变量 = 续跑。续跑默认不执行 setup/teardown。
+fn include_lifecycle(req: &RunScenarioRequest) -> bool {
+    if let Some(v) = req.include_lifecycle {
+        return v;
+    }
+    let partial = req.step_indices.as_ref().is_some_and(|v| !v.is_empty())
+        || req.start_from_step.is_some()
+        || req
+            .reuse_variables_from_run_id
+            .as_ref()
+            .is_some_and(|s| !s.trim().is_empty());
+    !partial
+}
+
+/// 显式 variables 覆盖上次运行的变量；脱敏占位符不注入。
+async fn reused_variables(
+    state: &AgentState,
+    scenario_id: uuid::Uuid,
+    req: &RunScenarioRequest,
+) -> Result<Option<std::collections::HashMap<String, String>>, miyo_core::AppError> {
+    let mut extra = req.variables.clone().unwrap_or_default();
+    let Some(raw) = req
+        .reuse_variables_from_run_id
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+    else {
+        return Ok((!extra.is_empty()).then_some(extra));
+    };
+    let run_id = uuid::Uuid::parse_str(raw).map_err(|_| {
+        miyo_core::AppError::Validation("reuseVariablesFromRunId 不是合法 UUID".into())
+    })?;
+    let prev = repo::get_scenario_run(&state.db, run_id)
+        .await?
+        .ok_or_else(|| miyo_core::AppError::NotFound(format!("运行（{run_id}）")))?;
+    if prev.scenario_id != scenario_id {
+        return Err(miyo_core::AppError::Validation(
+            "reuseVariablesFromRunId 不属于当前场景".into(),
+        ));
+    }
+    let stored: std::collections::HashMap<String, String> =
+        serde_json::from_str(&prev.variables_json).unwrap_or_default();
+    let mut merged = std::collections::HashMap::new();
+    for (k, v) in stored {
+        if !miyo_sync::redact::is_placeholder(&v) {
+            merged.insert(k, v);
+        }
+    }
+    for (k, v) in extra.drain() {
+        merged.insert(k, v);
+    }
+    Ok(Some(merged))
+}
+
 async fn execute_scenario(
     state: &AgentState,
     scenario_id: uuid::Uuid,
@@ -1563,13 +1743,10 @@ async fn execute_scenario(
     matrix: Option<serde_json::Value>,
 ) -> Result<RunScenarioResult, miyo_core::AppError> {
     let scenario = repo::get_scenario(&state.db, scenario_id).await?;
-    let vars = merged_variables(
-        &state.db,
-        scenario.project_id,
-        req.environment_id,
-        req.variables.clone(),
-    )
-    .await?;
+    validate_step_filter(scenario.steps.len(), &req)?;
+    let injected = reused_variables(state, scenario_id, &req).await?;
+    let vars =
+        merged_variables(&state.db, scenario.project_id, req.environment_id, injected).await?;
     let global_params = repo::get_global_params(&state.db).await?;
 
     // 物化步骤（与 Tauri 命令 run_scenario 同口径：全局参数补缺 +
@@ -1682,7 +1859,7 @@ async fn execute_scenario(
                     condition_json: step.condition.clone(),
                     loop_json: step.r#loop.clone(),
                     retry: step.retry.clone(),
-                    enabled: step.enabled,
+                    enabled: step.enabled && step_is_selected(idx, step.group.as_deref(), &req),
                     wait_ms: step.wait_ms,
                     parallel: step.parallel,
                     overrides_json: step.overrides.clone(),
@@ -1697,9 +1874,15 @@ async fn execute_scenario(
         );
     }
     if steps.iter().all(|s| !s.enabled) {
-        return Err(miyo_core::AppError::Validation(
-            "场景没有启用中的步骤".into(),
-        ));
+        let why = if req.step_indices.is_some()
+            || req.start_from_step.is_some()
+            || req.groups.as_ref().is_some_and(|g| !g.is_empty())
+        {
+            "没有匹配 stepIndices / startFromStep / groups 的启用步骤"
+        } else {
+            "场景没有启用中的步骤"
+        };
+        return Err(miyo_core::AppError::Validation(why.into()));
     }
     // 生命周期步骤物化（与主步骤同口径：变量渲染 / 全局参数 / 断言解析）。
     async fn materialize_lifecycle(
@@ -1833,6 +2016,11 @@ async fn execute_scenario(
         &vars,
     )
     .await?;
+    // 指定步骤续跑默认不跑 setup/teardown：前置往往会再创建订单。
+    if !include_lifecycle(&req) {
+        setup_steps.clear();
+        teardown_steps.clear();
+    }
     // 写操作 + 重试 → 步骤级幂等键（含 teardown：防重复清理副作用）。
     let idem_prefix = run_id.to_string();
     miyo_test::runner::apply_retry_idempotency(&mut steps, &idem_prefix);
@@ -1917,9 +2105,30 @@ async fn execute_scenario(
         };
         // 返回体脱敏：URL query / 提取值（链路变量常含 token）/ body 预览
         // （JSON 敏感字段）不进 AI 上下文。
-        let body_preview = body_preview.map(|b| miyo_sync::redact::redact_json_text(&b).0);
+        let body_preview = if req.include_body {
+            body_preview.map(|b| miyo_sync::redact::redact_json_text(&b).0)
+        } else {
+            None
+        };
+        let index = r.step_index.unwrap_or_default();
+        let (step_name, group) = scenario
+            .steps
+            .get(index)
+            .map(|s| {
+                (
+                    Some(
+                        s.display_name()
+                            .unwrap_or(r.endpoint_name.as_str())
+                            .to_string(),
+                    ),
+                    s.group.clone(),
+                )
+            })
+            .unwrap_or((None, None));
         step_results.push(ScenarioStepRunResult {
-            index: r.step_index.unwrap_or_default(),
+            index,
+            step_name,
+            group,
             endpoint_name: r.endpoint_name.clone(),
             method: r.method.clone(),
             url: r.url.as_ref().map(|u| redact_url(u)),
@@ -1937,7 +2146,7 @@ async fn execute_scenario(
                 .collect(),
             extracted: redact_vars(&r.extracted),
             body_preview,
-            body_truncated,
+            body_truncated: req.include_body && body_truncated,
             error: r
                 .request_error
                 .as_deref()
@@ -2051,8 +2260,12 @@ async fn execute_scenario(
         // 明文返回即把凭据送进模型上下文。
         variables: redact_vars(&result.variables),
         steps: step_results,
-        setup_results: phase_summaries(&result.setup_results),
-        teardown_results: phase_summaries(&result.teardown_results),
+        setup_results: phase_summaries(&result.setup_results, &scenario.setup, req.include_body),
+        teardown_results: phase_summaries(
+            &result.teardown_results,
+            &scenario.teardown,
+            req.include_body,
+        ),
     })
 }
 
@@ -2073,18 +2286,42 @@ fn retry_log_summary(a: &miyo_test::runner::RetryAttempt) -> String {
 }
 
 /// 生命周期结果摘要（setup / teardown 行：脱敏口径与主步骤一致）。
-fn phase_summaries(rows: &[miyo_test::runner::EndpointResult]) -> Vec<ScenarioStepRunResult> {
+fn phase_summaries(
+    rows: &[miyo_test::runner::EndpointResult],
+    defined: &[ScenarioStep],
+    include_body: bool,
+) -> Vec<ScenarioStepRunResult> {
     rows.iter()
         .map(|r| {
-            let (body_preview, body_truncated) = match &r.response {
-                Some(resp) => {
-                    let (b, t) = truncate_utf8(&resp.body, STEP_BODY_LIMIT);
-                    (Some(miyo_sync::redact::redact_json_text(&b).0), t)
+            let (body_preview, body_truncated) = if include_body {
+                match &r.response {
+                    Some(resp) => {
+                        let (b, t) = truncate_utf8(&resp.body, STEP_BODY_LIMIT);
+                        (Some(miyo_sync::redact::redact_json_text(&b).0), t)
+                    }
+                    None => (None, false),
                 }
-                None => (None, false),
+            } else {
+                (None, false)
             };
+            let index = r.step_index.unwrap_or_default();
+            let (step_name, group) = defined
+                .get(index)
+                .map(|s| {
+                    (
+                        Some(
+                            s.display_name()
+                                .unwrap_or(r.endpoint_name.as_str())
+                                .to_string(),
+                        ),
+                        s.group.clone(),
+                    )
+                })
+                .unwrap_or((None, None));
             ScenarioStepRunResult {
-                index: r.step_index.unwrap_or_default(),
+                index,
+                step_name,
+                group,
                 endpoint_name: r.endpoint_name.clone(),
                 method: r.method.clone(),
                 url: r.url.as_ref().map(|u| redact_url(u)),
@@ -2660,6 +2897,14 @@ pub fn build_router(state: AgentState) -> Router {
             post(execute_endpoint_handler),
         )
         .route("/agent/scenarios/{id}/run", post(run_scenario_handler))
+        .route(
+            "/agent/scenarios/{id}/preview",
+            post(preview_scenario_handler),
+        )
+        .route(
+            "/agent/scenarios/{id}/runs",
+            get(list_scenario_runs_handler),
+        )
         .route("/agent/curl", post(import_curl_handler))
         .route(
             "/agent/scenarios",
@@ -2820,15 +3065,61 @@ pub async fn start_at(
 /// operator 映射：equals→eq、notEquals→neq、contains、notContains→not_contains、
 /// greaterThan→gt、greaterThanOrEquals→gte、lessThan→lt、lessThanOrEquals→lte、
 /// exists、notExists→not_exists、matches（正则）。
+/// 步骤对象允许的键（camelCase / snake_case / `get_scenario` 回读别名）。
+/// 未列出的键直接拒绝，避免 `stepName` 这类别名被静默丢成空步骤名。
+const STEP_KEYS: &[&str] = &[
+    "name",
+    "stepName",
+    "step_name",
+    "enabled",
+    "extract",
+    "extractors",
+    "assertions",
+    "request",
+    "endpointId",
+    "endpoint_id",
+    "condition",
+    "loop",
+    "repeat",
+    "waitMs",
+    "wait_ms",
+    "parallel",
+    "overrides",
+    "group",
+    "retry",
+    "javaInvocation",
+    "java_invocation",
+];
+
 pub(crate) fn normalize_step_json(v: &serde_json::Value) -> Result<ScenarioStep, String> {
-    if !v.is_object() {
-        return Err("步骤必须是对象".into());
+    let obj = v.as_object().ok_or_else(|| "步骤必须是对象".to_string())?;
+    let unknown: Vec<&str> = obj
+        .keys()
+        .filter(|k| !STEP_KEYS.contains(&k.as_str()))
+        .map(String::as_str)
+        .collect();
+    if !unknown.is_empty() {
+        return Err(format!(
+            "步骤含未识别字段 {}。步骤名请用 name（get_scenario 返回的 stepName 也可）；overrides.headers 用 [{{\"key\",\"value\",\"enabled\"}}] 或 {{\"头名\":\"值\"}}",
+            unknown.join("、")
+        ));
     }
     let get = |k: &str| v.get(k);
 
-    // ---- 名称 / 启用 ----
-    let name = get("name").and_then(|x| x.as_str()).map(str::to_string);
+    // ---- 名称 / 启用（stepName 是 get_scenario 的回读字段，与 name 等价）----
+    let name = get("name")
+        .or_else(|| get("stepName"))
+        .or_else(|| get("step_name"))
+        .and_then(|x| x.as_str())
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(str::to_string);
     let enabled = get("enabled").and_then(|x| x.as_bool()).unwrap_or(true);
+    let group = get("group")
+        .and_then(|x| x.as_str())
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(str::to_string);
 
     // ---- 提取：extract（引擎形状）或 extractors（AI 方言）；缺省 = 空数组
     //（引擎 TestSpec 要求序列形状，Null 会在运行期解析失败）----
@@ -2890,6 +3181,7 @@ pub(crate) fn normalize_step_json(v: &serde_json::Value) -> Result<ScenarioStep,
                 .unwrap_or("response.status");
             let operator = a
                 .get("operator")
+                .or_else(|| a.get("op"))
                 .and_then(|x| x.as_str())
                 .unwrap_or("equals");
             let op = match operator {
@@ -2983,9 +3275,20 @@ pub(crate) fn normalize_step_json(v: &serde_json::Value) -> Result<ScenarioStep,
         ),
         _ => None,
     };
-    if request.is_none() && endpoint_id.is_none() {
+    let java_invocation = match get("javaInvocation").or_else(|| get("java_invocation")) {
+        Some(j) if !j.is_null() => Some(
+            serde_json::from_value::<miyo_core::model::ScenarioJavaInvocation>(j.clone())
+                .map_err(|e| format!("javaInvocation 无效：{e}"))?,
+        ),
+        _ => None,
+    };
+    if request.is_none() && endpoint_id.is_none() && java_invocation.is_none() {
         return Err("步骤既无 request（内联请求）也无 endpointId（接口引用）".into());
     }
+    let overrides = match get("overrides") {
+        Some(ov) if !ov.is_null() => Some(normalize_overrides(ov)?),
+        _ => None,
+    };
 
     // ---- 执行控制（条件 / 循环 / 等待 / 并行）----
     let condition = match get("condition") {
@@ -3008,6 +3311,14 @@ pub(crate) fn normalize_step_json(v: &serde_json::Value) -> Result<ScenarioStep,
         .map(|w| w.min(miyo_test::config::StepLoop::MAX_INTERVAL_MS));
     let parallel = get("parallel").and_then(|x| x.as_bool()).unwrap_or(false);
 
+    let retry = match get("retry") {
+        Some(r) if !r.is_null() => Some(
+            serde_json::from_value::<miyo_core::model::StepRetry>(r.clone())
+                .map_err(|e| format!("retry 无效：{e}"))?,
+        ),
+        _ => None,
+    };
+
     Ok(ScenarioStep {
         endpoint_id,
         enabled,
@@ -3015,14 +3326,111 @@ pub(crate) fn normalize_step_json(v: &serde_json::Value) -> Result<ScenarioStep,
         assertions,
         name,
         request,
-        java_invocation: None,
+        java_invocation,
         condition: condition.map(|c| serde_json::to_value(c).unwrap_or(serde_json::Value::Null)),
         r#loop: r#loop.map(|l| serde_json::to_value(l).unwrap_or(serde_json::Value::Null)),
         wait_ms,
         parallel,
-        retry: None,
-        overrides: get("overrides").cloned().filter(|v| v.is_object()),
+        retry,
+        overrides,
+        group,
     })
+}
+
+/// `overrides` 归一：KV 字段接受行数组或 `{名: 值}`；body 接受字符串或 BodySpec。
+/// 未知键拒绝，避免写了 headers 却因形状不对被运行期悄悄忽略。
+fn normalize_overrides(v: &serde_json::Value) -> Result<serde_json::Value, String> {
+    let obj = v
+        .as_object()
+        .ok_or_else(|| "overrides 必须是对象".to_string())?;
+    let mut out = serde_json::Map::new();
+    for (key, val) in obj {
+        match key.as_str() {
+            "url" => {
+                let s = val
+                    .as_str()
+                    .ok_or_else(|| "overrides.url 必须是字符串".to_string())?;
+                out.insert("url".into(), serde_json::Value::String(s.to_string()));
+            }
+            "params" | "headers" | "path_variables" | "pathVariables" => {
+                let stored = if key == "pathVariables" {
+                    "path_variables"
+                } else {
+                    key.as_str()
+                };
+                out.insert(stored.into(), normalize_override_kv(key, val)?);
+            }
+            "body" => {
+                out.insert("body".into(), normalize_override_body(val)?);
+            }
+            "timeout_ms" | "timeoutMs" => {
+                if !val.is_null() && val.as_u64().is_none() {
+                    return Err("overrides.timeoutMs 必须是非负整数（毫秒）".into());
+                }
+                out.insert("timeout_ms".into(), val.clone());
+            }
+            other => {
+                return Err(format!(
+                    "overrides 不认识字段「{other}」。支持 url / params / headers / pathVariables / body / timeoutMs"
+                ))
+            }
+        }
+    }
+    Ok(serde_json::Value::Object(out))
+}
+
+fn normalize_override_kv(
+    field: &str,
+    val: &serde_json::Value,
+) -> Result<serde_json::Value, String> {
+    if let Some(rows) = val.as_array() {
+        for (i, row) in rows.iter().enumerate() {
+            if row.get("key").and_then(|v| v.as_str()).is_none() {
+                return Err(format!(
+                    "overrides.{field}[{i}] 缺少 key。用 [{{\"key\",\"value\",\"enabled\"}}]，或对象 {{\"名\":\"值\"}}"
+                ));
+            }
+        }
+        return Ok(val.clone());
+    }
+    if let Some(map) = val.as_object() {
+        let rows: Vec<serde_json::Value> = map
+            .iter()
+            .map(|(k, v)| {
+                let value = match v {
+                    serde_json::Value::String(s) => s.clone(),
+                    other => other.to_string(),
+                };
+                serde_json::json!({"key": k, "value": value, "enabled": true})
+            })
+            .collect();
+        return Ok(serde_json::Value::Array(rows));
+    }
+    Err(format!(
+        "overrides.{field} 必须是 [{{\"key\",\"value\"}}] 或 {{\"名\":\"值\"}}"
+    ))
+}
+
+fn normalize_override_body(val: &serde_json::Value) -> Result<serde_json::Value, String> {
+    if val.is_null() {
+        return Ok(serde_json::Value::Null);
+    }
+    if let Some(raw) = val.as_str() {
+        let trimmed = raw.trim_start();
+        let mode = if trimmed.starts_with('{') || trimmed.starts_with('[') {
+            "json"
+        } else {
+            "text"
+        };
+        return Ok(serde_json::json!({"mode": mode, "raw": raw}));
+    }
+    if val.is_object() {
+        return Ok(val.clone());
+    }
+    Err(
+        "overrides.body 必须是字符串，或 BodySpec 对象（{\"mode\":\"json\",\"raw\":\"...\"}）"
+            .into(),
+    )
 }
 
 /// 环境摘要（列表用；不含变量明细）。
@@ -3152,6 +3560,12 @@ pub struct UpdateScenarioRequest {
     /// 步骤数组（引擎或 AI 方言，normalize_step_json 归一）；提供即整体替换。
     #[serde(default)]
     pub steps: Option<Vec<serde_json::Value>>,
+    #[serde(default)]
+    pub setup: Option<Vec<serde_json::Value>>,
+    #[serde(default)]
+    pub teardown: Option<Vec<serde_json::Value>>,
+    #[serde(default, rename = "teardownEnabled")]
+    pub teardown_enabled: Option<bool>,
 }
 
 #[derive(Debug, serde::Serialize, serde::Deserialize)]
@@ -3184,29 +3598,19 @@ async fn update_scenario_handler(
         scenario.category = c.trim().to_string();
     }
     if let Some(steps) = &body.steps {
-        let mut out = Vec::with_capacity(steps.len());
-        for (i, raw) in steps.iter().enumerate() {
-            let step = normalize_step_json(raw).map_err(|e| {
-                api_error(miyo_core::AppError::Validation(format!(
-                    "第 {} 步无效：{e}",
-                    i + 1
-                )))
-            })?;
-            // 引用式步骤校验归属。
-            if let Some(ep_id) = step.endpoint_id {
-                match repo::get_endpoint(&state.db, ep_id).await {
-                    Ok(ep) if ep.project_id == scenario.project_id => {}
-                    _ => {
-                        return Err(api_error(miyo_core::AppError::Validation(format!(
-                            "第 {} 步引用的接口 {ep_id} 不存在或不属于本项目",
-                            i + 1
-                        ))))
-                    }
-                }
-            }
-            out.push(step);
-        }
-        scenario.steps = out;
+        scenario.steps =
+            normalize_incoming_steps(&state.db, scenario.project_id, steps, "").await?;
+    }
+    if let Some(setup) = &body.setup {
+        scenario.setup =
+            normalize_incoming_steps(&state.db, scenario.project_id, setup, "setup ").await?;
+    }
+    if let Some(teardown) = &body.teardown {
+        scenario.teardown =
+            normalize_incoming_steps(&state.db, scenario.project_id, teardown, "teardown ").await?;
+    }
+    if let Some(enabled) = body.teardown_enabled {
+        scenario.teardown_enabled = enabled;
     }
     scenario.updated_at = chrono::Utc::now();
     repo::save_scenario(&state.db, &scenario)
@@ -3389,6 +3793,340 @@ pub struct ValidateReport {
     /// 有副作用时的幂等键建议文本。
     #[serde(skip_serializing_if = "Option::is_none")]
     pub idempotency_hint: Option<String>,
+}
+
+/// GET `/agent/scenarios/{id}/runs`：场景运行历史摘要（不含响应正文）。
+async fn list_scenario_runs_handler(
+    State(state): State<AgentState>,
+    AxumPath(id): AxumPath<uuid::Uuid>,
+    Query(q): Query<std::collections::HashMap<String, String>>,
+) -> ApiResult<serde_json::Value> {
+    ensure_tool_allowed(&state, "list_scenario_runs").await?;
+    let _scenario = repo::get_scenario(&state.db, id).await.map_err(api_error)?;
+    let limit = q
+        .get("limit")
+        .and_then(|s| s.parse::<i64>().ok())
+        .unwrap_or(20)
+        .clamp(1, 100);
+    let rows = repo::list_scenario_run_summaries(&state.db, id, limit)
+        .await
+        .map_err(api_error)?;
+    let runs: Vec<serde_json::Value> = rows
+        .into_iter()
+        .map(|r| {
+            serde_json::json!({
+                "runId": r.id,
+                "scenarioId": r.scenario_id,
+                "environmentId": r.environment_id,
+                "finishedAt": r.finished_at.to_rfc3339(),
+                "durationMs": r.duration_ms,
+                "totalSteps": r.total_steps,
+                "passed": r.ok_count,
+                "failed": r.fail_count,
+                "skipped": r.skipped_count,
+                "cancelled": r.cancelled,
+                "stoppedOnFailure": r.stopped_on_failure,
+                "ok": r.fail_count == 0 && !r.cancelled,
+            })
+        })
+        .collect();
+    Ok(Json(serde_json::json!({ "scenarioId": id, "runs": runs })))
+}
+
+#[derive(Debug, Default, serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct PreviewScenarioRequest {
+    #[serde(default)]
+    environment_id: Option<uuid::Uuid>,
+    #[serde(default)]
+    variables: Option<std::collections::HashMap<String, String>>,
+    #[serde(default)]
+    step_indices: Option<Vec<usize>>,
+    #[serde(default)]
+    start_from_step: Option<usize>,
+    #[serde(default)]
+    groups: Option<Vec<String>>,
+}
+
+/// POST `/agent/scenarios/{id}/preview`：渲染每步最终请求，不发 HTTP。
+async fn preview_scenario_handler(
+    State(state): State<AgentState>,
+    AxumPath(id): AxumPath<uuid::Uuid>,
+    body: Option<Json<PreviewScenarioRequest>>,
+) -> ApiResult<serde_json::Value> {
+    ensure_tool_allowed(&state, "preview_scenario").await?;
+    let preview = body.map(|Json(v)| v).unwrap_or_default();
+    let filter = RunScenarioRequest {
+        environment_id: preview.environment_id,
+        variables: preview.variables.clone(),
+        step_indices: preview.step_indices.clone(),
+        start_from_step: preview.start_from_step,
+        groups: preview.groups.clone(),
+        ..RunScenarioRequest::default()
+    };
+    let scenario = repo::get_scenario(&state.db, id).await.map_err(api_error)?;
+    validate_step_filter(scenario.steps.len(), &filter).map_err(api_error)?;
+    let vars = merged_variables(
+        &state.db,
+        scenario.project_id,
+        preview.environment_id,
+        preview.variables,
+    )
+    .await
+    .map_err(api_error)?;
+    let global_params = repo::get_global_params(&state.db)
+        .await
+        .map_err(api_error)?;
+    let mut steps = Vec::new();
+    for (idx, step) in scenario.steps.iter().enumerate() {
+        if !step.enabled {
+            continue;
+        }
+        let selected = step_is_selected(idx, step.group.as_deref(), &filter);
+        if !selected {
+            steps.push(serde_json::json!({
+                "index": idx,
+                "stepName": step.display_name(),
+                "group": step.group,
+                "selected": false,
+            }));
+            continue;
+        }
+        let (endpoint, mut url_template, base_source) = match (&step.request, step.endpoint_id) {
+            (Some(inline), _) => {
+                let method = inline
+                    .method
+                    .parse::<miyo_core::model::HttpMethod>()
+                    .map_err(|_| {
+                        api_error(miyo_core::AppError::Validation(format!(
+                            "第 {} 步的 HTTP 方法无效（{}）",
+                            idx + 1,
+                            inline.method
+                        )))
+                    })?;
+                let ep = Endpoint {
+                    id: uuid::Uuid::new_v4(),
+                    project_id: scenario.project_id,
+                    folder_id: None,
+                    name: step.display_name().unwrap_or("内联步骤").to_string(),
+                    method,
+                    path: inline.url.clone(),
+                    description: String::new(),
+                    status: miyo_core::model::EndpointStatus::Developing,
+                    sort_order: idx as i64,
+                    request: inline.spec.clone(),
+                    created_at: scenario.created_at,
+                    updated_at: scenario.updated_at,
+                };
+                (ep, inline.url.clone(), "inline")
+            }
+            (None, Some(endpoint_id)) => {
+                let ep = repo::get_endpoint(&state.db, endpoint_id)
+                    .await
+                    .map_err(|_| {
+                        api_error(miyo_core::AppError::Validation(format!(
+                            "第 {} 步引用的接口不存在（{endpoint_id}）",
+                            idx + 1
+                        )))
+                    })?;
+                let url = url_template_for(&ep);
+                (ep, url, "endpoint")
+            }
+            _ => {
+                return Err(api_error(miyo_core::AppError::Validation(format!(
+                    "第 {} 步既无接口引用也无内联请求",
+                    idx + 1
+                ))))
+            }
+        };
+        if let Some(u) = step
+            .overrides
+            .as_ref()
+            .and_then(|ov| ov.get("url").and_then(|v| v.as_str()))
+        {
+            url_template = u.to_string();
+        }
+        let original_headers: Vec<String> = endpoint
+            .request
+            .headers
+            .iter()
+            .map(|h| h.key.clone())
+            .collect();
+        let original_params: Vec<String> = endpoint
+            .request
+            .params
+            .iter()
+            .map(|h| h.key.clone())
+            .collect();
+        let materialized = miyo_test::materialize::materialize_step(
+            miyo_test::materialize::StepMaterialInput {
+                endpoint: endpoint.clone(),
+                url_template: url_template.clone(),
+                extract_json: serde_json::json!([]),
+                assertions_json: serde_json::json!([]),
+                condition_json: None,
+                loop_json: None,
+                retry: None,
+                enabled: true,
+                wait_ms: None,
+                parallel: false,
+                overrides_json: step.overrides.clone(),
+                auto_idempotency_key: None,
+                step_label: format!("第 {} 步", idx + 1),
+                java_invocation: step.java_invocation.clone(),
+            },
+            &global_params,
+            &vars,
+        )
+        .map_err(|e| api_error(miyo_core::AppError::Validation(e)))?;
+        let (mut spec, url) = miyo_core::prepare_rendered(
+            &materialized.spec_template,
+            &materialized.url_template,
+            &vars,
+        );
+        {
+            let mut log = miyo_sync::redact::RedactionLog::default();
+            miyo_sync::redact::redact_request_spec(&mut spec, &mut log, &endpoint.name);
+        }
+        let url_source = if step
+            .overrides
+            .as_ref()
+            .and_then(|ov| ov.get("url"))
+            .is_some()
+        {
+            "override"
+        } else {
+            base_source
+        };
+        let body_source = if step
+            .overrides
+            .as_ref()
+            .and_then(|ov| ov.get("body"))
+            .is_some_and(|v| !v.is_null())
+        {
+            "override"
+        } else if matches!(spec.body, miyo_core::model::BodySpec::None) {
+            "none"
+        } else {
+            base_source
+        };
+        let body_text = match &spec.body {
+            miyo_core::model::BodySpec::Json { raw } | miyo_core::model::BodySpec::Text { raw } => {
+                Some(raw.clone())
+            }
+            miyo_core::model::BodySpec::None => None,
+            other => Some(serde_json::to_string(other).unwrap_or_default()),
+        };
+        let header_rows: Vec<serde_json::Value> = spec
+            .headers
+            .iter()
+            .filter(|h| h.enabled)
+            .map(|h| {
+                serde_json::json!({
+                    "key": h.key,
+                    "value": h.value,
+                    "source": preview_kv_source("headers", &h.key, step.overrides.as_ref(), &original_headers, base_source),
+                })
+            })
+            .collect();
+        let query_rows: Vec<serde_json::Value> = spec
+            .params
+            .iter()
+            .filter(|h| h.enabled)
+            .map(|h| {
+                serde_json::json!({
+                    "key": h.key,
+                    "value": h.value,
+                    "source": preview_kv_source("params", &h.key, step.overrides.as_ref(), &original_params, base_source),
+                })
+            })
+            .collect();
+        let mut unresolved = Vec::new();
+        let scan = format!(
+            "{url} {} {}",
+            body_text.clone().unwrap_or_default(),
+            spec.headers
+                .iter()
+                .chain(spec.params.iter())
+                .map(|h| h.value.clone())
+                .collect::<Vec<_>>()
+                .join(" ")
+        );
+        for name in miyo_core::collect_var_refs(&scan) {
+            unresolved.push(format!("{{{{{name}}}}}"));
+        }
+        for name in miyo_core::collect_dollar_refs(&scan) {
+            unresolved.push(format!("{{{{{name}}}}}"));
+        }
+        let (body_out, body_truncated) = match &body_text {
+            Some(raw) => {
+                let (b, t) = truncate_utf8(raw, STEP_BODY_LIMIT);
+                (Some(b), t)
+            }
+            None => (None, false),
+        };
+        steps.push(serde_json::json!({
+            "index": idx,
+            "stepName": step.display_name().unwrap_or(endpoint.name.as_str()),
+            "endpointName": endpoint.name,
+            "group": step.group,
+            "selected": true,
+            "method": endpoint.method.as_str(),
+            "url": redact_url(&url),
+            "urlSource": url_source,
+            "headers": header_rows,
+            "query": query_rows,
+            "body": body_out,
+            "bodyTruncated": body_truncated,
+            "bodySource": body_source,
+            "unresolvedPlaceholders": unresolved,
+        }));
+    }
+    Ok(Json(serde_json::json!({
+        "scenarioId": scenario.id,
+        "scenarioName": scenario.name,
+        "dryRun": true,
+        "builtinVariables": miyo_core::BUILTIN_CATALOG,
+        "steps": steps,
+    })))
+}
+
+fn preview_kv_source(
+    field: &str,
+    key: &str,
+    overrides: Option<&serde_json::Value>,
+    original_keys: &[String],
+    base_source: &str,
+) -> String {
+    let overridden = overrides
+        .and_then(|ov| ov.get(field))
+        .and_then(|v| v.as_array())
+        .is_some_and(|rows| {
+            rows.iter().any(|row| {
+                row.get("key").and_then(|k| k.as_str()).is_some_and(|k| {
+                    if field == "headers" {
+                        k.eq_ignore_ascii_case(key)
+                    } else {
+                        k == key
+                    }
+                })
+            })
+        });
+    if overridden {
+        return "override".into();
+    }
+    let from_base = original_keys.iter().any(|k| {
+        if field == "headers" {
+            k.eq_ignore_ascii_case(key)
+        } else {
+            k == key
+        }
+    });
+    if from_base {
+        base_source.to_string()
+    } else {
+        "global".into()
+    }
 }
 
 /// GET `/agent/scenarios/{id}/validate?environmentId=`：运行前校验。
@@ -3713,6 +4451,42 @@ async fn validate_scenario_handler(
                     step_index: Some(i),
                 });
             }
+        }
+        // 未知 {{$...}} 会原样发出（例如把 {{$timestampMs}} 写成别的名字），
+        // 同秒撞幂等键或单号不唯一时很难从运行结果倒推。
+        let mut dynamic_text = String::new();
+        if let Some(inline) = &s.request {
+            dynamic_text.push_str(&inline.url);
+            dynamic_text.push(' ');
+            dynamic_text.push_str(&serde_json::to_string(&inline.spec).unwrap_or_default());
+        }
+        if let Some(ov) = &s.overrides {
+            dynamic_text.push(' ');
+            dynamic_text.push_str(&ov.to_string());
+        }
+        if let Some(ep_id) = s.endpoint_id {
+            if let Ok(ep) = repo::get_endpoint(&state.db, ep_id).await {
+                dynamic_text.push(' ');
+                dynamic_text.push_str(&ep.path);
+                dynamic_text.push(' ');
+                dynamic_text.push_str(&serde_json::to_string(&ep.request).unwrap_or_default());
+            }
+        }
+        let mut unknown_dynamic = Vec::new();
+        for name in miyo_core::collect_dollar_refs(&dynamic_text) {
+            if !miyo_core::is_known_builtin(&name) && !unknown_dynamic.iter().any(|n| n == &name) {
+                unknown_dynamic.push(name);
+            }
+        }
+        for name in unknown_dynamic {
+            errors.push(ValidateIssue {
+                code: "UNKNOWN_DYNAMIC_VARIABLE".into(),
+                message: format!(
+                    "不认识的内置变量 {{{{{name}}}}}，会按字面量发送。支持：{}",
+                    miyo_core::BUILTIN_CATALOG
+                ),
+                step_index: Some(i),
+            });
         }
     }
 
@@ -4414,11 +5188,24 @@ async fn get_run_result_handler(
     }
     let variables: std::collections::HashMap<String, String> =
         serde_json::from_str(&run.variables_json).unwrap_or_default();
+    let scenario_for_names = repo::get_scenario(&state.db, run.scenario_id).await.ok();
     let step_summaries: Vec<serde_json::Value> = results
         .iter()
         .map(|r| {
+            let index = r.step_index.unwrap_or_default();
+            let defined = scenario_for_names.as_ref().and_then(|s| {
+                match r.phase.as_deref() {
+                    Some("setup") => s.setup.get(index),
+                    Some("teardown") => s.teardown.get(index),
+                    _ => s.steps.get(index),
+                }
+            });
             serde_json::json!({
-                "index": r.step_index.unwrap_or_default(),
+                "index": index,
+                "phase": r.phase,
+                "stepName": defined.and_then(|s| s.display_name()).unwrap_or(r.endpoint_name.as_str()),
+                "group": defined.and_then(|s| s.group.as_deref()),
+                "endpointName": r.endpoint_name,
                 "name": r.endpoint_name,
                 "method": r.method,
                 "url": r.url,
@@ -4472,6 +5259,7 @@ async fn get_run_step_handler(
     for r in &mut results {
         redact_endpoint_result(r);
     }
+    let scenario_for_names = repo::get_scenario(&state.db, run.scenario_id).await.ok();
     let Some(r) = results.get(index) else {
         return Err(api_error(miyo_core::AppError::NotFound(format!(
             "步骤位次 {index} 越界（该运行共 {} 步结果）",
@@ -4491,9 +5279,20 @@ async fn get_run_step_handler(
             })
         })
         .collect();
+    let step_index = r.step_index.unwrap_or_default();
+    let defined = scenario_for_names
+        .as_ref()
+        .and_then(|s| match r.phase.as_deref() {
+            Some("setup") => s.setup.get(step_index),
+            Some("teardown") => s.teardown.get(step_index),
+            _ => s.steps.get(step_index),
+        });
     Ok(Json(serde_json::json!({
         "runId": run.id.to_string(),
         "index": index,
+        "phase": r.phase,
+        "stepName": defined.and_then(|s| s.display_name()).unwrap_or(r.endpoint_name.as_str()),
+        "group": defined.and_then(|s| s.group.as_deref()),
         "name": r.endpoint_name,
         "method": r.method,
         "ok": r.ok,
@@ -4726,6 +5525,37 @@ mod tests {
         assert_eq!(arr[3]["type"], "header");
         assert_eq!(arr[4]["type"], "response_time_ms");
         assert_eq!(arr[4]["op"], "lt");
+    }
+
+    #[test]
+    fn normalize_step_accepts_get_scenario_aliases_and_header_map() {
+        let id = uuid::Uuid::new_v4();
+        let step = normalize_step_json(&serde_json::json!({
+            "stepName": "分支A-查询履约",
+            "endpointId": id,
+            "group": "wallet",
+            "assertions": [{"source": "response.status", "op": "eq", "expected": 200}],
+            "overrides": {
+                "headers": {"X-Branch": "wallet"},
+                "body": "{\"orderNo\":\"{{orderNo}}\"}"
+            }
+        }))
+        .expect("别名与对象头应被接受");
+        assert_eq!(step.name.as_deref(), Some("分支A-查询履约"));
+        assert_eq!(step.group.as_deref(), Some("wallet"));
+        assert_eq!(step.assertions[0]["op"], "eq");
+        let headers = step.overrides.as_ref().unwrap()["headers"]
+            .as_array()
+            .unwrap();
+        assert_eq!(headers[0]["key"], "X-Branch");
+        assert_eq!(headers[0]["value"], "wallet");
+        assert_eq!(step.overrides.as_ref().unwrap()["body"]["mode"], "json");
+        let err = normalize_step_json(&serde_json::json!({
+            "endpointId": id,
+            "stepTitle": "不会被保存"
+        }))
+        .unwrap_err();
+        assert!(err.contains("stepTitle"), "{err}");
     }
 
     #[test]
@@ -5004,6 +5834,339 @@ mod tests {
         let runs = repo::list_scenario_runs(&db, scenario.id, 5).await.unwrap();
         assert_eq!(runs.len(), 1);
         assert_eq!(runs[0].ok_count, 2);
+        db.close().await;
+    }
+
+    /// 续跑只打选中步骤：预览不发 HTTP，未知 {{$...}} 校验失败，
+    /// stepIndices + 上次变量不再重放下单。
+    #[tokio::test]
+    async fn scenario_preview_partial_rerun_and_dynamic_vars() {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        use std::sync::{Arc, Mutex};
+
+        #[derive(Clone)]
+        struct Hits {
+            orders: Arc<AtomicUsize>,
+            pays: Arc<AtomicUsize>,
+            setups: Arc<AtomicUsize>,
+            last_pay: Arc<Mutex<String>>,
+        }
+        let hits = Hits {
+            orders: Arc::new(AtomicUsize::new(0)),
+            pays: Arc::new(AtomicUsize::new(0)),
+            setups: Arc::new(AtomicUsize::new(0)),
+            last_pay: Arc::new(Mutex::new(String::new())),
+        };
+        let app = axum::Router::new()
+            .route(
+                "/orders",
+                get(
+                    |axum::extract::State(h): axum::extract::State<Hits>| async move {
+                        h.orders.fetch_add(1, Ordering::SeqCst);
+                        Json(serde_json::json!({ "orderId": "A1024" }))
+                    },
+                ),
+            )
+            .route(
+                "/pay",
+                post(
+                    |axum::extract::State(h): axum::extract::State<Hits>, body: String| async move {
+                        h.pays.fetch_add(1, Ordering::SeqCst);
+                        *h.last_pay.lock().unwrap() = body.clone();
+                        Json(serde_json::json!({ "paid": true, "got": body }))
+                    },
+                ),
+            )
+            .route(
+                "/setup",
+                post(
+                    |axum::extract::State(h): axum::extract::State<Hits>| async move {
+                        h.setups.fetch_add(1, Ordering::SeqCst);
+                        Json(serde_json::json!({ "ready": true }))
+                    },
+                ),
+            )
+            .with_state(hits.clone());
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let upstream = format!("http://{}", listener.local_addr().unwrap());
+        tokio::spawn(async move {
+            let _ = axum::serve(listener, app).await;
+        });
+
+        let (url, token, db, _state) = spawn_test_server().await;
+        let project = repo::create_project(&db, "续跑", "").await.unwrap();
+        let mut order = make_endpoint(project.id, "下单", "GET", &format!("{upstream}/orders"));
+        order.request.body = miyo_core::model::BodySpec::Json {
+            raw: r#"{"sku":"A"}"#.into(),
+        };
+        let pay = make_endpoint(project.id, "支付", "POST", &format!("{upstream}/pay"));
+        repo::save_endpoint(&db, &order).await.unwrap();
+        repo::save_endpoint(&db, &pay).await.unwrap();
+        let auth = format!("Bearer {token}");
+
+        let bad = client()
+            .post(format!("{url}/agent/scenarios"))
+            .header("Authorization", &auth)
+            .json(&serde_json::json!({
+                "name": "坏步骤",
+                "projectId": project.id,
+                "steps": [{ "endpointId": order.id, "stepTitle": "丢了" }]
+            }))
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(bad.status(), StatusCode::BAD_REQUEST);
+        let bad_body: serde_json::Value = bad.json().await.unwrap();
+        assert!(
+            bad_body["message"].as_str().unwrap().contains("stepTitle"),
+            "{bad_body}"
+        );
+
+        let created = client()
+            .post(format!("{url}/agent/scenarios"))
+            .header("Authorization", &auth)
+            .json(&serde_json::json!({
+                "name": "下单后支付",
+                "projectId": project.id,
+                "setup": [{
+                    "stepName": "准备库存",
+                    "request": { "method": "POST", "url": format!("{upstream}/setup"), "spec": {} }
+                }],
+                "steps": [
+                    {
+                        "stepName": "创建订单",
+                        "endpointId": order.id,
+                        "extractors": [{ "name": "orderId", "source": "response.body", "expression": "$.orderId" }],
+                        "assertions": [{ "source": "response.status", "op": "eq", "expected": 200 }]
+                    },
+                    {
+                        "stepName": "支付订单",
+                        "endpointId": pay.id,
+                        "group": "wallet",
+                        "overrides": {
+                            "headers": { "X-Branch": "wallet" },
+                            "body": "{\"orderId\":\"{{orderId}}\",\"ts\":\"{{$timestampMs}}\"}"
+                        }
+                    }
+                ]
+            }))
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(created.status(), StatusCode::OK);
+        let created: serde_json::Value = created.json().await.unwrap();
+        let scenario_id = created["id"].as_str().unwrap();
+
+        let slim = client()
+            .get(format!(
+                "{url}/agent/scenarios/{scenario_id}?includeEndpointSnapshot=false"
+            ))
+            .header("Authorization", &auth)
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(slim.status(), StatusCode::OK);
+        let slim: serde_json::Value = slim.json().await.unwrap();
+        assert_eq!(slim["steps"][0]["stepName"], "创建订单");
+        assert!(slim["steps"][0].get("request").is_none());
+        assert_eq!(slim["steps"][1]["group"], "wallet");
+        assert_eq!(slim["steps"][1]["stepName"], "支付订单");
+
+        let preview = client()
+            .post(format!("{url}/agent/scenarios/{scenario_id}/preview"))
+            .header("Authorization", &auth)
+            .json(&serde_json::json!({}))
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(preview.status(), StatusCode::OK);
+        let preview: serde_json::Value = preview.json().await.unwrap();
+        assert_eq!(preview["dryRun"], true);
+        assert_eq!(
+            preview["steps"][0]["bodySource"], "endpoint",
+            "没写 overrides.body 时应标出将发送接口里保存的示例 body"
+        );
+        assert!(preview["steps"][0]["body"]
+            .as_str()
+            .unwrap()
+            .contains("sku"));
+        assert_eq!(preview["steps"][1]["bodySource"], "override");
+        let headers = preview["steps"][1]["headers"].as_array().unwrap();
+        let branch = headers
+            .iter()
+            .find(|h| h["key"] == "X-Branch")
+            .expect("覆盖头应出现在预览里");
+        assert_eq!(branch["source"], "override");
+        let unresolved = preview["steps"][1]["unresolvedPlaceholders"]
+            .as_array()
+            .unwrap();
+        assert!(
+            unresolved.iter().any(|v| v == "{{orderId}}"),
+            "{unresolved:?}"
+        );
+        assert_eq!(hits.orders.load(Ordering::SeqCst), 0, "预览不能打上游");
+        assert_eq!(hits.pays.load(Ordering::SeqCst), 0);
+        assert_eq!(hits.setups.load(Ordering::SeqCst), 0);
+
+        let grouped = client()
+            .post(format!("{url}/agent/scenarios/{scenario_id}/preview"))
+            .header("Authorization", &auth)
+            .json(&serde_json::json!({ "groups": ["other"] }))
+            .send()
+            .await
+            .unwrap()
+            .json::<serde_json::Value>()
+            .await
+            .unwrap();
+        assert_eq!(
+            grouped["steps"][0]["selected"], true,
+            "未分组步骤是共享步骤"
+        );
+        assert_eq!(grouped["steps"][1]["selected"], false);
+
+        let report = client()
+            .get(format!("{url}/agent/scenarios/{scenario_id}/validate"))
+            .header("Authorization", &auth)
+            .send()
+            .await
+            .unwrap()
+            .json::<serde_json::Value>()
+            .await
+            .unwrap();
+        assert_eq!(report["valid"], true, "{report}");
+
+        let mut nope_url = format!("{upstream}/orders?k=");
+        nope_url.push_str("{{$nope}}");
+        let bad_dyn = client()
+            .post(format!("{url}/agent/scenarios"))
+            .header("Authorization", &auth)
+            .json(&serde_json::json!({
+                "name": "未知动态变量",
+                "projectId": project.id,
+                "steps": [{
+                    "name": "坏占位",
+                    "request": { "method": "GET", "url": nope_url, "spec": {} }
+                }]
+            }))
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(bad_dyn.status(), StatusCode::OK);
+        let bad_dyn: serde_json::Value = bad_dyn.json().await.unwrap();
+        let bad_id = bad_dyn["id"].as_str().unwrap();
+        let unknown = client()
+            .get(format!("{url}/agent/scenarios/{bad_id}/validate"))
+            .header("Authorization", &auth)
+            .send()
+            .await
+            .unwrap()
+            .json::<serde_json::Value>()
+            .await
+            .unwrap();
+        assert_eq!(unknown["valid"], false, "{unknown}");
+        assert!(
+            unknown["errors"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|e| e["code"] == "UNKNOWN_DYNAMIC_VARIABLE"),
+            "{unknown}"
+        );
+
+        let full = client()
+            .post(format!("{url}/agent/scenarios/{scenario_id}/run"))
+            .header("Authorization", &auth)
+            .json(&serde_json::json!({ "stopOnFailure": true }))
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(full.status(), StatusCode::OK);
+        let full: serde_json::Value = full.json().await.unwrap();
+        assert_eq!(full["passed"], 2, "{full}");
+        assert_eq!(full["steps"][0]["stepName"], "创建订单");
+        assert_eq!(full["steps"][1]["stepName"], "支付订单");
+        assert_eq!(full["steps"][1]["group"], "wallet");
+        assert!(full["steps"][1]["bodyPreview"]
+            .as_str()
+            .unwrap()
+            .contains("A1024"));
+        assert!(full["setupResults"][0]["stepName"] == "准备库存");
+        assert_eq!(hits.orders.load(Ordering::SeqCst), 1);
+        assert_eq!(hits.pays.load(Ordering::SeqCst), 1);
+        assert_eq!(hits.setups.load(Ordering::SeqCst), 1);
+        let run_id = full["runId"].as_str().unwrap();
+
+        let partial = client()
+            .post(format!("{url}/agent/scenarios/{scenario_id}/run"))
+            .header("Authorization", &auth)
+            .json(&serde_json::json!({
+                "stepIndices": [1],
+                "reuseVariablesFromRunId": run_id,
+                "includeBody": false
+            }))
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(partial.status(), StatusCode::OK);
+        let partial: serde_json::Value = partial.json().await.unwrap();
+        assert_eq!(partial["passed"], 1, "{partial}");
+        assert_eq!(partial["skipped"], 1, "{partial}");
+        assert!(partial["steps"][1].get("bodyPreview").is_none());
+        assert_eq!(partial["steps"][1]["stepName"], "支付订单");
+        assert!(
+            partial.get("setupResults").is_none()
+                || partial["setupResults"].as_array().unwrap().is_empty()
+        );
+        assert_eq!(hits.orders.load(Ordering::SeqCst), 1, "续跑不能重放下单");
+        assert_eq!(hits.setups.load(Ordering::SeqCst), 1, "续跑默认不跑 setup");
+        assert_eq!(hits.pays.load(Ordering::SeqCst), 2);
+        assert!(
+            hits.last_pay.lock().unwrap().contains("A1024"),
+            "应复用上次提取的 orderId：{}",
+            hits.last_pay.lock().unwrap()
+        );
+        assert!(
+            !hits.last_pay.lock().unwrap().contains("$timestampMs"),
+            "毫秒时间戳应被渲染：{}",
+            hits.last_pay.lock().unwrap()
+        );
+
+        let history = client()
+            .get(format!("{url}/agent/scenarios/{scenario_id}/runs?limit=10"))
+            .header("Authorization", &auth)
+            .send()
+            .await
+            .unwrap()
+            .json::<serde_json::Value>()
+            .await
+            .unwrap();
+        let runs = history["runs"].as_array().unwrap();
+        assert_eq!(runs.len(), 2);
+        let passed: Vec<i64> = runs.iter().map(|r| r["passed"].as_i64().unwrap()).collect();
+        assert!(passed.contains(&2) && passed.contains(&1), "{history}");
+        assert!(runs.iter().all(|r| r["runId"].is_string()));
+
+        let detail = client()
+            .get(format!("{url}/agent/runs/{run_id}"))
+            .header("Authorization", &auth)
+            .send()
+            .await
+            .unwrap()
+            .json::<serde_json::Value>()
+            .await
+            .unwrap();
+        let steps = detail["steps"].as_array().unwrap();
+        let pay = steps
+            .iter()
+            .find(|s| s["stepName"] == "支付订单")
+            .expect("历史摘要应能按步骤名找到支付步");
+        assert_eq!(pay["group"], "wallet");
+        assert!(pay["phase"].is_null());
+        let setup = steps
+            .iter()
+            .find(|s| s["stepName"] == "准备库存")
+            .expect("历史摘要应保留 setup 步骤名");
+        assert_eq!(setup["phase"], "setup");
         db.close().await;
     }
 

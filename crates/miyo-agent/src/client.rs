@@ -459,7 +459,40 @@ impl ControlClient {
 
     /// 场景详情：步骤 + 引用接口当前配置 + 链路变量 + 项目变量——AI 写脚本的完整上下文。
     pub async fn get_scenario(&self, scenario_id: Uuid) -> Result<ScenarioDetail, AppError> {
-        self.get_json(&format!("/agent/scenarios/{scenario_id}"))
+        self.get_scenario_with(scenario_id, true).await
+    }
+
+    /// `include_snapshot=false` 时省略每步的完整请求规格。
+    pub async fn get_scenario_with(
+        &self,
+        scenario_id: Uuid,
+        include_snapshot: bool,
+    ) -> Result<ScenarioDetail, AppError> {
+        let flag = if include_snapshot { "true" } else { "false" };
+        self.get_json(&format!(
+            "/agent/scenarios/{scenario_id}?includeEndpointSnapshot={flag}"
+        ))
+        .await
+    }
+
+    /// 场景运行历史摘要。
+    pub async fn list_scenario_runs(
+        &self,
+        scenario_id: Uuid,
+        limit: Option<i64>,
+    ) -> Result<serde_json::Value, AppError> {
+        let suffix = limit.map(|v| format!("?limit={v}")).unwrap_or_default();
+        self.get_json(&format!("/agent/scenarios/{scenario_id}/runs{suffix}"))
+            .await
+    }
+
+    /// 场景干跑（不发 HTTP）。
+    pub async fn preview_scenario(
+        &self,
+        scenario_id: Uuid,
+        body: serde_json::Value,
+    ) -> Result<serde_json::Value, AppError> {
+        self.post_json(&format!("/agent/scenarios/{scenario_id}/preview"), body)
             .await
     }
 

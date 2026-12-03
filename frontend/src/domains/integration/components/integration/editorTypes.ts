@@ -46,4 +46,6 @@ export interface EditorStep {
   overrides: StepOverrides | null
   /** 步骤重试策略（显式配置才启用；null = 不重试）。 */
   retry: import('@/types/miyoApi.d').StepRetry | null
+  /** 分支分组；空 = 共享步骤。 */
+  group?: string | null
 }

@@ -494,7 +494,7 @@ fn prompts_get(params: &Value) -> Result<Value, String> {
                 format!("目标项目 projectId={project_id}")
             };
             format!(
-                "请把以下业务目标编排为 Miyo 集成测试场景：{goal}\n\n                 步骤：\n                 1. {project_hint}；\n                 2. 用 list_endpoints 列出可用接口，选出链路所需的接口并逐个 get_endpoint 了解参数与响应形态；\n                 3. 用 create_scenario 一次创建完整 steps：每步含内联请求或接口引用、变量提取（extractors）、断言（source/operator 形状）；前一步提取的值在后续步骤用 {{{{变量名}}}} 引用；\n                 4. 用 validate_scenario 校验（变量引用 / 断言 / 写操作清单），不通过则修复；\n                 5. 运行前向我确认目标环境（生产环境必须显式确认）；写操作场景建议开 autoIdempotency。"
+                "请把以下业务目标编排为 Miyo 集成测试场景：{goal}\n\n                 步骤：\n                 1. {project_hint}；\n                 2. 用 list_endpoints 列出可用接口，选出链路所需的接口并逐个 get_endpoint 了解参数与响应形态；\n                 3. 用 create_scenario 一次创建完整 steps：步骤名用 name 或 stepName（与 get_scenario 回读一致）；每步含内联请求或接口引用、变量提取（extractors）、断言（source/operator，op 与 operator 等价）；前一步提取的值在后续步骤用 {{{{变量名}}}} 引用；同秒可能重复的单号用 {{{{$timestampMs}}}} 而不是 {{{{$timestamp}}}}；\n                 4. 用 preview_scenario 看合并后的最终请求（不发 HTTP，核对 bodySource），再用 validate_scenario 校验。未知 {{{{$...}}}} 会被拒绝；\n                 5. 运行前向我确认目标环境（生产环境必须显式确认）；写操作场景建议开 autoIdempotency。失败后续跑用 run_scenario 的 stepIndices + reuseVariablesFromRunId，不要为此改调 send_endpoint。"
             )
         }
         "analyze-failure" => {
@@ -703,6 +703,22 @@ fn validate_tool_call(params: &Value) -> Result<(), (i64, String)> {
                 .map_err(|_| {
                     ToolFailure::new("INVALID_ARGUMENT", "scenarioId 不是合法 UUID".to_string())
                 })?;
+            Ok(())
+        }
+        "list_scenario_runs" => {
+            uuid_req(&args, "scenarioId")?;
+            if let Some(v) = args.get("limit") {
+                let n = v.as_i64().unwrap_or(0);
+                if !(1..=100).contains(&n) {
+                    return Err((-32602, "limit 必须是 1-100 的整数".to_string()));
+                }
+            }
+            Ok(())
+        }
+        "preview_scenario" => {
+            uuid_req(&args, "scenarioId")?;
+            opt_uuid_arg(&args, "environmentId").map_err(|e| (-32602, e))?;
+            str_map_arg(&args, "variables").map_err(|e| (-32602, e))?;
             Ok(())
         }
         "save_scenario_script" => {
@@ -1007,6 +1023,25 @@ async fn call_tool(
             if let Some(v) = args.get("autoIdempotency").and_then(|v| v.as_bool()) {
                 payload["autoIdempotency"] = serde_json::json!(v);
             }
+            for key in [
+                "stepIndices",
+                "startFromStep",
+                "groups",
+                "reuseVariablesFromRunId",
+                "includeLifecycle",
+            ] {
+                if let Some(v) = args.get(key) {
+                    if !v.is_null() {
+                        payload[key] = v.clone();
+                    }
+                }
+            }
+            // 默认不内联每步正文；调用方显式 includeBody=true 才带上。
+            let include_body = args
+                .get("includeBody")
+                .and_then(|v| v.as_bool())
+                .unwrap_or(false);
+            payload["includeBody"] = serde_json::json!(include_body);
             // 数据驱动：多组数据独立执行（每组变量隔离、独立落历史、
             // 响应为逐行汇总——raw 形状，见下方 dataSets 分支）。
             if let Some(ds) = args.get("dataSets").filter(|v| v.is_array()) {
@@ -1135,9 +1170,34 @@ async fn call_tool(
                 .map_err(|_| {
                     ToolFailure::new("INVALID_ARGUMENT", "scenarioId 不是合法 UUID".to_string())
                 })?;
+            let include = args
+                .get("includeEndpointSnapshot")
+                .and_then(|v| v.as_bool())
+                .unwrap_or(false);
             serde_json::to_value(
                 client
-                    .get_scenario(scenario_id)
+                    .get_scenario_with(scenario_id, include)
+                    .await
+                    .map_err(|e| tool_fail("SCENARIO", &e))?,
+            )
+            .unwrap_or(serde_json::Value::Null)
+        }
+        "list_scenario_runs" => {
+            let scenario_id = uuid_req(&args, "scenarioId")?;
+            let limit = args.get("limit").and_then(|v| v.as_i64());
+            serde_json::to_value(
+                client
+                    .list_scenario_runs(scenario_id, limit)
+                    .await
+                    .map_err(|e| tool_fail("SCENARIO", &e))?,
+            )
+            .unwrap_or(serde_json::Value::Null)
+        }
+        "preview_scenario" => {
+            let scenario_id = uuid_req(&args, "scenarioId")?;
+            serde_json::to_value(
+                client
+                    .preview_scenario(scenario_id, args.clone())
                     .await
                     .map_err(|e| tool_fail("SCENARIO", &e))?,
             )

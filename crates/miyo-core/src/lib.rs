@@ -17,7 +17,8 @@ pub use render::{
 };
 pub use util::*;
 pub use variable::{
-    collect_var_refs, merge_variables, resolve_variables, resolve_variables_with, VariableMap,
+    collect_dollar_refs, collect_var_refs, is_known_builtin, merge_variables, resolve_variables,
+    resolve_variables_with, VariableMap, BUILTIN_CATALOG,
 };
 
 pub type Result<T> = std::result::Result<T, AppError>;

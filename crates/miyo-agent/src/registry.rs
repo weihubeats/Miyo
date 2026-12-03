@@ -247,6 +247,32 @@ pub static TOOL_META: &[ToolMeta] = &[
         concurrent: true,
     },
     ToolMeta {
+        name: "list_scenario_runs",
+        title: "列出场景运行历史",
+        module: Module::Run,
+        permission: PermissionLevel::Read,
+        read_only: true,
+        side_effects: false,
+        destructive: false,
+        idempotent: true,
+        open_world: false,
+        timeout_ms: 15000,
+        concurrent: true,
+    },
+    ToolMeta {
+        name: "preview_scenario",
+        title: "预览场景请求",
+        module: Module::Scenario,
+        permission: PermissionLevel::Read,
+        read_only: true,
+        side_effects: false,
+        destructive: false,
+        idempotent: true,
+        open_world: false,
+        timeout_ms: 30000,
+        concurrent: true,
+    },
+    ToolMeta {
         name: "create_scenario",
         title: "新建场景",
         module: Module::Scenario,
@@ -759,13 +785,13 @@ pub static TOOL_SCHEMA: &[(&str, &str, &str)] = &[
     ),
     (
         "send_endpoint",
-        r#"发送一次真实 HTTP 请求（链式调用的核心工具）。按 Miyo 中已保存接口的当前配置执行，支持覆盖：url（完整地址）、headers、query、body（请求体原文）、variables（额外变量，渲染进 {{var}} 占位）。返回完整响应（状态码 / 耗时 / 正文，超 64KB 截断）。典型链路：调用下单接口 → 从响应正文提取订单号 → 用 variables/body 把订单号传给支付预览接口 → 再调支付接口。"#,
+        r#"发送一次真实 HTTP 请求。按已保存接口的当前配置执行，可覆盖 headers / query / body / variables；url 可改成任意地址。权限：本工具注册为 network_execute（默认关闭），因为 url 不受项目接口约束。只想复核场景里某一步时，不要靠本工具——用 run_scenario 的 stepIndices + reuseVariablesFromRunId（execute，默认启用，只打场景内接口）。返回状态码 / 耗时 / 正文（超 64KB 截断）。"#,
         r#"{"type":"object","properties":{"endpointId":{"type":"string","description":"接口 UUID（list_endpoints / save_curl 返回）"},"url":{"type":"string","description":"可选，覆盖完整 URL 模板（支持 {{var}} 占位）"},"headers":{"type":"object","description":"可选，追加/覆盖请求头 {\"名\": \"值\"}","additionalProperties":{"type":"string"}},"query":{"type":"object","description":"可选，追加/覆盖 query 参数","additionalProperties":{"type":"string"}},"body":{"type":"string","description":"可选，覆盖请求体原文（Json/Text 原位替换；其余类型降级为 text）"},"variables":{"type":"object","description":"可选，额外变量注入（优先级最高），如 {\"orderId\": \"A1024\"}","additionalProperties":{"type":"string"}},"environmentId":{"type":"string","description":"可选，环境 UUID（缺省用全局+项目变量）"},"timeoutMs":{"type":"number","description":"可选，本次请求超时毫秒（缺省 接口级→全局设置→300s）"}},"required":["endpointId"]}"#,
     ),
     (
         "run_scenario",
-        r#"运行集成测试场景：按步骤顺序执行，条件/循环/并行按配置生效，前一步提取的链路变量自动传入后续步骤，逐步执行断言并落运行历史。dataSets 传多组数据时按数据驱动模式执行：每组变量隔离、独立落历史、返回逐行汇总。返回 runId 与每步摘要（状态码/断言/提取值/响应预览）。长场景建议 wait=false 拿 runId 后用 get_run_result 轮询。生产环境或含写操作（POST/PUT/DELETE）的场景先经用户确认，建议带幂等键（如 Idempotency-Key 请求头）防重复下单。"#,
-        r#"{"type":"object","properties":{"scenarioId":{"type":"string","description":"场景 UUID（list_scenarios 返回）"},"environmentId":{"type":"string","description":"可选，环境 UUID（缺省用全局+项目变量；生产环境先经用户确认）"},"stopOnFailure":{"type":"boolean","description":"可选，失败即停（默认 true）"},"variables":{"type":"object","description":"可选，初始变量注入（优先级最高）","additionalProperties":{"type":"string"}},"dataSets":{"type":"array","description":"可选，数据驱动：多组数据独立执行（每组变量隔离、独立结果、独立落历史）","items":{"type":"object","properties":{"name":{"type":"string"},"vars":{"type":"object","additionalProperties":{"type":"string"}}},"required":["name"]}},"autoIdempotency":{"type":"boolean","description":"可选，true 时为写操作步骤自动补 Idempotency-Key 头（键 = runId-步骤位次，重试不重复执行业务）——AI 重试或不确定幂等性时建议开启"},"wait":{"type":"boolean","description":"可选，true（默认）同步等待完整结果；false 立即返回 runId，用 get_run_result 轮询"}},"required":["scenarioId"]}"#,
+        r#"运行集成测试场景：按步骤顺序执行，条件/循环/并行按配置生效，前一步提取的链路变量自动传入后续步骤，逐步执行断言并落运行历史。可只跑一部分：stepIndices（0-based 位次）、startFromStep（从该步跑到末尾）、groups（步骤 group；未标 group 的共享步骤仍执行）。reuseVariablesFromRunId 复用某次运行落库的变量（如 orderNo），避免为了验证后面一步而重下单；这种续跑默认不执行 setup/teardown（includeLifecycle 可改）。默认只返回轻量摘要（stepName / group / 状态码 / 断言 / 提取变量），响应正文用 get_step_result 按需拉；includeBody=true 才内联 body 预览。内置动态变量：{{$uuid}}、{{$timestamp}}（秒）、{{$timestampMs}}（毫秒，避免同秒撞幂等键）、{{$isoTimestamp}}、{{$randomInt}}、{{$seq}}、{{$seq:名字}}。长场景建议 wait=false。生产环境或写操作先经用户确认。"#,
+        r#"{"type":"object","properties":{"scenarioId":{"type":"string","description":"场景 UUID（list_scenarios 返回）"},"environmentId":{"type":"string","description":"可选，环境 UUID（缺省用全局+项目变量；生产环境先经用户确认）"},"stopOnFailure":{"type":"boolean","description":"可选，失败即停（默认 true）"},"variables":{"type":"object","description":"可选，初始变量注入（优先级高于 reuseVariablesFromRunId）","additionalProperties":{"type":"string"}},"stepIndices":{"type":"array","items":{"type":"number"},"description":"可选，只运行这些 0-based 步骤；其余记为 skipped 且不发请求"},"startFromStep":{"type":"number","description":"可选，从该步（含）跑到末尾"},"groups":{"type":"array","items":{"type":"string"},"description":"可选，只跑这些 group；未标 group 的共享步骤仍执行"},"reuseVariablesFromRunId":{"type":"string","description":"可选，复用该次运行的变量池（脱敏占位符跳过）。续跑默认不执行 setup/teardown"},"includeLifecycle":{"type":"boolean","description":"可选，是否执行 setup/teardown。缺省：全量 true，续跑 false"},"includeBody":{"type":"boolean","description":"可选，true 时每步内联响应正文预览。默认 false，详情用 get_step_result"},"dataSets":{"type":"array","description":"可选，数据驱动：多组数据独立执行（每组变量隔离、独立结果、独立落历史）","items":{"type":"object","properties":{"name":{"type":"string"},"vars":{"type":"object","additionalProperties":{"type":"string"}}},"required":["name"]}},"autoIdempotency":{"type":"boolean","description":"可选，true 时为写操作步骤自动补 Idempotency-Key 头（键 = runId-步骤位次，重试不重复执行业务）——AI 重试或不确定幂等性时建议开启"},"wait":{"type":"boolean","description":"可选，true（默认）同步等待完整结果；false 立即返回 runId，用 get_run_result 轮询"}},"required":["scenarioId"]}"#,
     ),
     (
         "list_scenarios",
@@ -774,13 +800,23 @@ pub static TOOL_SCHEMA: &[(&str, &str, &str)] = &[
     ),
     (
         "create_scenario",
-        r#"新建集成测试场景。两种步骤来源：① steps 完整定义（推荐）——每步含内联请求或接口引用、变量提取（extractors 或 extract）、断言（source/operator 形状自动翻译）、执行条件/循环，顺序即数组顺序；② endpointIds 顺序引用（仅建骨架，无提取/断言）。返回 scenarioId。推荐工作流：list_endpoints → get_endpoint 看清参数与响应 → create_scenario（steps 一步到位）→ validate_scenario → run_scenario。接口信息不足时先问用户，不要编造字段。"#,
-        r#"{"type":"object","properties":{"name":{"type":"string","description":"场景名称（不可为空）"},"projectId":{"type":"string","description":"可选，目标项目 UUID；缺省时仅一个项目自动选中"},"description":{"type":"string","description":"可选，场景说明"},"category":{"type":"string","description":"可选，分类标签"},"endpointIds":{"type":"array","items":{"type":"string"},"description":"可选，按顺序引用的接口 UUID（无提取/断言的骨架）"},"steps":{"type":"array","description":"可选，完整步骤数组（优先于 endpointIds）。每步：{\"name\":\"步骤名\",\"request\":{\"method\":\"POST\",\"url\":\"{{base_url}}/path\",\"spec\":{}}} 或 {\"endpointId\":\"UUID\",\"extractors\":[{\"name\":\"orderNo\",\"source\":\"response.body\",\"expression\":\"$.data.orderNo\"}],\"assertions\":[{\"source\":\"response.status\",\"operator\":\"equals\",\"expected\":200},{\"source\":\"response.body\",\"expression\":\"$.data.status\",\"operator\":\"equals\",\"expected\":\"SUCCESS\"}],\"condition\":{\"source\":\"var\",\"name\":\"paid\",\"op\":\"exists\"},\"loop\":{\"mode\":\"while\",\"while_condition\":{...},\"max_loops\":10,\"interval_ms\":500},\"waitMs\":0,\"parallel\":false}。URL/Body 里用 {{变量名}} 引用前一步提取的值。","items":{"type":"object"}}},"required":["name"]}"#,
+        r#"新建集成测试场景。两种步骤来源：① steps 完整定义（推荐）——每步含内联请求或接口引用、变量提取（extractors 或 extract）、断言（source/operator 或 op）、执行条件/循环、可选 group（平行分支名），顺序即数组顺序；步骤名用 name，get_scenario 回读的 stepName 也认。overrides.headers/params/pathVariables 用 [{key,value,enabled}] 或 {"名":"值"}；overrides.body 用字符串或 {"mode":"json","raw":"..."}。未识别字段会直接拒绝，不会静默丢弃。② endpointIds 顺序引用（仅建骨架）。可选 setup / teardown（同一步骤形状）与 teardownEnabled。内置动态变量：{{$uuid}}、{{$timestamp}}（秒）、{{$timestampMs}}（毫秒）、{{$isoTimestamp}}、{{$randomInt}}、{{$seq}}、{{$seq:名字}}。返回 scenarioId。推荐：create → validate_scenario → preview_scenario → run_scenario。接口信息不足时先问用户，不要编造字段。"#,
+        r#"{"type":"object","properties":{"name":{"type":"string","description":"场景名称（不可为空）"},"projectId":{"type":"string","description":"可选，目标项目 UUID；缺省时仅一个项目自动选中"},"description":{"type":"string","description":"可选，场景说明"},"category":{"type":"string","description":"可选，分类标签"},"endpointIds":{"type":"array","items":{"type":"string"},"description":"可选，按顺序引用的接口 UUID（无提取/断言的骨架）"},"steps":{"type":"array","description":"可选，完整步骤数组（优先于 endpointIds）。每步：{\"name\":\"步骤名\",\"request\":{\"method\":\"POST\",\"url\":\"{{base_url}}/path\",\"spec\":{}}} 或 {\"endpointId\":\"UUID\",\"extractors\":[{\"name\":\"orderNo\",\"source\":\"response.body\",\"expression\":\"$.data.orderNo\"}],\"assertions\":[{\"source\":\"response.status\",\"operator\":\"equals\",\"expected\":200},{\"source\":\"response.body\",\"expression\":\"$.data.status\",\"operator\":\"equals\",\"expected\":\"SUCCESS\"}],\"condition\":{\"source\":\"var\",\"name\":\"paid\",\"op\":\"exists\"},\"loop\":{\"mode\":\"while\",\"while_condition\":{...},\"max_loops\":10,\"interval_ms\":500},\"waitMs\":0,\"parallel\":false}。URL/Body 里用 {{变量名}} 引用前一步提取的值。","items":{"type":"object"}},"setup":{"type":"array","items":{"type":"object"},"description":"可选，前置步骤（形状同 steps）。主步骤之前执行，失败则主步骤跳过"},"teardown":{"type":"array","items":{"type":"object"},"description":"可选，清理步骤（形状同 steps）"},"teardownEnabled":{"type":"boolean","description":"可选，是否自动执行 teardown，默认 true"}},"required":["name"]}"#,
     ),
     (
         "get_scenario",
-        r#"读取集成测试场景的完整上下文，用于编写或修改场景脚本（Node fetch 风格）：每一步引用接口的当前配置（方法 / 路径 / 请求规格）、提取规则与断言、链路变量（前步提取、后步引用）、项目变量（含 base_url 兜底地址）与当前自定义脚本。"#,
-        r#"{"type":"object","properties":{"scenarioId":{"type":"string","description":"场景 UUID（先调 list_scenarios 获取）"}},"required":["scenarioId"]}"#,
+        r#"读取集成测试场景。默认精简：步骤名、group、方法、路径、overrides、提取与断言、链路变量，不含每个接口的完整请求快照。需要照抄请求规格写脚本时传 includeEndpointSnapshot=true。步骤名在返回里是 stepName；写回 create/update 时用 name 或 stepName 都可以。"#,
+        r#"{"type":"object","properties":{"scenarioId":{"type":"string","description":"场景 UUID（先调 list_scenarios 获取）"},"includeEndpointSnapshot":{"type":"boolean","description":"可选，true 时每步附带生效请求规格。默认 false（精简视图）"}},"required":["scenarioId"]}"#,
+    ),
+    (
+        "list_scenario_runs",
+        r#"列出某条场景的运行历史（新→旧）：runId、环境、耗时、通过/失败/跳过步数、是否取消、完成时间。未记下 runId 时用它找回最近一次运行，再 get_run_result / get_step_result，或把 runId 传给 run_scenario 的 reuseVariablesFromRunId 续跑。"#,
+        r#"{"type":"object","properties":{"scenarioId":{"type":"string","description":"场景 UUID"},"limit":{"type":"number","description":"可选，1-100，默认 20"}},"required":["scenarioId"]}"#,
+    ),
+    (
+        "preview_scenario",
+        r#"运行前干跑：不发 HTTP，返回每步合并 overrides 与变量后的最终 URL / headers / query / body，并标明字段来自 override、接口默认值（endpoint）、内联请求（inline）还是全局参数（global）。bodySource=endpoint 表示这一步没有 overrides.body，会沿用接口里保存的示例 Body。未解析的 {{var}} 列在 unresolvedPlaceholders。可用 stepIndices / startFromStep / groups 只预览将要跑的步骤。内置动态变量见 create_scenario 说明；未知 {{$...}} 会在 validate_scenario 报错。"#,
+        r#"{"type":"object","properties":{"scenarioId":{"type":"string","description":"场景 UUID"},"environmentId":{"type":"string","description":"可选，按该环境渲染 {{var}}"},"variables":{"type":"object","additionalProperties":{"type":"string"},"description":"可选，额外变量"},"stepIndices":{"type":"array","items":{"type":"number"},"description":"可选，只预览这些步骤"},"startFromStep":{"type":"number","description":"可选，从该步预览到末尾"},"groups":{"type":"array","items":{"type":"string"},"description":"可选，只预览这些 group（未标 group 的共享步骤仍包含）"}},"required":["scenarioId"]}"#,
     ),
     (
         "save_scenario_script",
@@ -799,8 +835,8 @@ pub static TOOL_SCHEMA: &[(&str, &str, &str)] = &[
     ),
     (
         "update_scenario",
-        r#"更新场景：名称 / 描述 / 分类按需覆盖；steps 提供时整体替换全部步骤（形状同 create_scenario 的 steps，支持 AI 方言）。字段缺省保留原值。"#,
-        r#"{"type":"object","properties":{"scenarioId":{"type":"string","description":"场景 UUID"},"name":{"type":"string","description":"可选，新名称"},"description":{"type":"string","description":"可选，新描述"},"category":{"type":"string","description":"可选，新分类"},"steps":{"type":"array","items":{"type":"object"},"description":"可选，整体替换的步骤数组（形状同 create_scenario.steps）"}},"required":["scenarioId"]}"#,
+        r#"更新场景：名称 / 描述 / 分类按需覆盖；steps / setup / teardown 提供时整体替换（形状同 create_scenario 的 steps，name 与 stepName 等价，未知字段拒绝）。字段缺省保留原值。"#,
+        r#"{"type":"object","properties":{"scenarioId":{"type":"string","description":"场景 UUID"},"name":{"type":"string","description":"可选，新名称"},"description":{"type":"string","description":"可选，新描述"},"category":{"type":"string","description":"可选，新分类"},"steps":{"type":"array","items":{"type":"object"},"description":"可选，整体替换的步骤数组（形状同 create_scenario.steps）"},"setup":{"type":"array","items":{"type":"object"},"description":"可选，整体替换前置步骤"},"teardown":{"type":"array","items":{"type":"object"},"description":"可选，整体替换清理步骤"},"teardownEnabled":{"type":"boolean","description":"可选，是否自动执行 teardown"}},"required":["scenarioId"]}"#,
     ),
     (
         "delete_scenario",
@@ -824,7 +860,7 @@ pub static TOOL_SCHEMA: &[(&str, &str, &str)] = &[
     ),
     (
         "validate_scenario",
-        r#"运行前校验场景：项目/接口/环境存在性、步骤配置完整性、变量引用分析（缺失/先引用后定义）、提取与断言表达式合法性、条件/循环配置、写操作步骤清单（副作用提示）。返回结构化 issues（可多条）。执行 run_scenario 前必须先校验通过；校验不通过不要绕过，缺接口信息时先询问用户。"#,
+        r#"运行前校验场景：项目/接口/环境存在性、步骤配置完整性、变量引用分析（缺失/先引用后定义）、未知内置变量 {{$...}}（支持 {{$uuid}}、{{$timestamp}}、{{$timestampMs}}、{{$isoTimestamp}}、{{$randomInt}}、{{$seq}}、{{$seq:名字}}）、提取与断言表达式合法性、条件/循环配置、写操作步骤清单。返回结构化 issues（可多条）。校验不看最终请求正文，发请求前再用 preview_scenario。执行 run_scenario 前必须先校验通过。"#,
         r#"{"type":"object","properties":{"scenarioId":{"type":"string","description":"场景 UUID"},"environmentId":{"type":"string","description":"可选，按指定环境校验变量可用性"},"runtimeVariables":{"type":"array","items":{"type":"string"},"description":"可选，运行期将经 run_scenario 的 variables 注入的变量名（如每次运行传唯一订单号/幂等键）——这些引用不再报 VARIABLE_NOT_FOUND"}},"required":["scenarioId"]}"#,
     ),
     (

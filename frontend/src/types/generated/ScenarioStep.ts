@@ -55,4 +55,8 @@ overrides?: JsonValue | null,
 /**
  * 步骤重试策略（显式配置才启用；None = 不重试）。
  */
-retry?: StepRetry | null, };
+retry?: StepRetry | null, 
+/**
+ * 分支分组（同一场景里的平行链路）。空 = 共享步骤，按组运行时仍执行。
+ */
+group?: string | null, };

@@ -91,7 +91,29 @@ pub async fn dispatch_tool(client: &ControlClient, name: &str, args: &Value) -> 
         }
         "get_scenario" => {
             let id = arg_uuid(args, "scenarioId")?;
-            client.get_raw_json(&format!("/agent/scenarios/{id}")).await
+            let include = args
+                .get("includeEndpointSnapshot")
+                .and_then(|v| v.as_bool())
+                .unwrap_or(false);
+            let flag = if include { "true" } else { "false" };
+            client
+                .get_raw_json(&format!(
+                    "/agent/scenarios/{id}?includeEndpointSnapshot={flag}"
+                ))
+                .await
+        }
+        "list_scenario_runs" => {
+            let id = arg_uuid(args, "scenarioId")?;
+            let limit = args.get("limit").and_then(|v| v.as_i64()).unwrap_or(20);
+            client
+                .get_raw_json(&format!("/agent/scenarios/{id}/runs?limit={limit}"))
+                .await
+        }
+        "preview_scenario" => {
+            let id = arg_uuid(args, "scenarioId")?;
+            client
+                .post_raw_json(&format!("/agent/scenarios/{id}/preview"), args.clone())
+                .await
         }
         "create_scenario" => client.post_raw_json("/agent/scenarios", args.clone()).await,
         "update_scenario" => {

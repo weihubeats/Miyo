@@ -1032,6 +1032,10 @@ pub struct ScenarioStep {
     /// 步骤重试策略（显式配置才启用；None = 不重试）。
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub retry: Option<StepRetry>,
+    /// 分支分组（同一场景里的平行链路，如「新卡 / 钱包」）。
+    /// 空 = 共享步骤：按 `groups` 过滤运行时仍会执行。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub group: Option<String>,
 }
 
 impl Default for ScenarioStep {
@@ -1050,6 +1054,7 @@ impl Default for ScenarioStep {
             parallel: false,
             overrides: None,
             retry: None,
+            group: None,
         }
     }
 }

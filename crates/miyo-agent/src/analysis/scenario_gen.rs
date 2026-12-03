@@ -267,6 +267,7 @@ pub async fn materialize_scenario_draft(
             parallel: false,
             overrides,
             retry: None,
+            group: None,
         });
         step_texts.push(text.clone());
 

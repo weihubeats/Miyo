@@ -114,7 +114,7 @@ For v0.0.10+ installs the binary is **not on PATH** — prefer the absolute path
 
 In dev mode (`tauri dev`), or once on PATH, you can use `miyo-mcp`.
 
-Restart the client / reload the session; when the 37 tools appear you're ready (see [MCP-INTEGRATION.md](../MCP-INTEGRATION.md) for the full list; common tools below):
+Restart the client / reload the session; when the 48 tools appear you're ready (see [MCP-INTEGRATION.md](../MCP-INTEGRATION.md) for the full list; common tools below):
 
 | Tool | Description |
 | --- | --- |

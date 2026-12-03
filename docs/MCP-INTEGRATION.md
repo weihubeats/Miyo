@@ -26,21 +26,22 @@ Schema；③ 控制面加路由；④ `miyo-mcp` 的 `validate_tool_call` / `cal
 
 | 等级 | 默认 | 覆盖工具（数） | 说明 |
 | --- | --- | --- | --- |
-| `read` | 启用 | 22 个查询类（项目 / 接口 / 环境 / 场景 / 运行历史 / 上下文 / AI 分析） | 读取数据；返回值经统一脱敏 |
+| `read` | 启用 | 32 个查询类（项目 / 接口 / 环境 / 场景 / 运行历史 / 上下文 / AI 分析 / Java 只读） | 读取数据；返回值经统一脱敏 |
 | `write` | 启用 | 9 个写入类（save_curl / 场景与步骤增改 / 用例增改） | 落库副作用 |
 | `execute` | 启用 | 3 个执行类（`run_scenario` / `run_test_case` / `cancel_run`） | 引擎编排的受控测试执行 |
-| `network_execute` | **关闭** | `send_endpoint` | 直接向外部发起真实 HTTP 请求——URL 可任意覆盖、不受项目接口约束的自由网络能力，独立风险控制 |
+| `network_execute` | **关闭** | `send_endpoint` / `run_java_method` | 直接向外部发起真实请求——URL 或 Java 目标可任意覆盖，独立风险控制 |
 | `destructive` | **关闭** | `delete_scenario` / `delete_test_case` | 不可恢复删除 |
 
-另加每工具独立开关（`mcp_disabled_tools`，37 个工具逐个停用，停用后 AI 不可见
+另加每工具独立开关（`mcp_disabled_tools`，48 个工具逐个停用，停用后 AI 不可见
 且控制面拒绝调用）。设置页「MCP 服务」提供权限矩阵 + 高风险确认对话框 +
 首次启用权限说明。
 
 > `execute` 与 `network_execute` 的分界：场景 / 用例执行是「引擎编排的受控执行」
-> （目标为项目内已配置接口）；`send_endpoint` 允许覆盖任意 URL——即不受约束的
-> 外部网络能力，因此单独一级。
+> （目标为项目内已配置接口）。`send_endpoint` 允许覆盖任意 URL，因此单独一级且默认关闭。
+> 重查场景里某一步不要改调 `send_endpoint`：用 `run_scenario` 的 `stepIndices` +
+> `reuseVariablesFromRunId`（仍是 `execute`，不会重放前面的写步骤）。
 
-## 工具清单（37 个）
+## 工具清单（48 个）
 
 | 分组 | 工具 | 用途 |
 | --- | --- | --- |
@@ -52,13 +53,15 @@ Schema；③ 控制面加路由；④ `miyo-mcp` 的 `validate_tool_call` / `cal
 | 场景管理 | `list_scenarios` | 场景列表 |
 | | `create_scenario` | 新建场景（`steps` 完整定义或 `endpointIds` 骨架） |
 | | `update_scenario` | 更新（字段缺省保留；steps 提供即整体替换） |
-| | `get_scenario` | 完整上下文（步骤/链路变量/项目变量/脚本） |
+| | `get_scenario` | 完整上下文（步骤/链路变量/项目变量/脚本）。`includeEndpointSnapshot` 默认 false，不回每步完整请求快照 |
+| | `list_scenario_runs` | 场景运行历史摘要（runId / 环境 / 耗时 / 通过失败跳过 / 结束时间，不含响应正文） |
+| | `preview_scenario` | 干跑：不发 HTTP，返回合并后的最终请求，并标明字段来自 override / 接口默认 / 内联 / 全局 |
 | | `delete_scenario` | 删除（响应含被删历史条数） |
 | 步骤管理 | `add_scenario_step` | 追加步骤（index 缺省末尾） |
 | | `update_scenario_step` | 替换位次步骤 |
 | | `delete_scenario_step` | 删除位次步骤 |
 | 执行 | `validate_scenario` | 运行前校验（结构化 issues，可多条；`runtimeVariables` 声明运行期注入变量，避免误报缺失） |
-| | `run_scenario` | 执行（`wait=false` 异步拿 runId 轮询） |
+| | `run_scenario` | 执行（`wait=false` 异步拿 runId 轮询）。`stepIndices` / `startFromStep` / `groups` 只跑选中步骤（未分组步骤在按组过滤时仍执行）；`reuseVariablesFromRunId` 复用上次变量、默认不再跑 setup/teardown。响应带 `stepName` / `group`；`includeBody` 默认 false，正文用 `get_step_result` |
 | 结果 | `get_run_result` | 运行摘要 + 每步摘要（不含响应正文） |
 | | `get_step_result` | 单步完整详情（请求快照/响应正文/提取/逐条断言） |
 | | `analyze_run_failure` | 失败原因分析（启发式，标注为推测） |
@@ -73,6 +76,8 @@ Schema；③ 控制面加路由；④ `miyo-mcp` 的 `validate_tool_call` / `cal
 | | `generate_test_cases` | 用例草稿（九类：正常 / 缺必填 / 错误类型 / 边界 / 非法 / 权限不足 / 重复 / 资源不存在 / 幂等；**不落库**，保存走 create_test_case） |
 | | `generate_integration_scenario` | 步骤意图 → 场景草稿（自动补提取规则 / 变量依赖图 / 写操作风险清单；**不落库**，保存走 create_scenario） |
 | | `propose_scenario_fix` | 基于失败运行的修复草稿（extract 自动修复 + 断言差异清单 + 重跑建议；**不落库**，应用走 update_scenario） |
+| Java 调试 | `list_java_projects` / `get_java_project` / `list_java_classes` / `list_java_methods` / `get_java_method` / `create_java_invocation` / `get_java_execution_result` / `list_java_execution_history` | 只读查询与调用草稿（见 JAVA-DEBUG.md） |
+| | `run_java_method` | 真实调用 Java 方法（`network_execute`，默认关闭） |
 | 其他 | `send_endpoint` / `save_curl` / `get_scenario` 脚本 / `save_scenario_script` / `agent_info` | 兼容保留 |
 
 ## 统一返回协议
@@ -84,7 +89,7 @@ Schema；③ 控制面加路由；④ `miyo-mcp` 的 `validate_tool_call` / `cal
 { "success": false, "data": null, "error": { "code": "SCENARIO_VALIDATION_FAILED", "message": "…", "details": null } }
 ```
 
-失败时 MCP `isError: true`。错误码：`PROJECT_NOT_FOUND` / `ENDPOINT_NOT_FOUND` / `ENVIRONMENT_NOT_FOUND` / `SCENARIO_NOT_FOUND` / `SCENARIO_VALIDATION_FAILED` / `VARIABLE_NOT_FOUND` / `VARIABLE_USED_BEFORE_DEFINED` / `STEP_EXECUTION_FAILED` / `RUN_NOT_FOUND` / `RUN_CANCELLED` / `PERMISSION_DENIED`（权限等级未启用或工具停用，附等级说明）/ `TOOL_NOT_FOUND`（未注册工具）/ `TOOL_DISABLED` / `INVALID_ARGUMENT` / `INTERNAL`。
+失败时 MCP `isError: true`。错误码：`PROJECT_NOT_FOUND` / `ENDPOINT_NOT_FOUND` / `ENVIRONMENT_NOT_FOUND` / `SCENARIO_NOT_FOUND` / `SCENARIO_VALIDATION_FAILED` / `VARIABLE_NOT_FOUND` / `VARIABLE_USED_BEFORE_DEFINED` / `UNKNOWN_DYNAMIC_VARIABLE` / `STEP_EXECUTION_FAILED` / `RUN_NOT_FOUND` / `RUN_CANCELLED` / `PERMISSION_DENIED`（权限等级未启用或工具停用，附等级说明）/ `TOOL_NOT_FOUND`（未注册工具）/ `TOOL_DISABLED` / `INVALID_ARGUMENT` / `INTERNAL`。
 
 ## 步骤定义（AI 方言自动翻译）
 
@@ -114,7 +119,11 @@ Schema；③ 控制面加路由；④ `miyo-mcp` 的 `validate_tool_call` / `cal
 }
 ```
 
+- 步骤名写 `name` 或 `stepName`（`get_scenario` 回读字段）。未识别的键会报错，不会静默丢弃。
 - `request`（内联请求）与 `endpointId`（接口引用）二选一；URL / Body / Query 里用 `{{变量名}}` 引用前序提取值（JSON Body 整值占位保留原始类型）。
+- `overrides.headers` / `params` 接受 `[{key,value,enabled}]` 或 `{"头名":"值"}`；`overrides.body` 接受字符串或 BodySpec。`assertions` 的 `op` 与 `operator` 等价。
+- 内置动态变量：`{{$uuid}}`、`{{$timestamp}}`（Unix 秒）、`{{$timestampMs}}`（Unix 毫秒，同秒内连续下单不会撞幂等键）、`{{$isoTimestamp}}`、`{{$randomInt}}`、`{{$seq}}`、`{{$seq:名字}}`。`validate_scenario` 拒绝未知的 `{{$...}}`。
+- `group` 给平行分支命名。按 `groups` 过滤时，没标 group 的步骤仍作为共享步骤执行。`setup` / `teardown` / `teardownEnabled` 可在 create / update 时写入。
 - `extractors.source`：`response.body`（JSONPath）/ `response.header`；`response.status` 不支持提取（用断言）。
 - `assertions.operator`：equals / notEquals / contains / notContains / greaterThan / greaterThanOrEquals / lessThan / lessThanOrEquals / exists / notExists / matches（正则）/ empty / notEmpty。
 - `loop.mode`：`count`（固定轮数 ≤1000）或 `while`（每轮后求值继续条件，`max_loops` ≤100，达上限仍成立判失败）。`while_condition.source` 支持 `var` / `prevStatus` / `response.status` / `response.body` / `response.header`——响应源直接对本轮响应求值（`response.body` 用 `expression` 传 JSONPath、`response.header` 传头名），异步轮询「本轮响应码 ≠ X 则重试」无需先 extract 再引用；`var` 源继续用 `name`。
@@ -124,11 +133,13 @@ Schema；③ 控制面加路由；④ `miyo-mcp` 的 `validate_tool_call` / `cal
 
 ```
 list_projects → list_endpoints → get_endpoint（看清参数与响应结构）
-→ create_scenario（steps 一步到位，提取 + 断言）
-→ validate_scenario（变量缺失/先引用后定义/写操作清单）
-→ run_scenario（生产环境先经用户确认；写操作建议幂等键）
-→ get_run_result → get_step_result（逐步核对）
-→ analyze_run_failure（失败时）→ 修复步骤 → 重跑
+→ create_scenario（steps 一步到位，提取 + 断言；步骤名用 name 或 stepName）
+→ preview_scenario（看最终请求从哪来，不发 HTTP）
+→ validate_scenario（变量缺失/先引用后定义/未知 {{$...}}/写操作清单）
+→ run_scenario（生产环境先经用户确认；写操作建议幂等键；默认不内联响应正文）
+→ get_run_result → get_step_result（逐步核对）→ list_scenario_runs（历史摘要）
+→ analyze_run_failure（失败时）→ 修复步骤
+→ run_scenario（stepIndices + reuseVariablesFromRunId，只重跑失败步，不重放前面的写操作）
 ```
 
 接口信息不足时 AI 应先询问用户，不要编造参数；校验不通过不要绕过。

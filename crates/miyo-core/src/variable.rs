@@ -14,9 +14,29 @@ pub const MAX_VARIABLE_DEPTH: usize = 10;
 
 const BUILTIN_UUID: &str = "$uuid";
 const BUILTIN_TIMESTAMP: &str = "$timestamp";
+const BUILTIN_TIMESTAMP_MS: &str = "$timestampMs";
 const BUILTIN_ISO_TIMESTAMP: &str = "$isoTimestamp";
 const BUILTIN_RANDOM_INT: &str = "$randomInt";
 const BUILTIN_SEQ: &str = "$seq";
+
+/// 内置动态变量清单（工具说明与校验报错共用；`{{$seq:名字}}` 另计）。
+pub const BUILTIN_CATALOG: &str = "{{$uuid}}、{{$timestamp}}（Unix 秒）、{{$timestampMs}}（Unix 毫秒，同秒内连续下单不会撞幂等键）、{{$isoTimestamp}}、{{$randomInt}}（0..=1000）、{{$seq}}、{{$seq:名字}}";
+
+/// 名字是否为已支持的内置动态变量（含 `{{$seq:名字}}`）。
+pub fn is_known_builtin(name: &str) -> bool {
+    matches!(
+        name,
+        BUILTIN_UUID
+            | BUILTIN_TIMESTAMP
+            | BUILTIN_TIMESTAMP_MS
+            | BUILTIN_ISO_TIMESTAMP
+            | BUILTIN_RANDOM_INT
+            | BUILTIN_SEQ
+    ) || {
+        name.strip_prefix("$seq:")
+            .is_some_and(|rest| !rest.is_empty() && !rest.chars().any(char::is_whitespace))
+    }
+}
 
 /// 自增计数器存储：key → 下一次输出值。key 为空字符串表示全局 `{{$seq}}`。
 static SEQ_COUNTERS: OnceLock<Mutex<HashMap<String, u64>>> = OnceLock::new();
@@ -53,6 +73,7 @@ pub fn builtin_value(name: &str) -> Option<String> {
     match name {
         BUILTIN_UUID => Some(Uuid::new_v4().to_string()),
         BUILTIN_TIMESTAMP => Some(Utc::now().timestamp().to_string()),
+        BUILTIN_TIMESTAMP_MS => Some(Utc::now().timestamp_millis().to_string()),
         BUILTIN_ISO_TIMESTAMP => Some(Utc::now().to_rfc3339_opts(SecondsFormat::Millis, true)),
         BUILTIN_RANDOM_INT => Some(rand::random_range(0..=1000).to_string()),
         _ => {
@@ -224,6 +245,38 @@ fn lookup(name: &str, vars: &VariableMap, options: ResolveOptions) -> Option<Str
     None
 }
 
+/// 收集文本中的 `{{$...}}` 动态变量名（含未知名字，去重、保序）。
+///
+/// 与 [`collect_var_refs`] 同一套扫描；后者会丢掉 `$` 前缀，校验未知
+/// 内置变量时用本函数。
+pub fn collect_dollar_refs(input: &str) -> Vec<String> {
+    let mut out: Vec<String> = Vec::new();
+    let bytes = input.as_bytes();
+    let mut i = 0;
+    while i + 1 < bytes.len() {
+        if bytes[i] == b'{' && bytes[i + 1] == b'{' {
+            let mut close = i + 2;
+            while close + 1 < bytes.len() {
+                if bytes[close] == b'}' && bytes[close + 1] == b'}' {
+                    break;
+                }
+                close += 1;
+            }
+            if close + 1 >= bytes.len() {
+                break;
+            }
+            let name = input[i + 2..close].trim();
+            if name.starts_with('$') && !name.is_empty() && !out.iter().any(|v| v == name) {
+                out.push(name.to_string());
+            }
+            i = close + 2;
+        } else {
+            i += 1;
+        }
+    }
+    out
+}
+
 /// 收集文本中引用的全部变量名（`{{name}}`，去重、保序、剔除内置变量）。
 ///
 /// 与 [`resolve_variables`] 同一套扫描规则（空 token / 未闭合不算引用）；
@@ -306,6 +359,22 @@ mod tests {
         let v = VariableMap::new();
         let out = resolve_variables("{{$isoTimestamp}}", &v);
         assert!(chrono::DateTime::parse_from_rfc3339(&out).is_ok());
+    }
+
+    #[test]
+    fn builtin_timestamp_ms_is_finer_than_seconds() {
+        let v = VariableMap::new();
+        let secs: i64 = resolve_variables("{{$timestamp}}", &v).parse().unwrap();
+        let millis: i64 = resolve_variables("{{$timestampMs}}", &v).parse().unwrap();
+        assert!(millis >= secs * 1000);
+        assert!(millis < (secs + 2) * 1000);
+        assert!(is_known_builtin("$timestampMs"));
+        assert!(is_known_builtin("$seq:order"));
+        assert!(!is_known_builtin("$timestampMicros"));
+        assert_eq!(
+            collect_dollar_refs("no={{$timestampMs}}-{{orderNo}}-{{$nope}}"),
+            vec!["$timestampMs".to_string(), "$nope".to_string()]
+        );
     }
 
     #[test]

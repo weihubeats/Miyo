@@ -114,7 +114,7 @@ v0.0.10+ 安装包的二进制**不在 PATH**，推荐直接填 §3.1 表中绝�
 
 开发模式（tauri dev）或已在 PATH，则可写 `miyo-mcp`。
 
-配置后重启客户端 / 重载会话，工具列表出现 37 个工具（含完整清单见 [MCP-INTEGRATION.md](MCP-INTEGRATION.md)）即成功（下方为常用节选）：
+配置后重启客户端 / 重载会话，工具列表出现 48 个工具（含完整清单见 [MCP-INTEGRATION.md](MCP-INTEGRATION.md)）即成功（下方为常用节选）：
 
 | 工具 | 说明 |
 | --- | --- |
@@ -126,7 +126,9 @@ v0.0.10+ 安装包的二进制**不在 PATH**，推荐直接填 §3.1 表中绝�
 | `list_scenarios` | 集成测试场景列表（projectId 可选） |
 | `create_scenario` | 新建场景（name 必填；可按 endpointIds 顺序落初始步骤） |
 | `get_scenario` | 场景详情：步骤 + 接口当前配置 + 链路变量 + 项目变量（AI 写脚本的完整上下文） |
-| `run_scenario` | 运行整个场景：按步骤串行、链路变量自动传递 |
+| `preview_scenario` | 干跑场景：不发请求，看每步合并后的最终 URL / 头 / Body 从哪来 |
+| `run_scenario` | 运行整个场景：按步骤串行、链路变量自动传递。可用 `stepIndices` + `reuseVariablesFromRunId` 只重跑失败步 |
+| `list_scenario_runs` | 场景运行历史摘要（不含响应正文） |
 | `save_scenario_script` | 写入 / 清除场景自定义脚本（空串 = 清除） |
 | `agent_info` | 控制面地址与令牌路径 |
 

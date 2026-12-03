@@ -446,6 +446,7 @@ function stepToEditor(s: ScenarioStep): EditorStep {
     parallel: s.parallel ?? false,
     retry: (s.retry as import('@/types/miyoApi.d').StepRetry | null | undefined) ?? null,
     overrides: (s.overrides as StepOverrides | null | undefined) ?? null,
+    group: s.group ?? null,
   }
 }
 
@@ -503,6 +504,7 @@ function toScenario(): Scenario {
     parallel: s.parallel,
     overrides:
       s.kind === 'ref' && s.overrides && Object.keys(s.overrides).length > 0 ? s.overrides : null,
+    group: s.group?.trim() || null,
   }))
   return {
     id: base?.id ?? crypto.randomUUID(),

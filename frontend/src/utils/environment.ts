@@ -167,7 +167,14 @@ export function environmentVariableMap(
 }
 
 /** miyo-core variable.rs 的内置变量（{{$seq:key}} 形态属模板写法，不算未定义）。 */
-export const BUILTIN_VARIABLES = ['$uuid', '$timestamp', '$isoTimestamp', '$randomInt', '$seq'] as const
+export const BUILTIN_VARIABLES = [
+  '$uuid',
+  '$timestamp',
+  '$timestampMs',
+  '$isoTimestamp',
+  '$randomInt',
+  '$seq',
+] as const
 
 /**
  * 调试页合并变量表（单源）：全局 < 项目 < 环境，环境 Base URL 注入 `base_url`。
