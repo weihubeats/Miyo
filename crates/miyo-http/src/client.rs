@@ -106,8 +106,61 @@ fn reqwest_method(method: HttpMethod) -> Method {
     }
 }
 
+/// 查询参数里允许原样出现的字节。
+///
+/// 对齐 RFC 3986 query 组件里的非分隔符（unreserved + 不会拆开 `k=v&` 的
+/// 子分隔符）。`$` 必须原样：OData 的 `$skip` / `$top` / `$filter` 在百分号
+/// 解码之前按字面量匹配，编成 `%24` 后服务端认不出（issue #233）。
+/// `application/x-www-form-urlencoded` 只放行 `*-.0-9A-Z_a-z`，不能用于 query。
+fn is_query_literal(b: u8) -> bool {
+    b.is_ascii_alphanumeric()
+        || matches!(
+            b,
+            b'-' | b'.'
+                | b'_'
+                | b'$'
+                | b'!'
+                | b'('
+                | b')'
+                | b'*'
+                | b','
+                | b';'
+                | b':'
+                | b'@'
+                | b'/'
+                | b'?'
+                | b'['
+                | b']'
+        )
+}
+
+/// 编码单个查询键或值。
+///
+/// 空格仍写 `+`（与原先表单编码一致，签名与旧服务端都认）。
+/// `&` `=` `+` `%` 以及会破坏 query 的字符继续百分号编码。
+/// `x-www-form-urlencoded` 的 body 不走这里。
+fn encode_query_component(s: &str) -> String {
+    const HEX: &[u8] = b"0123456789ABCDEF";
+    let mut out = String::with_capacity(s.len());
+    for b in s.bytes() {
+        if is_query_literal(b) {
+            out.push(b as char);
+        } else if b == b' ' {
+            out.push('+');
+        } else {
+            out.push('%');
+            out.push(HEX[(b >> 4) as usize] as char);
+            out.push(HEX[(b & 0x0f) as usize] as char);
+        }
+    }
+    out
+}
+
 /// 将已渲染的 Query 参数拼接到 URL。
+///
+/// 已有 query 用 `&` 续上，不重写其中已经合法的 `$`。fragment 由 `set_query` 保留。
 fn append_query(url: &mut Url, params: &[KeyValue]) {
+    let mut extra = String::new();
     for kv in params {
         if !kv.enabled {
             continue;
@@ -116,9 +169,21 @@ fn append_query(url: &mut Url, params: &[KeyValue]) {
         if key.is_empty() {
             continue;
         }
-        let mut pairs = url.query_pairs_mut();
-        pairs.append_pair(key, &kv.value);
+        if !extra.is_empty() {
+            extra.push('&');
+        }
+        extra.push_str(&encode_query_component(key));
+        extra.push('=');
+        extra.push_str(&encode_query_component(&kv.value));
     }
+    if extra.is_empty() {
+        return;
+    }
+    let query = match url.query() {
+        Some(existing) if !existing.is_empty() => format!("{existing}&{extra}"),
+        _ => extra,
+    };
+    url.set_query(Some(&query));
 }
 
 /// 渲染后的请求载荷（body 与 content-type）。
@@ -1812,6 +1877,82 @@ mod tests {
             rest = rest.strip_prefix("\r\n").unwrap_or(rest);
         }
         out
+    }
+
+    /// issue #233：`$skip` 等 OData 键必须原样出现在请求行，不能变成 `%24`。
+    /// 会拆参数的字符仍编码；空格继续 `+`。
+    #[test]
+    fn append_query_leaves_dollar_and_encodes_separators() {
+        let mut url = Url::parse("http://example.com/api/v2/DS0131").unwrap();
+        let mut disabled = KeyValue::new("off", "x");
+        disabled.enabled = false;
+        append_query(
+            &mut url,
+            &[
+                KeyValue::new("$skip", "2000"),
+                KeyValue::new("$top", "1000"),
+                KeyValue::new("$count", "true"),
+                KeyValue::new("q", "a&b=c d+e%"),
+                KeyValue::new("name", "名字"),
+                KeyValue::new("", "skip-empty-key"),
+                disabled,
+            ],
+        );
+        assert_eq!(
+            url.query(),
+            Some("$skip=2000&$top=1000&$count=true&q=a%26b%3Dc+d%2Be%25&name=%E5%90%8D%E5%AD%97")
+        );
+        assert!(!url.as_str().contains("%24"));
+
+        let mut existing = Url::parse("http://example.com/echo?$filter=Name#frag").unwrap();
+        append_query(&mut existing, &[KeyValue::new("$skip", "1")]);
+        assert_eq!(existing.query(), Some("$filter=Name&$skip=1"));
+        assert_eq!(existing.fragment(), Some("frag"));
+    }
+
+    /// 表单 body 仍用 application/x-www-form-urlencoded，`$` 继续编成 `%24`。
+    #[tokio::test]
+    async fn urlencoded_body_still_encodes_dollar() {
+        let spec = RequestSpec {
+            body: BodySpec::UrlEncoded {
+                fields: vec![KeyValue::new("$filter", "a b")],
+            },
+            ..Default::default()
+        };
+        match build_payload(&spec).await.unwrap() {
+            Payload::Bytes(body, ct) => {
+                assert_eq!(ct.as_deref(), Some("application/x-www-form-urlencoded"));
+                assert_eq!(String::from_utf8(body).unwrap(), "%24filter=a+b");
+            }
+            other => panic!("期望 UrlEncoded payload，实际 {other:?}"),
+        }
+    }
+
+    #[tokio::test]
+    async fn send_get_keeps_dollar_query_on_wire() {
+        let base = start_server(|head, _| {
+            assert!(
+                head.contains("/echo?$skip=2000&$top=1000&$count=true"),
+                "{head}"
+            );
+            assert!(!head.contains("%24"), "{head}");
+            (200, "text/plain".to_string(), "ok".to_string())
+        });
+        let spec = RequestSpec {
+            params: vec![
+                KeyValue::new("$skip", "2000"),
+                KeyValue::new("$top", "1000"),
+                KeyValue::new("$count", "true"),
+            ],
+            ..Default::default()
+        };
+        let resp = send_request(HttpMethod::GET, &format!("{base}/echo"), &spec, None)
+            .await
+            .unwrap();
+        assert_eq!(resp.status, 200);
+        let sent = &resp.request.expect("发送应带回请求快照").url;
+        assert!(sent.contains("$skip=2000"), "{sent}");
+        assert!(!sent.contains("%24"), "{sent}");
     }
 
     #[tokio::test]

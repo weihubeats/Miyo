@@ -9,6 +9,7 @@
 //! - 项目 1「小奏技术 · 用户服务」：账号 / 鉴权 REST 接口 + 配套 Mock 规则
 //!   （启动 Mock 后基址 http://127.0.0.1:4010 可直接调试）；
 //! - 项目 2「小奏技术 · 开放演示」：公网真实 API（JSONPlaceholder），无需 Mock 即可直接发送；
+//!   杂项里另有「OData 查询符回显（#233）」打到 httpbin，核对 `$skip` 是否原样发出；
 //! - 项目 3「小奏技术 · GraphQL 网关」：公共 GraphQL 服务，测试 GraphQL 工作台；
 //! - 项目 2 内含 gRPC 端点：公共反射演示服务（grpcb.in），测试 gRPC 调试；
 //! - 项目 2 的「脚本」文件夹：Pre-request 造变量（issue #193 复现）/
@@ -1304,6 +1305,24 @@ pm.test('Mock 收到了注入参数', () => {
             "跨域演示：完整 URL 路径（不走环境前缀），返回请求方公网 IP",
             EndpointStatus::Released,
             RequestSpec::default(),
+        ),
+        (
+            Some(&misc_folder),
+            "OData 查询符回显（#233）",
+            HttpMethod::GET,
+            "https://httpbin.org/get",
+            "复现 issue #233：Params 里的 $skip / $top / $count 必须原样出现在请求行\
+             （?$skip=2000&$top=1000&$count=true），不能变成 %24。\
+             发送后对照「请求」页签与响应 JSON 的 url 字段。",
+            EndpointStatus::Released,
+            RequestSpec {
+                params: vec![
+                    kvd("$skip", "2000", "OData 跳过条数；$ 必须原样发送"),
+                    kvd("$top", "1000", "OData 返回条数"),
+                    kvd("$count", "true", "OData 是否返回总数"),
+                ],
+                ..RequestSpec::default()
+            },
         ),
         // ---- 脚本（issue #193）：前置脚本造变量 → 本次请求渲染即生效 ----
         // 指向真实公网的 JSONPlaceholder / httpbin，无需启动 Mock 即可发送；

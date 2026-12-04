@@ -156,9 +156,9 @@ async fn seeds_full_fixture_set() {
         .find(|p| p.name == "小奏技术 · 开放演示")
         .expect("开放演示项目存在");
     let open_endpoints = repo::list_endpoints(&db, open_demo.id).await.unwrap();
-    // 25 个 HTTP（JSONPlaceholder 六类资源 + 跨域回显 + 链路演示 + 3 个脚本演示）
-    // + 2 个 gRPC（grpcb.in 反射演示）
-    assert_eq!(open_endpoints.len(), 27);
+    // 26 个 HTTP（JSONPlaceholder 六类资源 + 跨域回显 + #233 查询符回显
+    // + 链路演示 + 3 个脚本演示）+ 2 个 gRPC（grpcb.in 反射演示）
+    assert_eq!(open_endpoints.len(), 28);
     assert_eq!(
         open_endpoints
             .iter()
@@ -177,6 +177,22 @@ async fn seeds_full_fixture_set() {
             "开放演示缺少文件夹「{expected}」"
         );
     }
+
+    // issue #233：开放演示可直接发送，核对 $skip 等键名原样进 query
+    let odata = open_endpoints
+        .iter()
+        .find(|e| e.name.contains("#233"))
+        .expect("OData 查询符回显接口存在");
+    assert_eq!(odata.path, "https://httpbin.org/get");
+    assert_eq!(
+        odata
+            .request
+            .params
+            .iter()
+            .map(|p| p.key.as_str())
+            .collect::<Vec<_>>(),
+        vec!["$skip", "$top", "$count"]
+    );
 
     // 脚本演示（issue #193）：前置脚本造出的变量必须能进本次请求渲染
     let open_scripts: Vec<&miyo_core::model::Endpoint> = open_endpoints
