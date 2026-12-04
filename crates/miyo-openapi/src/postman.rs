@@ -92,6 +92,74 @@ fn walk_items(
     }
 }
 
+/// 从 Postman raw URL 取出落库路径，并拆出查询参数。
+///
+/// 带 scheme 的地址保留主机（`https://baidu.com/sddsd`）。集合里各请求域名不同
+/// 时，砍成相对路径会全部落到共用前缀 `http://localhost`，改一条的域名会串到
+/// 其他请求（issue #234）。没有 scheme 的仍取第一个 `/` 之后的相对路径。
+fn split_request_url(raw: &str) -> (String, Vec<(String, String)>) {
+    let raw = raw.trim();
+    let before_frag = raw.split_once('#').map(|(a, _)| a).unwrap_or(raw);
+    let (base, query) = before_frag.split_once('?').unwrap_or((before_frag, ""));
+    let pairs = if query.is_empty() {
+        Vec::new()
+    } else {
+        query
+            .split('&')
+            .filter(|pair| !pair.is_empty())
+            .map(|pair| {
+                let (key, value) = pair.split_once('=').unwrap_or((pair, ""));
+                (decode_query_component(key), decode_query_component(value))
+            })
+            .filter(|(key, _)| !key.is_empty())
+            .collect()
+    };
+    if base.is_empty() {
+        return ("/".to_string(), pairs);
+    }
+    let path = if let Some(rest) = base
+        .strip_prefix("https://")
+        .or_else(|| base.strip_prefix("http://"))
+        .or_else(|| base.strip_prefix("wss://"))
+        .or_else(|| base.strip_prefix("ws://"))
+    {
+        if rest.is_empty() || rest.starts_with('/') {
+            "/".to_string()
+        } else if rest.contains('/') {
+            base.to_string()
+        } else {
+            format!("{base}/")
+        }
+    } else {
+        match base.find('/') {
+            Some(i) => base[i..].to_string(),
+            None => "/".to_string(),
+        }
+    };
+    (path, pairs)
+}
+
+/// `application/x-www-form-urlencoded` 的 query 组件：`+` 与 `%XX` 还原。
+fn decode_query_component(raw: &str) -> String {
+    let replaced = raw.replace('+', " ");
+    let bytes = replaced.as_bytes();
+    let mut out = Vec::with_capacity(bytes.len());
+    let mut i = 0;
+    while i < bytes.len() {
+        if bytes[i] == b'%' && i + 2 < bytes.len() {
+            let hex = &replaced[i + 1..i + 3];
+            if let Ok(b) = u8::from_str_radix(hex, 16) {
+                out.push(b);
+                i += 3;
+                continue;
+            }
+        }
+        out.push(bytes[i]);
+        i += 1;
+    }
+    String::from_utf8(out).unwrap_or(replaced)
+}
+
 fn map_request(
     item_name: &str,
     request: &Value,
@@ -260,20 +328,20 @@ fn map_request(
         }
     }
 
-    let path = raw_path
-        .trim_start_matches("http://")
-        .trim_start_matches("https://");
-    let slash = path.find('/');
-    let path = match slash {
-        Some(i) => &path[i..],
-        None => "/",
-    };
-    let path = match path.find(['?', '#']) {
-        Some(i) => &path[..i],
-        None => path,
-    };
-    if path.is_empty() {
-        return None;
+    let (path, query_from_raw) = split_request_url(&raw_path);
+    // 字符串形态的 URL 没有 query 数组，查询要从 raw 里拆出来，否则 `?q=1` 被丢掉。
+    if params.is_empty() {
+        for (key, value) in query_from_raw {
+            params.push(KeyValue {
+                key,
+                value: value.clone(),
+                enabled: true,
+                description: String::new(),
+                field_type: Default::default(),
+                required: true,
+                example: value,
+            });
+        }
     }
 
     Some(ImportedEndpoint {
@@ -283,7 +351,7 @@ fn map_request(
             item_name.to_string()
         },
         method,
-        path: path.to_string(),
+        path,
         description,
         request: RequestSpec {
             params,
@@ -545,7 +613,7 @@ mod tests {
 
         let get = list.iter().find(|e| e.method.to_string() == "GET").unwrap();
         assert_eq!(get.folder_hint.as_deref(), Some("用户管理"));
-        assert_eq!(get.path, "/users/{{uid}}");
+        assert_eq!(get.path, "https://api.example.com/users/{{uid}}");
         assert_eq!(get.name, "获取用户");
         assert_eq!(get.request.params.len(), 2);
         assert!(get.request.params[0].enabled);
@@ -598,7 +666,37 @@ mod tests {
         };
         assert_eq!(fields[0].key, "u");
         assert_eq!(fields[0].value, "admin");
-        assert_eq!(post.path, "/login");
+        assert_eq!(post.path, "https://api.example.com/login");
+    }
+
+    #[test]
+    fn distinct_hosts_stay_on_each_request() {
+        let doc = r#"{
+          "info": {
+            "name": "scatter",
+            "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+          },
+          "item": [
+            {
+              "name": "baidu",
+              "request": { "method": "GET", "url": "https://baidu.com/sddsd" }
+            },
+            {
+              "name": "google",
+              "request": {
+                "method": "GET",
+                "url": "https://google.com/sdfsdf?q=1&n=%E5%90%8D"
+              }
+            }
+          ]
+        }"#;
+        let list = import_postman(doc).unwrap();
+        assert_eq!(list.len(), 2);
+        assert_eq!(list[0].path, "https://baidu.com/sddsd");
+        assert_eq!(list[1].path, "https://google.com/sdfsdf");
+        assert_eq!(list[1].request.params[0].key, "q");
+        assert_eq!(list[1].request.params[0].value, "1");
+        assert_eq!(list[1].request.params[1].value, "名");
     }
 
     #[test]

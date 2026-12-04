@@ -2323,15 +2323,12 @@ export const useWorkspaceStore = defineStore('workspace', () => {
 
   /**
    * cURL 导入：打开为默认标题「未命名接口」的草稿（不落库），保存时生成 id。
-   * 展示前缀为环境变量时（环境优先级更高，会话值不可见）origin+path 整条存入
-   * path——发送走 `isAbsolutePath` 分支直达导入主机，且**不写任何前缀**：既不覆写
-   * 共享环境的 base_url，也不预填会话 Base URL（写入被环境前缀遮蔽时对用户不可见，
-   * 事后切到「无环境」会冒出一个从没设过的域名，实证困惑）。只有展示前缀就是
-   * 会话 Base URL 时才预填 origin。
+   * origin+path 整条存入 path——发送走 `isAbsolutePath` 直达导入主机。
+   * 不写会话 Base URL，也不改环境 base_url：会话前缀是项目里相对路径共用的，
+   * 一条 cURL 的域名写进去会让其他请求跟着变（issue #234）。
    */
   function openCurlDraft(parsed: CurlParsed, folderId: string | null): void {
     const { path, params, origin } = splitUrl(parsed.url)
-    const envPrefixed = urlDomain.value.startsWith('{{')
     const now = new Date().toISOString()
     const blank: Endpoint = {
       id: crypto.randomUUID(),
@@ -2339,7 +2336,7 @@ export const useWorkspaceStore = defineStore('workspace', () => {
       folder_id: folderId,
       name: t('default.endpointName'),
       method: parsed.method,
-      path: envPrefixed ? `${origin}${path}` : path,
+      path: `${origin}${path}`,
       description: '',
       status: 'designing',
       sort_order: 0,
@@ -2357,7 +2354,6 @@ export const useWorkspaceStore = defineStore('workspace', () => {
       created_at: now,
       updated_at: now,
     }
-    if (!envPrefixed) sessionBaseUrl.value = origin
     drafts.value.set(blank.id, blank)
     if (!openTabs.value.includes(blank.id)) openTabs.value.push(blank.id)
     activeTabId.value = blank.id
@@ -2365,22 +2361,19 @@ export const useWorkspaceStore = defineStore('workspace', () => {
 
   /**
    * 地址栏粘贴 cURL：把解析结果回填到已有草稿（原地覆盖 method / path /
-   * params / headers / auth / body）。origin 同 openCurlDraft 规则：展示前缀为
-   * 环境变量时 origin+path 整条存入 path（绝不覆写共享环境 base_url，也不预填
-   * 会话 Base URL），否则 origin 写入会话 Base URL、path 保持相对。
+   * params / headers / auth / body）。origin+path 整条存入 path，不写会话
+   * Base URL、不改环境 base_url（issue #234：一条请求的域名不能串到其他请求）。
    */
   function applyCurlToDraft(draftId: string, parsed: CurlParsed): void {
     const d = drafts.value.get(draftId)
     if (!d) return
     const { path, params, origin } = splitUrl(parsed.url)
-    const envPrefixed = urlDomain.value.startsWith('{{')
     d.method = parsed.method
-    d.path = envPrefixed ? `${origin}${path}` : path
+    d.path = `${origin}${path}`
     d.request.params = params
     d.request.headers = parsed.headers
     d.request.auth = parsed.auth
     d.request.body = parsed.body ?? { mode: 'none' }
-    if (!envPrefixed) sessionBaseUrl.value = origin
   }
 
   // ---------- 请求历史（侧栏「请求历史」页签；发送成功后由编辑器触发刷新） ----------
@@ -2486,8 +2479,8 @@ export const useWorkspaceStore = defineStore('workspace', () => {
    * 点击历史记录 → 恢复到主编辑器。
    * - 归属接口存在：打开其草稿标签页并回填；不存在（临时请求）：新建「未命名接口」草稿；
    * - 回填 method / path / params / headers / body（摘要值为变量渲染后的实际发送值）；
-   * - 认证保留接口自身配置（摘要入库时后端已置空）；URL origin 预填会话 Base URL；
-   *   展示前缀为环境变量时 origin+path 整条存入 path（重发直达原主机，不覆写环境）；
+   * - 认证保留接口自身配置（摘要入库时后端已置空）；origin+path 整条存入 path
+   *   （重发直达原主机），不写会话 Base URL、不覆写环境（issue #234）；
    * - `opts.send`（历史「重放」）：置 autoSendEndpointId 标记，EndpointEditor
    *   激活该接口时消费并自动发送一次（gRPC 记录不支持，调用方不传）。
    */
@@ -2559,8 +2552,7 @@ export const useWorkspaceStore = defineStore('workspace', () => {
 
     const url = summary.url ?? h.url
     const { path, params, origin } = splitUrl(url)
-    const envPrefixed = urlDomain.value.startsWith('{{')
-    const restoredPath = envPrefixed ? `${origin}${path}` : path
+    const restoredPath = origin ? `${origin}${path}` : path
 
     const target = h.endpoint_id ? endpoints.value.find((e) => e.id === h.endpoint_id) : null
     let id: string
@@ -2592,8 +2584,6 @@ export const useWorkspaceStore = defineStore('workspace', () => {
 
     draft.method = (summary.method ?? h.method) as HttpMethod
     draft.path = restoredPath
-    // 同 openCurlDraft：展示前缀为环境变量时 origin 已整条进 path，不预填会话前缀
-    if (origin && !envPrefixed) sessionBaseUrl.value = origin
     const spec = summary.spec
     draft.request.params = spec?.params?.length ? spec.params : params
     if (spec?.headers) draft.request.headers = spec.headers

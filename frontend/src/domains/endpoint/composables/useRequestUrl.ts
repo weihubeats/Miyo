@@ -182,9 +182,10 @@ export function useRequestUrl(options: UseRequestUrlOptions) {
    * 想输自定义域名时打到 `htt…` 已被加斜杠，绝对地址分支永远无法命中。
    *
    * `normalize=true`（提交时机：失焦 / 发送 / 保存 / 粘贴）：
-   * 1. 完整 URL：query 并入参数；展示前缀为环境变量时 origin+path 整条存入
-   *    path（发送走 isAbsolutePath 分支，不覆写共享环境），否则 origin 写会话 Base URL。
-   * 2. `{{变量}}` 引用成为域名源。
+   * 1. 完整 URL：query 并入参数；origin+path 整条存入 path（发送走
+   *    isAbsolutePath，这条请求自带主机）。不写会话 Base URL——那是项目里
+   *    所有相对路径共用的前缀，写进去会让别的请求跟着变域名（issue #234）。
+   * 2. `{{变量}}` 引用成为域名源（显式选择共用前缀）。
    * 3. 其余归一为 `/` 开头的路径（gRPC 地址原样：host:port / dns:/// 加斜杠会破坏格式）。
    */
   function applyUrlInput(value: string, normalize: boolean): void {
@@ -213,12 +214,9 @@ export function useRequestUrl(options: UseRequestUrlOptions) {
           d.request.params.push({ key, value: val, enabled: true, description: '', field_type: 'string', required: true, example: '' })
         }
       }
-      const envPrefixed = store.urlDomain.startsWith('{{')
-      // 环境前缀生效时 origin 整条进 path（发送直达导入主机），不写会话前缀：
-      // 该写入会被环境前缀遮蔽，事后切「无环境」冒出没设过的域名（全仓同规则）
-      if (!envPrefixed) store.sessionBaseUrl = abs[0]
+      // 主机留在这条请求上。会话前缀是相对路径共用的，按请求改域名不能写进去。
       const rel = rest.startsWith('/') ? rest : `/${rest}`
-      d.path = envPrefixed ? `${abs[0]}${rel}` : rel
+      d.path = `${abs[0]}${rel}`
       return
     }
 

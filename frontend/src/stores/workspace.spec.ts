@@ -565,16 +565,17 @@ describe('cURL 导入：环境前缀优先时不覆写环境，path 存完整 UR
     expect(store.sessionBaseUrl).toBe(sessionBefore)
   })
 
-  it('无环境 base 导入 curl：path 相对，会话 Base URL 预填 origin', async () => {
+  it('无环境导入 curl：完整 URL 留在这条请求上，不改会话前缀', async () => {
     const store = useWorkspaceStore()
     await store.init()
+    const sessionBefore = store.sessionBaseUrl
 
     store.openCurlDraft(parsed, null)
     const id = store.activeTabId!
 
-    expect(store.draftOf(id)!.path).toBe('/post')
-    expect(store.sessionBaseUrl).toBe('https://httpbin.org')
-    expect(store.urlDomain).toBe('https://httpbin.org')
+    expect(store.draftOf(id)!.path).toBe('https://httpbin.org/post')
+    expect(store.sessionBaseUrl).toBe(sessionBefore)
+    expect(store.urlDomain).toBe(sessionBefore)
   })
 
   it('地址栏粘贴回填已有草稿（环境激活）：同规则，path 为完整 URL、环境与会话前缀都不写', async () => {
@@ -595,14 +596,6 @@ describe('cURL 导入：环境前缀优先时不覆写环境，path 存完整 UR
 })
 
 describe('无环境前缀按项目持久化（回归：重启丢自定义域名回 localhost）', () => {
-  const parsed: CurlParsed = {
-    url: 'https://api.example.com/v1/users',
-    method: 'GET',
-    headers: [],
-    body: null,
-    auth: { type: 'none' },
-  }
-
   beforeEach(async () => {
     setActivePinia(createPinia())
 
@@ -620,19 +613,17 @@ describe('无环境前缀按项目持久化（回归：重启丢自定义域名�
     localStorage.removeItem('miyo.base-url.p-prefix')
   })
 
-  it('导入 cURL 后整个 app 重启（新 store 重新 init）：自定义前缀恢复，不回 localhost', async () => {
+  it('改过的会话前缀在重启后恢复，不回 localhost', async () => {
     const store = useWorkspaceStore()
     await store.init()
     expect(store.sessionBaseUrl).toBe('http://localhost')
 
-    store.openCurlDraft(parsed, null)
-    expect(store.sessionBaseUrl).toBe('https://api.example.com')
+    store.sessionBaseUrl = 'https://api.example.com'
+    await nextTick()
+    expect(localStorage.getItem('miyo.base-url.p-prefix')).toBe('https://api.example.com')
 
     // 模拟重启：换新 pinia（新 store 实例）重新 init——前缀必须仍在。
     setActivePinia(createPinia())
-
-    // 页签/草稿持久化是全局副作用：每例清空，避免跨用例串现场
-    localStorage.clear()
     useLocaleStore().setMode('zh')
     const reopened = useWorkspaceStore()
     await reopened.init()
@@ -768,7 +759,7 @@ describe('请求历史：增量分页与失败提示', () => {
     const ok = await store.openHistoryRecord('h-recent')
     expect(ok).toBe(true)
     expect(store.activeTabId).toBe('ep-1')
-    expect(store.draftOf('ep-1')?.path).toBe('/users')
+    expect(store.draftOf('ep-1')?.path).toBe('https://api.example.com/users')
     expect(store.draftOf('ep-1')?.request.headers[0]?.key).toBe('X-Trace')
 
     // 之后的历史刷新：钉住的记录排在最前，且不重复

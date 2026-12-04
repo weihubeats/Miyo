@@ -161,9 +161,10 @@ describe('EndpointEditor：地址栏逐键不改写，提交才归一化', () =>
     expect(errors.errors).toEqual([])
   })
 
-  it('无环境输完整域名：失焦拆分——origin 进前缀、path 留相对、query 并入参数', async () => {
+  it('无环境输完整域名：失焦整条留在这条请求上，不改会话前缀，query 并入参数', async () => {
     const errors = collectErrors()
     const { wrapper, store } = await mountEditor()
+    const sessionBefore = store.sessionBaseUrl
     const input = wrapper.find('.url-input')
 
     await input.setValue('https://api.custom.com/v1/users?page=2')
@@ -172,8 +173,8 @@ describe('EndpointEditor：地址栏逐键不改写，提交才归一化', () =>
 
     await input.trigger('blur')
     await nextTick()
-    expect(store.activeEndpoint!.path).toBe('/v1/users')
-    expect(store.sessionBaseUrl).toBe('https://api.custom.com')
+    expect(store.activeEndpoint!.path).toBe('https://api.custom.com/v1/users')
+    expect(store.sessionBaseUrl).toBe(sessionBefore)
     expect(store.activeEndpoint!.request.params).toEqual(
       expect.arrayContaining([expect.objectContaining({ key: 'page', value: '2' })]),
     )
@@ -195,8 +196,8 @@ describe('EndpointEditor：地址栏逐键不改写，提交才归一化', () =>
     input.element.dispatchEvent(ev)
     await nextTick()
 
-    expect(store.activeEndpoint!.path).toBe('/a')
-    expect(store.sessionBaseUrl).toBe('https://p.example.com')
+    expect(store.activeEndpoint!.path).toBe('https://p.example.com/a')
+    expect(store.sessionBaseUrl).toBe('http://localhost')
     expect(store.activeEndpoint!.request.params).toEqual(
       expect.arrayContaining([expect.objectContaining({ key: 'k', value: '1' })]),
     )
@@ -292,8 +293,8 @@ describe('EndpointEditor：地址栏逐键不改写，提交才归一化', () =>
     await nextTick()
 
     expect(ev.defaultPrevented).toBe(true)
-    expect(store.activeEndpoint!.path).toBe('/routes')
-    expect(store.sessionBaseUrl).toBe('http://p.example.com:8093')
+    expect(store.activeEndpoint!.path).toBe('http://p.example.com:8093/routes')
+    expect(store.sessionBaseUrl).toBe('http://localhost')
 
     wrapper.unmount()
     errors.restore()
@@ -384,9 +385,9 @@ describe('EndpointEditor：地址栏逐键不改写，提交才归一化', () =>
     input.element.dispatchEvent(ev)
 
     expect(ev.defaultPrevented).toBe(true)
-    // cURL 语义是「这就是请求」，整条覆盖并按导入规则落 path / 会话前缀
-    await vi.waitFor(() => expect(store.activeEndpoint!.path).toBe('/a'))
-    expect(store.sessionBaseUrl).toBe('https://p.example.com')
+    // cURL 语义是「这就是请求」，整条 URL 留在这条请求上，不改会话前缀
+    await vi.waitFor(() => expect(store.activeEndpoint!.path).toBe('https://p.example.com/a'))
+    expect(store.sessionBaseUrl).toBe('http://localhost')
 
     wrapper.unmount()
     errors.restore()
@@ -409,8 +410,8 @@ describe('EndpointEditor：地址栏逐键不改写，提交才归一化', () =>
     expect(ev.defaultPrevented).toBe(true)
     // spec 里 api.parseCurlCommand 是桩：只要走到导入分支即说明分流正确，
     // 真正的命令解析由 Rust parse_curl 负责（utils/url.spec 已覆盖判定本身）。
-    await vi.waitFor(() => expect(store.activeEndpoint!.path).toBe('/a'))
-    expect(store.sessionBaseUrl).toBe('https://p.example.com')
+    await vi.waitFor(() => expect(store.activeEndpoint!.path).toBe('https://p.example.com/a'))
+    expect(store.sessionBaseUrl).toBe('http://localhost')
     // 回归：按原文判定时 isCurlCommand 为假 → pickPathToken 取到的是一段碎片
     expect(store.activeEndpoint!.path).not.toContain('curl')
 

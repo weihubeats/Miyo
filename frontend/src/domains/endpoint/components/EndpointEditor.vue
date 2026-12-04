@@ -445,7 +445,7 @@ function openUrlHistory(event: MouseEvent): void {
 }
 
 /** 选中历史：只回填 Method + 地址（完整配置恢复走侧栏历史页签「点击记录」）。
- * 复用 applyUrlInput 的归一化：绝对地址拆 origin / query 并参数，环境前缀语义一致。 */
+ * 复用 applyUrlInput：绝对地址的主机留在这条请求上，query 并入参数。 */
 function onUrlHistorySelect(item: MenuItem): void {
   const h = store.histories.find((x) => x.id === item.key)
   if (!h || !draft.value) return

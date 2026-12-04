@@ -125,7 +125,7 @@ describe('EndpointEditor 路径变量缺失提示', () => {
 })
 
 describe('EndpointEditor 地址栏历史下拉', () => {
-  it('点选历史记录：Method + 地址回填，query 并入参数（origin 写会话前缀）', async () => {
+  it('点选历史记录：Method + 地址回填，query 并入参数（主机留在这条请求上）', async () => {
     const endpoint = makeDraft({ id: 'ep-hist', name: '历史', path: '/' })
     const { wrapper, store } = await mountEditor(endpoint)
     store.histories = [
@@ -141,9 +141,9 @@ describe('EndpointEditor 地址栏历史下拉', () => {
     await items[0]!.trigger('click')
     const draft = store.draftOf('ep-hist')
     expect(draft?.method).toBe('POST')
-    expect(draft?.path).toBe('/api/orders')
+    expect(draft?.path).toBe('https://p.example.com/api/orders')
     expect(draft?.request.params.find((p) => p.key === 'x')?.value).toBe('1')
-    expect(store.sessionBaseUrl).toBe('https://p.example.com')
+    expect(store.sessionBaseUrl).toBe('http://localhost')
   })
 
   it('历史去重：相同 method+url 只出现一次（取最新）', async () => {
