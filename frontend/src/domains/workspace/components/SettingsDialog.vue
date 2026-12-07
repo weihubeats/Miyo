@@ -233,11 +233,13 @@ async function saveTimeout(sec: number): Promise<void> {
 }
 
 // ---------- 网络与代理 ----------
+const PROXY_URL_RE = /^(https?|socks5?):\/\//i
 const proxyUrl = ref('')
 const proxyEnabled = ref(false)
 const proxyBusy = ref(false)
 const proxyTesting = ref(false)
 const proxyTest = ref<{ ok: boolean; message: string } | null>(null)
+const proxyInputEl = ref<HTMLInputElement | null>(null)
 
 // ---------- TLS：客户端证书（mTLS）与自签放行 ----------
 const tlsIdentityPath = ref('')
@@ -279,29 +281,31 @@ async function applyProxy(url: string | null): Promise<boolean> {
   }
 }
 
-/** 启用开关：关闭 → 直连；开启 → 沿用已有地址（为空则不落「开」态，聚焦输入框待配置）。 */
+/** 启用开关：关闭 → 直连；开启 → 用输入框里的地址。空或非法地址不落「开」态。 */
 async function toggleProxy(): Promise<void> {
   if (proxyEnabled.value) {
     proxyEnabled.value = false
     if (await applyProxy(null)) toast.success(t('settings.proxyDirect'))
     proxyTest.value = null
-  } else {
-    if (!proxyUrl.value.trim()) {
-      // 空地址不落「开」态：开关显示开启而后端仍直连，是状态与事实相反的误导。
-      // 展开输入框并提示，填好失焦（saveProxyUrl）校验通过后由用户再开启。
-      toast.warning(t('settings.proxyEmptyHint'), { duration: 6000 })
-      return
-    }
-    proxyEnabled.value = true
-    if (await applyProxy(proxyUrl.value.trim())) toast.success(t('settings.proxyEnabledToast'))
+    return
   }
+  const u = proxyUrl.value.trim()
+  if (!u || !PROXY_URL_RE.test(u)) {
+    // 地址框始终可见。空地址只提示；已填但协议不对则指出格式。都不写后端。
+    if (u) toast.error(t('settings.proxyUrlInvalid'))
+    else toast.warning(t('settings.proxyEmptyHint'), { duration: 6000 })
+    proxyInputEl.value?.focus()
+    return
+  }
+  proxyEnabled.value = true
+  if (await applyProxy(u)) toast.success(t('settings.proxyEnabledToast'))
 }
 
-/** URL 失焦自动保存。 */
+/** 已开启时失焦保存。开关关闭期间地址只留在输入框，避免 setHttpProxy 把代理打开。 */
 async function saveProxyUrl(): Promise<void> {
   const u = proxyUrl.value.trim()
   if (!proxyEnabled.value) return
-  if (u && !/^(https?|socks5?):\/\//i.test(u)) {
+  if (u && !PROXY_URL_RE.test(u)) {
     toast.error(t('settings.proxyUrlInvalid'))
     return
   }
@@ -1128,7 +1132,7 @@ const projectSummary = computed(() => {
                   />
                 </div>
 
-                <div v-if="proxyEnabled" class="mt-5 border-t border-line">
+                <div class="mt-5 border-t border-line">
                   <div class="flex items-center justify-between gap-4 pt-5">
                     <div class="max-w-md">
                       <div class="text-sm font-medium text-ink1">{{ t('settings.proxyUrlLabel') }}</div>
@@ -1138,6 +1142,7 @@ const projectSummary = computed(() => {
                       </p>
                     </div>
                     <input
+                      ref="proxyInputEl"
                       v-model="proxyUrl"
                       class="miyo-input h-8 w-72 shrink-0 font-mono text-xs"
                       type="text"
@@ -1157,7 +1162,7 @@ const projectSummary = computed(() => {
                     <button
                       class="miyo-btn shrink-0"
                       type="button"
-                      :disabled="proxyBusy || proxyTesting"
+                      :disabled="proxyBusy || proxyTesting || !proxyEnabled"
                       @click="testProxy"
                     >
                       <Icon name="zap" :size="13" />
