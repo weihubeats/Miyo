@@ -923,6 +923,7 @@ const compareResults = computed(() => {
         :auth="(auth ?? { type: 'none' }) as AuthSpec"
         :disabled="!urlPath.trim()"
         placement="top"
+        align="left"
       />
       <div class="drw-footer-main">
         <button

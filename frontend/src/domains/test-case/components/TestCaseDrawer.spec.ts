@@ -338,6 +338,15 @@ describe('TestCaseDrawer（三 Tab 重构版）', () => {
     expect(document.body.textContent).toContain('继承')
   })
 
+  it('导出代码菜单贴左下角时向上、向右展开，避免被抽屉左缘裁切', async () => {
+    mountDrawer()
+    await clickEl('.ce-trigger')
+    const menu = $('.ce-menu')
+    expect(menu).toBeTruthy()
+    expect(menu?.classList.contains('ce-menu-top')).toBe(true)
+    expect(menu?.classList.contains('ce-menu-left')).toBe(true)
+  })
+
   it('执行历史：打开历史列表（空态）', async () => {
     mountDrawer()
     await clickEl('.drw-tabs .tab:nth-of-type(3)')
