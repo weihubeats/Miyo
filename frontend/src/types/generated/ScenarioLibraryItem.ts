@@ -2,6 +2,7 @@
 import type { DataSet } from "./DataSet";
 import type { ScenarioRunSummary } from "./ScenarioRunSummary";
 import type { ScenarioStep } from "./ScenarioStep";
+import type { ScenarioVariable } from "./ScenarioVariable";
 
 /**
  * 场景库列表项：场景 + 最近一次运行摘要（单次 IPC 供列表页渲染，
@@ -49,4 +50,8 @@ teardown_enabled: boolean,
 /**
  * 数据驱动测试的数据集（多组数据独立执行、变量隔离）。
  */
-data_sets: Array<DataSet>, created_at: string, updated_at: string, };
+data_sets: Array<DataSet>, 
+/**
+ * 单次运行变量（每次运行开始时求值一次，后续步骤复用）。
+ */
+variables: Array<ScenarioVariable>, created_at: string, updated_at: string, };

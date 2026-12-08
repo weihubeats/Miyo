@@ -305,4 +305,50 @@ describe('WorkflowEditor：第二轮 UI 层', () => {
     wrapper.unmount()
     document.body.innerHTML = ''
   })
+
+  it('运行变量：添加后保存进场景，且不带自动清理开关', async () => {
+    const wrapper = await mountEditor()
+    await wrapper.find('.wf-step').trigger('click')
+    await flushPromises()
+
+    const tab = wrapper.findAll('[role="tab"]').find((t) => t.text().includes('生命周期'))
+    expect(tab).toBeTruthy()
+    await tab!.trigger('click')
+    await flushPromises()
+
+    const lifecycle = wrapper.find('.wf-lifecycle')
+    expect(lifecycle.text()).toContain('自动清理')
+    await lifecycle.find('.cs-trigger').trigger('click')
+    await flushPromises()
+    const opt = Array.from(document.body.querySelectorAll('.cs-opt')).find((el) =>
+      el.textContent?.includes('运行变量'),
+    )
+    expect(opt).toBeTruthy()
+    opt!.dispatchEvent(new MouseEvent('click', { bubbles: true }))
+    await flushPromises()
+
+    expect(wrapper.find('.wf-lifecycle').text()).toContain('每次运行开始时求值一次')
+    expect(wrapper.find('.wf-lifecycle').text()).not.toContain('自动清理')
+
+    const add = wrapper.findAll('.wf-lifecycle button').find((b) => b.text().includes('添加运行变量'))
+    expect(add).toBeTruthy()
+    await add!.trigger('click')
+    await flushPromises()
+
+    const inputs = wrapper.findAll('.wf-lifecycle input')
+    expect(inputs.length).toBeGreaterThanOrEqual(2)
+    await inputs[0]!.setValue('merchantOrderNo')
+    await inputs[1]!.setValue('ORD_{{$timestampMs}}')
+    await flushPromises()
+    expect(wrapper.find('.wf-save-state').classes()).toContain('dirty')
+
+    const saveBtn = wrapper.findAll('.wf-topbar button').find((b) => b.text().includes('保存'))
+    await saveBtn!.trigger('click')
+    await flushPromises()
+
+    const payload = api.saveScenario.mock.calls.at(-1)?.[0] as { variables?: { name: string; value: string }[] }
+    expect(payload.variables).toEqual([{ name: 'merchantOrderNo', value: 'ORD_{{$timestampMs}}' }])
+    wrapper.unmount()
+    document.body.innerHTML = ''
+  })
 })

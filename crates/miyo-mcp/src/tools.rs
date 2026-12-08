@@ -494,7 +494,7 @@ fn prompts_get(params: &Value) -> Result<Value, String> {
                 format!("目标项目 projectId={project_id}")
             };
             format!(
-                "请把以下业务目标编排为 Miyo 集成测试场景：{goal}\n\n                 步骤：\n                 1. {project_hint}；\n                 2. 用 list_endpoints 列出可用接口，选出链路所需的接口并逐个 get_endpoint 了解参数与响应形态；\n                 3. 用 create_scenario 一次创建完整 steps：步骤名用 name 或 stepName（与 get_scenario 回读一致）；每步含内联请求或接口引用、变量提取（extractors）、断言（source/operator，op 与 operator 等价）；前一步提取的值在后续步骤用 {{{{变量名}}}} 引用；同秒可能重复的单号用 {{{{$timestampMs}}}} 而不是 {{{{$timestamp}}}}；\n                 4. 用 preview_scenario 看合并后的最终请求（不发 HTTP，核对 bodySource），再用 validate_scenario 校验。未知 {{{{$...}}}} 会被拒绝；\n                 5. 运行前向我确认目标环境（生产环境必须显式确认）；写操作场景建议开 autoIdempotency。失败后续跑用 run_scenario 的 stepIndices + reuseVariablesFromRunId，不要为此改调 send_endpoint。"
+                "请把以下业务目标编排为 Miyo 集成测试场景：{goal}\n\n                 步骤：\n                 1. {project_hint}；\n                 2. 用 list_endpoints 列出可用接口，选出链路所需的接口并逐个 get_endpoint 了解参数与响应形态；\n                 3. 用 create_scenario 一次创建完整 steps：步骤名用 name 或 stepName（与 get_scenario 回读一致）；每步含内联请求或接口引用、变量提取（extractors）、断言（source/operator，op 与 operator 等价）；前一步提取的值在后续步骤用 {{{{变量名}}}} 引用；同秒可能重复的单号用 {{{{$timestampMs}}}} 而不是 {{{{$timestamp}}}}；需要跨步骤复用同一个动态单号时，在 create_scenario 的 variables 里声明一次（如 merchantOrderNo = ORD_{{{{$timestampMs}}}}），步骤里写 {{{{merchantOrderNo}}}}，不要在每步各写一遍内置变量；\n                 4. 用 preview_scenario 看合并后的最终请求（不发 HTTP，核对 bodySource），再用 validate_scenario 校验。未知 {{{{$...}}}} 会被拒绝；\n                 5. 运行前向我确认目标环境（生产环境必须显式确认）；写操作场景建议开 autoIdempotency。失败后续跑用 run_scenario 的 stepIndices + reuseVariablesFromRunId，不要为此改调 send_endpoint。"
             )
         }
         "analyze-failure" => {
@@ -2147,6 +2147,7 @@ mod tests {
             teardown: Vec::new(),
             teardown_enabled: true,
             data_sets: Vec::new(),
+            variables: Vec::new(),
             id: Uuid::new_v4(),
             project_id: project.id,
             name: "多组用户".into(),
@@ -2381,6 +2382,7 @@ mod tests {
             teardown: Vec::new(),
             teardown_enabled: true,
             data_sets: Vec::new(),
+            variables: Vec::new(),
             id: uuid::Uuid::new_v4(),
             project_id: project.id,
             name: "链路演示".into(),

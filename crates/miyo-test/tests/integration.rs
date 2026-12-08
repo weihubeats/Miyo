@@ -347,6 +347,7 @@ async fn scenario_chain_flows_extracted_vars() {
             cancel: None,
             stop_on_failure: true,
             java_invoke: None,
+            run_variables: Vec::new(),
         },
         None,
     )
@@ -437,6 +438,7 @@ async fn scenario_stops_on_failure() {
             cancel: None,
             stop_on_failure: true,
             java_invoke: None,
+            run_variables: Vec::new(),
         },
         None,
     )
@@ -1405,6 +1407,7 @@ async fn perf_smoke_100_steps_large_var_pool() {
         cancel: None,
         stop_on_failure: true,
         java_invoke: None,
+        run_variables: Vec::new(),
     };
     let started = std::time::Instant::now();
     let result = run_scenario(steps, &base_vars, &options, None).await;
@@ -1988,4 +1991,98 @@ async fn java_step_var_refs_block_when_source_step_failed() {
         .as_deref()
         .unwrap_or_default()
         .contains("orderNo"));
+}
+
+/// 场景变量在运行开始时求值一次：两步引用同一个 `{{merchantOrderNo}}`，
+/// 发出的值一致；变量池里已有同名键时不重新展开。
+#[tokio::test]
+async fn scenario_run_variables_are_stable_across_steps() {
+    let addr = spawn_server().await;
+    let base = format!("http://{addr}");
+    let step = |url: String| ScenarioStepInput {
+        enabled: true,
+        condition: None,
+        r#loop: None,
+        wait_ms: None,
+        parallel: false,
+        endpoint: make_ep("回显", HttpMethod::POST, "/echo", serde_json::Value::Null),
+        url_template: url,
+        spec_template: RequestSpec::default(),
+        extract: vec![],
+        assertions: vec![],
+        retry: None,
+        java_invocation: None,
+    };
+    let steps = vec![
+        step(format!("{base}/echo?env={{{{merchantOrderNo}}}}")),
+        step(format!("{base}/echo?env={{{{merchantOrderNo}}}}")),
+    ];
+    let spec = vec![miyo_core::model::ScenarioVariable {
+        name: "merchantOrderNo".into(),
+        value: "ORD_{{$uuid}}".into(),
+    }];
+    let result = run_scenario(
+        steps,
+        &HashMap::new(),
+        &ScenarioOptions {
+            timeout_ms: None,
+            cancel: None,
+            stop_on_failure: true,
+            java_invoke: None,
+            run_variables: spec.clone(),
+        },
+        None,
+    )
+    .await;
+    assert!(result.results.iter().all(|r| r.ok), "{:?}", result.results);
+    let envs: Vec<String> = result
+        .results
+        .iter()
+        .map(|r| {
+            let body = &r.response.as_ref().expect("应有响应").body;
+            let v: serde_json::Value = serde_json::from_str(body).unwrap();
+            v["env"].as_str().unwrap().to_string()
+        })
+        .collect();
+    assert_eq!(envs[0], envs[1], "两步应发出同一个单号");
+    assert!(envs[0].starts_with("ORD_"));
+    assert!(!envs[0].contains("{{"));
+    assert_eq!(
+        result.variables.get("merchantOrderNo").map(String::as_str),
+        Some(envs[0].as_str())
+    );
+    assert!(
+        !result
+            .warnings
+            .iter()
+            .any(|w| w.contains("merchantOrderNo")),
+        "{:?}",
+        result.warnings
+    );
+
+    let pinned_steps = vec![
+        step(format!("{base}/echo?env={{{{merchantOrderNo}}}}")),
+        step(format!("{base}/echo?env={{{{merchantOrderNo}}}}")),
+    ];
+    let mut pinned_vars = HashMap::new();
+    pinned_vars.insert("merchantOrderNo".into(), "PINNED".into());
+    let pinned = run_scenario(
+        pinned_steps,
+        &pinned_vars,
+        &ScenarioOptions {
+            timeout_ms: None,
+            cancel: None,
+            stop_on_failure: true,
+            java_invoke: None,
+            run_variables: spec,
+        },
+        None,
+    )
+    .await;
+    assert!(pinned.results.iter().all(|r| r.ok), "{:?}", pinned.results);
+    for r in &pinned.results {
+        let body = &r.response.as_ref().unwrap().body;
+        let v: serde_json::Value = serde_json::from_str(body).unwrap();
+        assert_eq!(v["env"], "PINNED");
+    }
 }

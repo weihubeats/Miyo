@@ -99,6 +99,18 @@ pub async fn save_scenario(
             )));
         }
     }
+    scenario.variables = scenario
+        .variables
+        .into_iter()
+        .filter_map(|mut v| {
+            let name = v.name.trim();
+            if name.is_empty() {
+                return None;
+            }
+            v.name = name.to_string();
+            Some(v)
+        })
+        .collect();
     scenario.updated_at = chrono::Utc::now();
     repo::save_scenario(&state.db, &scenario).await?;
     Ok(scenario)
@@ -396,6 +408,9 @@ pub struct RunScenarioArgs {
     /// 自动清理开关（false = 不自动执行 Teardown）。
     #[serde(default = "default_step_enabled")]
     pub teardown_enabled: bool,
+    /// 单次运行变量模板。已有同名键（初始快照 / 环境）不覆盖。
+    #[serde(default)]
+    pub run_variables: Vec<miyo_core::model::ScenarioVariable>,
 }
 
 /// 运行场景：严格按步骤顺序串行执行，返回每步结果与最终变量池。
@@ -547,6 +562,7 @@ pub async fn run_scenario(
         cancel: cancel.as_ref().map(|(_, t, _)| t.clone()),
         stop_on_failure: args.stop_on_failure,
         java_invoke: java_hook_for(&state).await,
+        run_variables: args.run_variables,
     };
     let lifecycle = miyo_test::runner::ScenarioLifecycle {
         setup: &setup_steps,
@@ -664,6 +680,9 @@ pub struct RunScenarioMatrixArgs {
     /// 数据行的基础环境（行 vars 在其变量之上覆盖；缺省激活环境）。
     #[serde(default)]
     pub environment_id: Option<Uuid>,
+    /// 单次运行变量模板。行变量已有同名键时不覆盖。
+    #[serde(default)]
+    pub run_variables: Vec<miyo_core::model::ScenarioVariable>,
 }
 
 /// 矩阵运行的单行结果。
@@ -734,6 +753,7 @@ pub async fn run_scenario_matrix(
         cancel: Some(cancel.clone()),
         stop_on_failure: args.stop_on_failure,
         java_invoke: java_hook_for(&state).await,
+        run_variables: args.run_variables.clone(),
     };
     let teardown_enabled = args.teardown_enabled;
     let concurrency = args.concurrency.unwrap_or(1);
@@ -818,6 +838,7 @@ pub async fn run_scenario_matrix(
             cancel: Some(cancel.clone()),
             stop_on_failure: false,
             java_invoke: java_hook_for(&state).await,
+            run_variables: args.run_variables.clone(),
         };
         let results = miyo_test::runner::run_scenario_matrix_concurrency(
             &|| materialize_owned(&args.steps, &row_vars[0]).unwrap_or_default(),
@@ -1802,6 +1823,7 @@ mod persist_tests {
             teardown: Vec::new(),
             teardown_enabled: true,
             data_sets: Vec::new(),
+            variables: Vec::new(),
             id: Uuid::new_v4(),
             project_id,
             name: "落库场景".into(),

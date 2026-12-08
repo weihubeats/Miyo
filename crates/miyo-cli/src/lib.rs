@@ -442,6 +442,7 @@ pub async fn run_scenario_json(text: &str, opts: &ScenarioRunOptions) -> Result<
         cancel: None,
         stop_on_failure: opts.stop_on_failure,
         java_invoke: None,
+        run_variables: Vec::new(),
     };
     let result = run_scenario(inputs, &runtime_vars, &options, None).await;
 

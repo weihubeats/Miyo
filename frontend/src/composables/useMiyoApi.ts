@@ -563,6 +563,8 @@ export function useMiyoApi() {
     }[]
     /** 自动清理开关（缺省 true）。 */
     teardown_enabled?: boolean
+    /** 单次运行变量模板。已有同名键不覆盖。 */
+    run_variables?: { name: string; value: string }[]
   }) => run(() => call<ScenarioRunResult>('run_scenario', { args }))
 
   /**
@@ -595,6 +597,8 @@ export function useMiyoApi() {
     group_id?: string
     scenario_id?: string | null
     environment_id?: string | null
+    /** 单次运行变量模板。行变量已有同名键时不覆盖。 */
+    run_variables?: { name: string; value: string }[]
   }) => run(() => call<MatrixRunOutcome>('run_scenario_matrix', { args }))
 
   /** 导出场景测试报告（HTML / JUnit XML / 统计 JSON）。 */

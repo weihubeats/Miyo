@@ -180,6 +180,7 @@ async fn run_suite(
                     cancel: None,
                     stop_on_failure: false,
                     java_invoke: None,
+                    run_variables: Vec::new(),
                 };
                 let result = run_scenario_lifecycle(&lifecycle, steps, &vars, &options, None).await;
                 let has_failure = result

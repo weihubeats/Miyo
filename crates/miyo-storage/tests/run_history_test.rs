@@ -17,6 +17,7 @@ fn scenario(project_id: Uuid, folder_id: Option<Uuid>, name: &str) -> Scenario {
         teardown: Vec::new(),
         teardown_enabled: true,
         data_sets: Vec::new(),
+        variables: Vec::new(),
         id: Uuid::new_v4(),
         project_id,
         name: name.into(),

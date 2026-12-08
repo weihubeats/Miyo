@@ -430,6 +430,7 @@ mod tests {
             teardown: vec![],
             teardown_enabled: true,
             data_sets: vec![],
+            variables: Vec::new(),
             folder_id: None,
             tags: Vec::new(),
             favorite: false,

@@ -19,13 +19,14 @@ export interface UseLifecycleEditorOptions {
 }
 
 export function useLifecycleEditor({ scenario, t }: UseLifecycleEditorOptions) {
-  const lifecycleTab = ref<'setup' | 'teardown' | 'datasets'>('setup')
+  const lifecycleTab = ref<'setup' | 'teardown' | 'datasets' | 'variables'>('setup')
   const lifecycleText = ref('')
   const lifecycleError = ref<string | null>(null)
 
   function lifecycleJson(): string {
     const sc = scenario.value
     if (!sc) return '[]'
+    if (lifecycleTab.value === 'variables') return '[]'
     if (lifecycleTab.value === 'datasets') return JSON.stringify(sc.data_sets ?? [], null, 2)
     return JSON.stringify(sc[lifecycleTab.value] ?? [], null, 2)
   }
@@ -38,7 +39,7 @@ export function useLifecycleEditor({ scenario, t }: UseLifecycleEditorOptions) {
   /** 解析并写回场景对象（保存走既有 save 链路；解析失败不动数据）。 */
   function applyLifecycleText(): boolean {
     const sc = scenario.value
-    if (!sc) return false
+    if (!sc || lifecycleTab.value === 'variables') return false
     try {
       const parsed: unknown = JSON.parse(lifecycleText.value)
       if (lifecycleTab.value === 'datasets') {

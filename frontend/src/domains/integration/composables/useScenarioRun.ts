@@ -104,6 +104,8 @@ export interface UseScenarioRunOptions {
   lifecycleTeardown?: () => BuiltRunStep[] | unknown[]
   /** 自动清理开关（宿主读场景 teardown_enabled；缺省 true）。 */
   lifecycleTeardownEnabled?: () => boolean
+  /** 单次运行变量（每次运行开始时求值一次）。 */
+  runVariables?: () => { name: string; value: string }[]
 }
 
 /** 场景进度事件载荷（后端 `miyo:scenario-progress`，每步发两次：
@@ -136,6 +138,7 @@ export function useScenarioRun(options: UseScenarioRunOptions) {
     lifecycleSetup,
     lifecycleTeardown,
     lifecycleTeardownEnabled,
+    runVariables,
   } = options
 
   /** 生命周期运行入参（宿主未提供时为空——旧宿主 / 测试兼容）。 */
@@ -143,6 +146,10 @@ export function useScenarioRun(options: UseScenarioRunOptions) {
     lifecycleSetup?.() ?? []
   const lifecycleTeardownPayload = () =>
     lifecycleTeardown?.() ?? []
+  const runVariablesPayload = () =>
+    (runVariables?.() ?? [])
+      .map((v) => ({ name: v.name.trim(), value: v.value }))
+      .filter((v) => v.name.length > 0)
 
   // ---------- 运行状态 ----------
   const stopOnFailure = ref(true)
@@ -571,6 +578,7 @@ export function useScenarioRun(options: UseScenarioRunOptions) {
         setup: lifecycleSetupPayload() as ApiLifecycleStep[],
         teardown: lifecycleTeardownPayload() as ApiLifecycleStep[],
         teardown_enabled: lifecycleTeardownEnabled?.() ?? true,
+        run_variables: runVariablesPayload(),
       })
       finishRun(result, built)
     } catch (err) {
@@ -630,6 +638,7 @@ export function useScenarioRun(options: UseScenarioRunOptions) {
         run_id: runId.value,
         scenario_id: scenarioId,
         initial_vars: initialVars,
+        run_variables: runVariablesPayload(),
       })
       finishRun(result, subset)
     } catch (err) {
@@ -734,6 +743,7 @@ export function useScenarioRun(options: UseScenarioRunOptions) {
         run_id: runId.value,
         scenario_id: scenarioId,
         initial_vars: initial,
+        run_variables: runVariablesPayload(),
       })
       // 结果回填原位次：合并展示「原成功步 + 重跑步新结果」，变量池重跑值覆盖。
       const merged = [...res.results]
@@ -799,6 +809,7 @@ export function useScenarioRun(options: UseScenarioRunOptions) {
         run_id: runId.value,
         scenario_id: scenarioId,
         initial_vars: initialVars,
+        run_variables: runVariablesPayload(),
       })
       finishRun(result, built)
     } catch (err) {

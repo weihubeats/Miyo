@@ -36,6 +36,8 @@ export interface UseScenarioValidationOptions {
   urlTemplateFor: (ep: Endpoint) => string
   /** 步骤展示名（宿主 i18n 兜底「未命名步骤 N」）。 */
   stepTitle: (s: EditorStep) => string
+  /** 场景运行变量名：运行开始时就存在，不算未定义。 */
+  runVariableNames?: Ref<string[]>
 }
 
 /** 表达式面板里「值型算子」集合：这些算子缺期望值无法求值。 */
@@ -87,15 +89,20 @@ export function useScenarioValidation(options: UseScenarioValidationOptions) {
     }),
   )
 
-  const externalVarNames = computed(() =>
-    Object.keys(
+  const externalVarNames = computed(() => {
+    const names = Object.keys(
       mergedVariableMap({
         globalVariables: workspace.globalVariables,
         projectVariables: workspace.project?.variables ?? null,
         env: workspace.environments.find((e) => e.id === workspace.activeEnvId),
       }),
-    ),
-  )
+    )
+    for (const name of options.runVariableNames?.value ?? []) {
+      const trimmed = name.trim()
+      if (trimmed && !names.includes(trimmed)) names.push(trimmed)
+    }
+    return names
+  })
   const varChain = computed(() => computeVarChain(varScanSteps.value, externalVarNames.value))
 
   // ---------- 运行前校验（纯函数物化，见 utils/scenarioValidate） ----------

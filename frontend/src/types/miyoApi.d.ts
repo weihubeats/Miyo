@@ -1289,6 +1289,11 @@ export interface Scenario {
   teardown_enabled?: boolean
   /** 数据驱动数据集（多组数据独立执行、变量隔离）。 */
   data_sets?: DataSet[]
+  /**
+   * 单次运行变量：每次运行开始时求值一次，后续步骤用 `{{name}}` 复用。
+   * `value` 可以写 `ORD_{{$timestampMs}}` 这类模板。
+   */
+  variables?: { name: string; value: string }[]
   created_at: string
   updated_at: string
 }

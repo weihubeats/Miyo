@@ -23,6 +23,7 @@ struct ScenarioRow {
     setup_json: String,
     teardown_json: String,
     data_sets_json: String,
+    variables_json: String,
     created_at: String,
     updated_at: String,
 }
@@ -81,6 +82,8 @@ impl ScenarioRow {
             teardown_enabled,
             data_sets: serde_json::from_value(parse_or_default(&self.data_sets_json, "数据集"))
                 .unwrap_or_default(),
+            variables: serde_json::from_value(parse_or_default(&self.variables_json, "运行变量"))
+                .unwrap_or_default(),
             created_at: super::rows::parse_time(&self.created_at)?,
             updated_at: super::rows::parse_time(&self.updated_at)?,
         })
@@ -88,7 +91,7 @@ impl ScenarioRow {
 }
 
 const SCENARIO_COLUMNS: &str =
-    "id, project_id, name, description, category, folder_id, tags_json, favorite, sort_order, steps_json, script, setup_json, teardown_json, data_sets_json, created_at, updated_at";
+    "id, project_id, name, description, category, folder_id, tags_json, favorite, sort_order, steps_json, script, setup_json, teardown_json, data_sets_json, variables_json, created_at, updated_at";
 
 /// 列出项目的全部场景（收藏置顶 → 编排序 → 名称序）。
 pub async fn list_scenarios(db: &SqlitePool, project_id: Uuid) -> Result<Vec<Scenario>> {
@@ -127,11 +130,13 @@ pub async fn save_scenario(db: &SqlitePool, scenario: &Scenario) -> Result<()> {
     .map_err(|e| AppError::Validation(format!("teardown 步骤序列化失败：{e}")))?;
     let data_sets_json = serde_json::to_string(&scenario.data_sets)
         .map_err(|e| AppError::Validation(format!("数据集序列化失败：{e}")))?;
+    let variables_json = serde_json::to_string(&scenario.variables)
+        .map_err(|e| AppError::Validation(format!("运行变量序列化失败：{e}")))?;
     let tags_json = serde_json::to_string(&scenario.tags)
         .map_err(|e| AppError::Validation(format!("标签序列化失败：{e}")))?;
     sqlx::query(
-        "INSERT INTO scenarios (id, project_id, name, description, category, folder_id, tags_json, favorite, sort_order, steps_json, script, setup_json, teardown_json, data_sets_json, created_at, updated_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        "INSERT INTO scenarios (id, project_id, name, description, category, folder_id, tags_json, favorite, sort_order, steps_json, script, setup_json, teardown_json, data_sets_json, variables_json, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
          ON CONFLICT(id) DO UPDATE SET
            name = excluded.name,
            description = excluded.description,
@@ -145,6 +150,7 @@ pub async fn save_scenario(db: &SqlitePool, scenario: &Scenario) -> Result<()> {
            setup_json = excluded.setup_json,
            teardown_json = excluded.teardown_json,
            data_sets_json = excluded.data_sets_json,
+           variables_json = excluded.variables_json,
            updated_at = excluded.updated_at",
     )
     .bind(scenario.id.to_string())
@@ -161,6 +167,7 @@ pub async fn save_scenario(db: &SqlitePool, scenario: &Scenario) -> Result<()> {
     .bind(&setup_json)
     .bind(&teardown_json)
     .bind(&data_sets_json)
+    .bind(&variables_json)
     .bind(scenario.created_at.to_rfc3339())
     .bind(scenario.updated_at.to_rfc3339())
     .execute(db)
@@ -212,11 +219,13 @@ pub async fn save_scenarios_bulk(
         .map_err(|e| AppError::Validation(format!("teardown 步骤序列化失败：{e}")))?;
         let data_sets_json = serde_json::to_string(&scenario.data_sets)
             .map_err(|e| AppError::Validation(format!("数据集序列化失败：{e}")))?;
+        let variables_json = serde_json::to_string(&scenario.variables)
+            .map_err(|e| AppError::Validation(format!("运行变量序列化失败：{e}")))?;
         let tags_json = serde_json::to_string(&scenario.tags)
             .map_err(|e| AppError::Validation(format!("标签序列化失败：{e}")))?;
         sqlx::query(
-            "INSERT INTO scenarios (id, project_id, name, description, category, folder_id, tags_json, favorite, sort_order, steps_json, script, setup_json, teardown_json, data_sets_json, created_at, updated_at)
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            "INSERT INTO scenarios (id, project_id, name, description, category, folder_id, tags_json, favorite, sort_order, steps_json, script, setup_json, teardown_json, data_sets_json, variables_json, created_at, updated_at)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
              ON CONFLICT(id) DO UPDATE SET
                name = excluded.name,
                description = excluded.description,
@@ -230,6 +239,7 @@ pub async fn save_scenarios_bulk(
                setup_json = excluded.setup_json,
                teardown_json = excluded.teardown_json,
                data_sets_json = excluded.data_sets_json,
+               variables_json = excluded.variables_json,
                updated_at = excluded.updated_at",
         )
         .bind(scenario.id.to_string())
@@ -246,6 +256,7 @@ pub async fn save_scenarios_bulk(
         .bind(&setup_json)
         .bind(&teardown_json)
         .bind(&data_sets_json)
+        .bind(&variables_json)
         .bind(scenario.created_at.to_rfc3339())
         .bind(scenario.updated_at.to_rfc3339())
         .execute(&mut *conn)
@@ -318,6 +329,10 @@ mod tests {
             teardown: Vec::new(),
             teardown_enabled: true,
             data_sets: Vec::new(),
+            variables: vec![miyo_core::model::ScenarioVariable {
+                name: "merchantOrderNo".into(),
+                value: "ORD_{{$timestampMs}}".into(),
+            }],
             id: Uuid::new_v4(),
             project_id,
             name: "登录后查订单".into(),
@@ -359,6 +374,7 @@ mod tests {
             listed[0].steps[0].extract,
             json!([{ "name": "token", "from": "body", "path": "$.token" }])
         );
+        assert_eq!(listed[0].variables, scenario.variables);
 
         // 更新（upsert 覆盖分类、步骤与自定义脚本）。
         let mut updated = scenario.clone();

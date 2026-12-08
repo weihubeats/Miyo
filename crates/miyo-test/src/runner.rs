@@ -625,6 +625,9 @@ pub struct ScenarioOptions {
     pub stop_on_failure: bool,
     /// Java 步骤执行器（None 时 Java 步骤直接 failed：未接通调试能力）。
     pub java_invoke: Option<std::sync::Arc<JavaInvokeFn>>,
+    /// 场景级变量模板。运行开始时按顺序求值一次（已有同名键不覆盖），
+    /// 写入本次运行变量池，后续步骤用 `{{name}}` 复用同一个值。
+    pub run_variables: Vec<miyo_core::model::ScenarioVariable>,
 }
 
 impl std::fmt::Debug for ScenarioOptions {
@@ -890,15 +893,44 @@ fn step_var_refs(step: &ScenarioStepInput) -> Vec<String> {
     refs
 }
 
+/// 把场景变量模板求值一次并写入运行时变量池。
+///
+/// 已有同名键（环境、数据集行、重跑快照）保留原值。内置变量名（`$uuid` 等）
+/// 不作为用户变量写入，避免冻住内置变量本身。空名跳过。
+/// 按声明顺序求值，后面的模板可以引用前面刚写入的值。
+pub fn bind_run_variables(
+    runtime: &mut HashMap<String, String>,
+    vars: &[miyo_core::model::ScenarioVariable],
+) {
+    for v in vars {
+        let name = v.name.trim();
+        if name.is_empty() || miyo_core::is_known_builtin(name) {
+            continue;
+        }
+        if runtime.contains_key(name) {
+            continue;
+        }
+        let value = miyo_core::resolve_variables(&v.value, runtime);
+        runtime.insert(name.to_string(), value);
+    }
+}
+
 /// 运行前预检：逐步找「执行到该步时仍无来源」的变量引用（环境静态变量 /
 /// 前步提取都覆盖不到）。这些引用渲染时按字面量保留，不阻断执行——
-/// 报告给前端做非阻断提示。
+/// 报告给前端做非阻断提示。场景运行变量名计入已有来源。
 fn undefined_var_warnings(
     steps: &[ScenarioStepInput],
     base_vars: &HashMap<String, String>,
+    run_variables: &[miyo_core::model::ScenarioVariable],
 ) -> Vec<String> {
     let mut warnings = Vec::new();
     let mut available: std::collections::HashSet<String> = base_vars.keys().cloned().collect();
+    for v in run_variables {
+        let name = v.name.trim();
+        if !name.is_empty() && !miyo_core::is_known_builtin(name) {
+            available.insert(name.to_string());
+        }
+    }
     for (idx, step) in steps.iter().enumerate() {
         if !step.enabled {
             continue;
@@ -1663,10 +1695,13 @@ pub async fn run_scenario_lifecycle(
     progress: Option<&(dyn Fn(ScenarioProgress<'_>) + Send + Sync)>,
 ) -> ScenarioRunResult {
     let total = steps.len();
-    let warnings = undefined_var_warnings(&steps, base_vars);
+    let warnings = undefined_var_warnings(&steps, base_vars, &options.run_variables);
     // runtime 以环境静态变量为底，提取值按步覆盖（runtime 优先级更高）。
+    // 场景变量在任何步骤之前求值一次：内置变量只展开一次，后续步骤复用。
+    let mut initial = base_vars.clone();
+    bind_run_variables(&mut initial, &options.run_variables);
     let shared = std::sync::Arc::new(SharedRunState {
-        runtime: AsyncMutex::new(base_vars.clone()),
+        runtime: AsyncMutex::new(initial),
         typed: AsyncMutex::new(HashMap::new()),
         lost: AsyncMutex::new(std::collections::HashSet::new()),
         last_status: AsyncMutex::new(None),
@@ -1727,6 +1762,8 @@ pub async fn run_scenario_lifecycle(
             timeout_ms: options.timeout_ms,
             cancel: Some(tokio_util::sync::CancellationToken::new()),
             stop_on_failure: false,
+            // 变量已在本轮开始时写入共享变量池，清理阶段不再求值。
+            run_variables: Vec::new(),
         };
         let teardown_total = lifecycle.teardown.len();
         for (idx, step) in lifecycle.teardown.iter().enumerate() {
@@ -2266,5 +2303,56 @@ mod tests {
         let names: Vec<&str> = ordered.iter().map(|e| e.name.as_str()).collect();
         // f2 (order 1) 的 b 在前；f1（order 2）内按 sort_order：d(1) 在 c(10) 前；根目录最后。
         assert_eq!(names, vec!["b", "d", "c", "a"]);
+    }
+
+    #[test]
+    fn bind_run_variables_freezes_builtin_and_keeps_existing() {
+        let spec = vec![miyo_core::model::ScenarioVariable {
+            name: " merchantOrderNo ".into(),
+            value: "ORD_{{$uuid}}".into(),
+        }];
+        let mut fresh = HashMap::new();
+        bind_run_variables(&mut fresh, &spec);
+        let first = fresh.get("merchantOrderNo").cloned().expect("应写入");
+        assert!(first.starts_with("ORD_"));
+        assert!(!first.contains("{{"));
+        bind_run_variables(&mut fresh, &spec);
+        assert_eq!(
+            fresh.get("merchantOrderNo").map(String::as_str),
+            Some(first.as_str())
+        );
+
+        let mut pinned = HashMap::new();
+        pinned.insert("merchantOrderNo".into(), "PINNED".into());
+        bind_run_variables(&mut pinned, &spec);
+        assert_eq!(
+            pinned.get("merchantOrderNo").map(String::as_str),
+            Some("PINNED")
+        );
+
+        let mut chained = HashMap::new();
+        bind_run_variables(
+            &mut chained,
+            &[
+                miyo_core::model::ScenarioVariable {
+                    name: "merchantOrderNo".into(),
+                    value: "ORD_{{$uuid}}".into(),
+                },
+                miyo_core::model::ScenarioVariable {
+                    name: "note".into(),
+                    value: "ref-{{merchantOrderNo}}".into(),
+                },
+                miyo_core::model::ScenarioVariable {
+                    name: "$uuid".into(),
+                    value: "should-skip".into(),
+                },
+            ],
+        );
+        let no = chained.get("merchantOrderNo").cloned().unwrap();
+        assert_eq!(
+            chained.get("note").map(String::as_str),
+            Some(format!("ref-{no}").as_str())
+        );
+        assert!(!chained.contains_key("$uuid"));
     }
 }

@@ -830,6 +830,18 @@ pub enum DataSetSource {
     Environment,
 }
 
+/// 场景级变量：每次运行开始时按声明顺序求值一次。
+///
+/// `value` 是模板，可含 `{{$timestampMs}}` / `{{$uuid}}` / 环境变量。
+/// 求值结果写入本次运行的变量池，后续步骤用 `{{name}}` 复用同一个值。
+/// 同名键若已在变量池中（环境、数据集行、重跑快照）则保留原值，不再展开。
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+pub struct ScenarioVariable {
+    pub name: String,
+    pub value: String,
+}
+
 /// 数据驱动测试的一组数据集。
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS))]
@@ -1079,6 +1091,7 @@ impl ScenarioStep {
 ///
 /// 按步骤顺序串行执行：前一步提取的变量（runtime）与环境静态变量合并后
 /// 渲染下一步的 URL / 规格，`{{var}}` 即成链路数据流。
+/// `variables` 在每次运行开始时求值一次，供全部步骤复用同一个动态值。
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub struct Scenario {
@@ -1120,6 +1133,9 @@ pub struct Scenario {
     /// 数据驱动测试的数据集（多组数据独立执行、变量隔离）。
     #[serde(default)]
     pub data_sets: Vec<DataSet>,
+    /// 单次运行变量（每次运行开始时求值一次，后续步骤复用）。
+    #[serde(default)]
+    pub variables: Vec<ScenarioVariable>,
     pub created_at: DateTime<Utc>,
     pub updated_at: DateTime<Utc>,
 }

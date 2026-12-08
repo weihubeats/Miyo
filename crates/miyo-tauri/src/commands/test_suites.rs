@@ -1017,6 +1017,7 @@ async fn load_and_run_scenario(
         // 批次级失败策略在调度层；单场景内继续跑完所有步骤以收集完整报告。
         stop_on_failure: false,
         java_invoke: java_hook,
+        run_variables: scenario.variables.clone(),
     };
     let result =
         miyo_test::runner::run_scenario_lifecycle(&lifecycle, steps, vars, &options, None).await;

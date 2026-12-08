@@ -281,6 +281,7 @@ function toScenario(item: ScenarioLibraryItem): Scenario {
     teardown: JSON.parse(JSON.stringify(item.teardown ?? [])) as ScenarioStep[],
     teardown_enabled: item.teardown_enabled ?? true,
     data_sets: JSON.parse(JSON.stringify(item.data_sets ?? [])) as Scenario['data_sets'],
+    variables: (item.variables ?? []).map((v) => ({ name: v.name, value: v.value })),
     created_at: item.created_at,
     updated_at: item.updated_at,
   }
@@ -588,6 +589,7 @@ async function runScenarioNow(item: ScenarioLibraryItem): Promise<boolean> {
       setup,
       teardown,
       teardown_enabled: s.teardown_enabled ?? true,
+      run_variables: s.variables ?? [],
       stop_on_failure: false,
       run_id: crypto.randomUUID(),
       scenario_id: s.id,
@@ -710,6 +712,7 @@ async function runMatrix(item: ScenarioLibraryItem, mode: 'data' | 'environment'
       setup: [],
       teardown: [],
       teardown_enabled: s.teardown_enabled ?? true,
+      run_variables: s.variables ?? [],
       rows,
       stop_on_failure: false,
       group_id: crypto.randomUUID(),

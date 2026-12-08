@@ -235,6 +235,7 @@ fn scenario(
         teardown: Vec::new(),
         teardown_enabled: true,
         data_sets: Vec::new(),
+        variables: Vec::new(),
         id: demo_id(id),
         project_id,
         name: format!("[Demo] {name}"),

@@ -422,6 +422,9 @@ pub struct CreateScenarioRequest {
     /// 缺省 true。
     #[serde(default, rename = "teardownEnabled")]
     pub teardown_enabled: Option<bool>,
+    /// 单次运行变量：每次运行开始时按顺序求值一次。
+    #[serde(default)]
+    pub variables: Vec<miyo_core::model::ScenarioVariable>,
 }
 
 /// POST `/agent/scenarios` 响应体。
@@ -1004,6 +1007,22 @@ async fn normalize_incoming_steps(
 ///
 /// 写路径：`projectId` 缺省时沿用「唯一项目自动选中」，多项目报错列候选，
 /// 但**不**自动建项目（项目是用户资产，AI 随手创建会污染侧栏）。
+/// 丢掉空名，修剪名字。内置变量名（`$uuid` 等）保留给引擎跳过，不在这里拒绝。
+fn normalize_run_variables(
+    vars: Vec<miyo_core::model::ScenarioVariable>,
+) -> Vec<miyo_core::model::ScenarioVariable> {
+    vars.into_iter()
+        .filter_map(|mut v| {
+            let name = v.name.trim();
+            if name.is_empty() {
+                return None;
+            }
+            v.name = name.to_string();
+            Some(v)
+        })
+        .collect()
+}
+
 async fn create_scenario_handler(
     State(state): State<AgentState>,
     Json(body): Json<CreateScenarioRequest>,
@@ -1064,6 +1083,7 @@ async fn create_scenario_handler(
         teardown,
         teardown_enabled: body.teardown_enabled.unwrap_or(true),
         data_sets: Vec::new(),
+        variables: normalize_run_variables(body.variables),
         id: uuid::Uuid::new_v4(),
         project_id: project.id,
         name: name.to_string(),
@@ -2042,6 +2062,7 @@ async fn execute_scenario(
             state.db.clone(),
             state.java_attach.clone(),
         )),
+        run_variables: scenario.variables.clone(),
     };
     // 总超时 watchdog：到点自动 cancel（runner 返回已完成步骤并落库）。
     // AbortOnDrop 守卫：正常完成 / 出错 / panic 三条路径都会撤销 watchdog
@@ -3566,6 +3587,9 @@ pub struct UpdateScenarioRequest {
     pub teardown: Option<Vec<serde_json::Value>>,
     #[serde(default, rename = "teardownEnabled")]
     pub teardown_enabled: Option<bool>,
+    /// 提供则整体替换单次运行变量。
+    #[serde(default)]
+    pub variables: Option<Vec<miyo_core::model::ScenarioVariable>>,
 }
 
 #[derive(Debug, serde::Serialize, serde::Deserialize)]
@@ -3611,6 +3635,9 @@ async fn update_scenario_handler(
     }
     if let Some(enabled) = body.teardown_enabled {
         scenario.teardown_enabled = enabled;
+    }
+    if let Some(variables) = body.variables {
+        scenario.variables = normalize_run_variables(variables);
     }
     scenario.updated_at = chrono::Utc::now();
     repo::save_scenario(&state.db, &scenario)
@@ -4181,6 +4208,12 @@ async fn validate_scenario_handler(
         }
     } else if !project.variables.contains_key("base_url") {
         // 无环境时 base_url 可能来自全局变量；不在则引用会字面量发送。
+    }
+    for v in &scenario.variables {
+        let name = v.name.trim();
+        if !name.is_empty() && !miyo_core::is_known_builtin(name) {
+            available.insert(name.to_string());
+        }
     }
 
     // ---- 逐步检查 ----
@@ -5776,6 +5809,7 @@ mod tests {
             teardown: Vec::new(),
             teardown_enabled: true,
             data_sets: Vec::new(),
+            variables: Vec::new(),
             id: uuid::Uuid::new_v4(),
             project_id: project.id,
             name: "下单支付链路".into(),
@@ -6604,6 +6638,7 @@ mod tests {
             teardown: Vec::new(),
             teardown_enabled: true,
             data_sets: Vec::new(),
+            variables: Vec::new(),
             id: uuid::Uuid::new_v4(),
             project_id: project.id,
             name: "多组用户查询".into(),
@@ -6737,6 +6772,7 @@ mod tests {
             }],
             teardown_enabled: true,
             data_sets: Vec::new(),
+            variables: Vec::new(),
             id: uuid::Uuid::new_v4(),
             project_id: project.id,
             name: "生命周期链路".into(),
@@ -6808,6 +6844,7 @@ mod tests {
             teardown: Vec::new(),
             teardown_enabled: true,
             data_sets: Vec::new(),
+            variables: Vec::new(),
             id: uuid::Uuid::new_v4(),
             project_id: project.id,
             name: "占位场景".into(),
@@ -6870,6 +6907,7 @@ mod tests {
             teardown: Vec::new(),
             teardown_enabled: true,
             data_sets: Vec::new(),
+            variables: Vec::new(),
             id: uuid::Uuid::new_v4(),
             project_id: project.id,
             name: "异步脱敏".into(),
@@ -7014,6 +7052,7 @@ mod tests {
             teardown: Vec::new(),
             teardown_enabled: true,
             data_sets: Vec::new(),
+            variables: Vec::new(),
             id: uuid::Uuid::new_v4(),
             project_id: project.id,
             name: "电商主流程".into(),
@@ -7116,6 +7155,7 @@ mod tests {
             teardown: Vec::new(),
             teardown_enabled: true,
             data_sets: Vec::new(),
+            variables: Vec::new(),
             id: uuid::Uuid::new_v4(),
             project_id: project.id,
             name: "停".into(),
@@ -7224,6 +7264,7 @@ mod tests {
             teardown: Vec::new(),
             teardown_enabled: true,
             data_sets: Vec::new(),
+            variables: Vec::new(),
             id: uuid::Uuid::new_v4(),
             project_id: project.id,
             name: "停用场景".into(),
@@ -7452,6 +7493,7 @@ mod tests {
             teardown: Vec::new(),
             teardown_enabled: true,
             data_sets: Vec::new(),
+            variables: Vec::new(),
             id: uuid::Uuid::new_v4(),
             project_id: project.id,
             name: "链路演示".into(),

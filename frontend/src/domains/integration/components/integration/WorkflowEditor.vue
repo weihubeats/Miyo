@@ -154,6 +154,7 @@ const draftSnapshot = (): string =>
       retry: s.retry,
     })),
     script: scriptDraft.value,
+    variables: (scenario.value?.variables ?? []).map((v) => ({ name: v.name, value: v.value })),
   })
 
 const dirty = computed(() => scenario.value !== null && draftSnapshot() !== savedBaseline)
@@ -515,6 +516,16 @@ function toScenario(): Scenario {
     sort_order: base?.sort_order ?? 0,
     steps: outSteps,
     script: scriptDraft.value.trim() ? scriptDraft.value : null,
+    folder_id: base?.folder_id ?? null,
+    tags: base?.tags ?? [],
+    favorite: base?.favorite ?? false,
+    setup: base?.setup ?? [],
+    teardown: base?.teardown ?? [],
+    teardown_enabled: base?.teardown_enabled ?? true,
+    data_sets: base?.data_sets ?? [],
+    variables: (base?.variables ?? [])
+      .map((v) => ({ name: v.name.trim(), value: v.value }))
+      .filter((v) => v.name.length > 0),
     created_at: base?.created_at ?? now,
     updated_at: now,
   }
@@ -830,6 +841,9 @@ const {
   endpointOf,
   urlTemplateFor,
   stepTitle,
+  runVariableNames: computed(() =>
+    (scenario.value?.variables ?? []).map((v) => v.name.trim()).filter((name) => name.length > 0),
+  ),
 })
 
 /**
@@ -1075,7 +1089,20 @@ const run = useScenarioRun({
   lifecycleSetup: () => lifecycleStepsPayload('setup'),
   lifecycleTeardown: () => lifecycleStepsPayload('teardown'),
   lifecycleTeardownEnabled: () => scenario.value?.teardown_enabled ?? true,
+  runVariables: () => scenario.value?.variables ?? [],
 })
+
+function addRunVar(): void {
+  const sc = scenario.value
+  if (!sc) return
+  sc.variables = [...(sc.variables ?? []), { name: '', value: '' }]
+}
+
+function removeRunVar(index: number): void {
+  const sc = scenario.value
+  if (!sc?.variables) return
+  sc.variables = sc.variables.filter((_, i) => i !== index)
+}
 
 // ---------- 写操作确认（副作用提示） ----------
 const confirmRunOpen = ref(false)
@@ -2656,13 +2683,14 @@ function stepTimeoutOf(s: EditorStep): number | null {
                     { value: 'setup', label: t('integration.lifecycleSetup') },
                     { value: 'teardown', label: t('integration.lifecycleTeardown') },
                     { value: 'datasets', label: t('integration.lifecycleDatasets') },
+                    { value: 'variables', label: t('integration.lifecycleRunVars') },
                   ]"
                   size="sm"
                   :pop-min-width="130"
-                  @update:model-value="(v) => (lifecycleTab = String(v ?? 'setup') as 'setup' | 'teardown' | 'datasets')"
+                  @update:model-value="(v) => (lifecycleTab = String(v ?? 'setup') as 'setup' | 'teardown' | 'datasets' | 'variables')"
                 />
                 <label
-                  v-if="lifecycleTab !== 'datasets' && scenario"
+                  v-if="lifecycleTab !== 'datasets' && lifecycleTab !== 'variables' && scenario"
                   class="wf-ctrl-check"
                 >
                   <input v-model="scenario.teardown_enabled" type="checkbox" />
@@ -2771,6 +2799,39 @@ function stepTimeoutOf(s: EditorStep): number | null {
                   />
                   <p v-else class="wf-ctrl-hint">{{ t('integration.dsEnvHint') }}</p>
                 </template>
+              </template>
+
+              <template v-else-if="lifecycleTab === 'variables'">
+                <p class="wf-ctrl-hint">{{ t('integration.runVarsHint') }}</p>
+                <div
+                  v-for="(v, i) in scenario?.variables ?? []"
+                  :key="i"
+                  class="wf-rule-row"
+                >
+                  <input
+                    v-model="v.name"
+                    class="miyo-input wf-rule-name"
+                    type="text"
+                    spellcheck="false"
+                    :placeholder="t('integration.runVarsNamePh')"
+                  />
+                  <input
+                    v-model="v.value"
+                    class="miyo-input"
+                    type="text"
+                    spellcheck="false"
+                    :placeholder="t('integration.runVarsValuePh')"
+                  />
+                  <IconButton
+                    name="trash"
+                    :size="13"
+                    :title="t('common.delete')"
+                    @click="removeRunVar(i)"
+                  />
+                </div>
+                <button type="button" class="miyo-btn miyo-btn-sm" @click="addRunVar">
+                  <Icon name="plus" :size="12" /> {{ t('integration.runVarsAdd') }}
+                </button>
               </template>
 
               <!-- setup / teardown：JSON 编辑（保存走既有链路） -->

@@ -502,6 +502,7 @@ mod tests {
             teardown: Vec::new(),
             teardown_enabled: true,
             data_sets: Vec::new(),
+            variables: Vec::new(),
             id: Uuid::new_v4(),
             project_id: project.id,
             name: "登录链路".into(),

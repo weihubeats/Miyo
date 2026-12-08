@@ -375,6 +375,7 @@ pub async fn materialize_scenario_draft(
         teardown: vec![],
         teardown_enabled: true,
         data_sets: vec![],
+        variables: Vec::new(),
         folder_id: None,
         tags: Vec::new(),
         favorite: false,
