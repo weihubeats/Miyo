@@ -74,6 +74,39 @@ export function setFieldValue(el: HTMLInputElement, text: string): void {
   setFieldValueAt(el, text, text.length)
 }
 
+/**
+ * 粘贴内容是否「只有主机、没有路径」。
+ * `http://host` / `http://host/` 算；带路径、query、hash 的完整地址不算。
+ */
+export function isOriginOnlyUrl(text: string): boolean {
+  return /^(?:https?|wss?):\/\/[^/\s?#]+\/?$/i.test(text.trim())
+}
+
+/**
+ * 把一条绝对地址拆成「存进 path 的 origin+path」和 query 参数。
+ * 主机后多余的斜杠收成一条（`http://host//open` → `http://host/open`）。
+ * 不是绝对地址时返回 null。
+ */
+export function splitAbsoluteInput(
+  value: string,
+): { path: string; query: Array<{ key: string; value: string }> } | null {
+  const v = value.trim()
+  const abs = v.match(/^(?:https?|wss?):\/\/[^/\s]+/)
+  if (!abs) return null
+  let rest = v.slice(abs[0].length).trim() || '/'
+  const query: Array<{ key: string; value: string }> = []
+  const qIdx = rest.indexOf('?')
+  if (qIdx !== -1) {
+    const qs = rest.slice(qIdx + 1)
+    rest = rest.slice(0, qIdx) || '/'
+    for (const [key, val] of new URLSearchParams(qs).entries()) {
+      query.push({ key, value: val })
+    }
+  }
+  const rel = (rest.startsWith('/') ? rest : `/${rest}`).replace(/^\/+/, '/')
+  return { path: `${abs[0]}${rel}`, query }
+}
+
 /** 归一化 shell 续行 + 去终端提示符，与 CurlImportDialog 保持一致。 */
 export function normalizeCurlCommand(raw: string): string {
   return raw

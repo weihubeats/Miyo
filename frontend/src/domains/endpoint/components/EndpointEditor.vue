@@ -20,11 +20,13 @@ import { useShortcuts, shortcutDef } from '@/composables/useShortcuts'
 import { isCurlCommand } from '@/utils/url'
 import {
   insertAtByExecCommand,
+  isOriginOnlyUrl,
   normalizeCurlCommand,
   pickPathToken,
   replaceByExecCommand,
   setFieldValue,
   setFieldValueAt,
+  splitAbsoluteInput,
 } from '@/utils/urlBar'
 import { prettyJson } from '@/utils/jsonFormat'
 import { methodBadgeTone, methodTextTone } from '@/utils/methodTone'
@@ -547,8 +549,11 @@ async function importCurlText(raw: string): Promise<void> {
  * - 含空白的普通文本（从文档/聊天整段复制：`POST /routes`、`/routes routes`、末尾带换行）
  *   → 取其中像路径的那一段（`pickPathToken`）并**整条替换**：这类片段本身就是「一段完整
  *   地址」，而照抄整段会落成 `/routes routes`（单行 input 会把换行折成空格）；
- * - 完整 URL（http/https/ws/wss 起始）→ 拦截，整条替换并立即拆分
+ * - 完整 URL（带路径或 query）→ 拦截，整条替换并立即拆分
  *   origin / path / query→params（粘一个完整地址即「这就是请求地址」，保持旧粘贴体验）；
+ *   写入走 insertText，撤销能回到粘贴前。只有主机、字段里已经有路径、且没有全选时，
+ *   按光标插入而不是整段替换——否则在 `/open/v1/...` 前面贴回
+ *   `http://host` 会把路径盖成只剩主机，而且程序化赋值清空撤销栈，Cmd+Z 没反应；
  * - 其余「干净」普通文本 → **仍 `preventDefault`，不再放行原生粘贴**（根治「从地址栏复制
  *   再粘回来多一个空格」）：WebKit（Tauri 的 WKWebView 同源）对单行 input 的原生粘贴
  *   带 smart copy/paste——插入点邻接文字（`/routes` 后粘 `routes`）时，粘贴机制写值时
@@ -584,6 +589,40 @@ function onUrlPaste(event: ClipboardEvent): void {
 
   if (/^(?:https?|wss?):\/\//i.test(text)) {
     event.preventDefault()
+    const el = event.target as HTMLInputElement
+    const start = el.selectionStart ?? el.value.length
+    const end = el.selectionEnd ?? start
+    const replacingAll = el.value.length > 0 && start === 0 && end === el.value.length
+    const trivial = !el.value.trim() || el.value.trim() === '/'
+    // 只贴了主机、光标插在已有路径里：接上，不盖掉路径。
+    if (isOriginOnlyUrl(text) && !replacingAll && !trivial) {
+      let chunk = text.trim().replace(/\/+$/, '')
+      const after = el.value.slice(end)
+      if (after && !after.startsWith('/') && !after.startsWith('?')) chunk = `${chunk}/`
+      const before = el.value.slice(0, start)
+      if (!insertAtByExecCommand(el, start, end, chunk)) {
+        setFieldValueAt(el, `${before}${chunk}${after}`, before.length + chunk.length)
+      }
+      return
+    }
+    const split = splitAbsoluteInput(text)
+    if (split && replaceByExecCommand(el, split.path)) {
+      // insertText 已通过 input 事件把 path 写成拆好的地址；这里只补 query。
+      // 再赋一次 path 会让 Vue 回写 input，把刚记上的撤销栈清掉。
+      if (draft.value && draft.value.path !== split.path) draft.value.path = split.path
+      for (const item of split.query) {
+        draft.value?.request.params.push({
+          key: item.key,
+          value: item.value,
+          enabled: true,
+          description: '',
+          field_type: 'string',
+          required: true,
+          example: '',
+        })
+      }
+      return
+    }
     applyUrlInput(text, true)
     return
   }

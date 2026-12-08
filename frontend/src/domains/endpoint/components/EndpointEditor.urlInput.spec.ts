@@ -184,6 +184,76 @@ describe('EndpointEditor：地址栏逐键不改写，提交才归一化', () =>
     expect(errors.errors).toEqual([])
   })
 
+  it('已有路径前粘贴主机：路径保留，不整段换成只剩主机', async () => {
+    const errors = collectErrors()
+    const { wrapper, store } = await mountEditor()
+    const path = '/open/v1/inner/gateway/send/DLOCAL'
+    const input = wrapper.find('.url-input')
+    store.activeEndpoint!.path = path
+    await nextTick()
+    const el = input.element as HTMLInputElement
+    el.focus()
+    el.setSelectionRange(0, 0)
+
+    const ev = new Event('paste', { bubbles: true, cancelable: true })
+    Object.defineProperty(ev, 'clipboardData', {
+      value: { getData: () => 'http://channel-gwtest.redotpay.inet' },
+    })
+    el.dispatchEvent(ev)
+    await nextTick()
+
+    expect(ev.defaultPrevented).toBe(true)
+    expect(store.activeEndpoint!.path).toBe(`http://channel-gwtest.redotpay.inet${path}`)
+    expect(el.value).toBe(`http://channel-gwtest.redotpay.inet${path}`)
+
+    wrapper.unmount()
+    errors.restore()
+    expect(errors.errors).toEqual([])
+  })
+
+  it('路径被全选时粘贴主机：仍整段替换', async () => {
+    const errors = collectErrors()
+    const { wrapper, store } = await mountEditor()
+    const input = wrapper.find('.url-input')
+    store.activeEndpoint!.path = '/open/v1/inner/gateway/send/DLOCAL'
+    await nextTick()
+    const el = input.element as HTMLInputElement
+    el.focus()
+    el.setSelectionRange(0, el.value.length)
+
+    const ev = new Event('paste', { bubbles: true, cancelable: true })
+    Object.defineProperty(ev, 'clipboardData', {
+      value: { getData: () => 'http://channel-gwtest.redotpay.inet' },
+    })
+    el.dispatchEvent(ev)
+    await nextTick()
+
+    expect(store.activeEndpoint!.path).toBe('http://channel-gwtest.redotpay.inet/')
+
+    wrapper.unmount()
+    errors.restore()
+    expect(errors.errors).toEqual([])
+  })
+
+  it('删掉主机后在路径前敲回主机：失焦仍保留路径', async () => {
+    const errors = collectErrors()
+    const { wrapper, store } = await mountEditor()
+    const input = wrapper.find('.url-input')
+    const path = '/open/v1/inner/gateway/send/DLOCAL'
+    store.activeEndpoint!.path = path
+    await nextTick()
+
+    await input.setValue(`http://channel-gwtest.redotpay.inet${path}`)
+    await input.trigger('blur')
+    await nextTick()
+
+    expect(store.activeEndpoint!.path).toBe(`http://channel-gwtest.redotpay.inet${path}`)
+
+    wrapper.unmount()
+    errors.restore()
+    expect(errors.errors).toEqual([])
+  })
+
   it('粘贴完整 URL：无需失焦立即拆分，query 并入参数（保持旧粘贴体验）', async () => {
     const errors = collectErrors()
     const { wrapper, store } = await mountEditor()

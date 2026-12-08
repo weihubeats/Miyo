@@ -29,6 +29,7 @@ import {
 } from '@/utils/environment'
 import { applyPathVars } from '@/utils/pathVariables'
 import { envBadgeLabel as envBadgeLabelOf } from '@/utils/requestBar'
+import { splitAbsoluteInput } from '@/utils/urlBar'
 import type { Endpoint, Environment } from '@/types/miyoApi.d'
 
 function isAbsolutePath(p: string): boolean {
@@ -200,23 +201,22 @@ export function useRequestUrl(options: UseRequestUrlOptions) {
     const v = value.trim()
     if (!v) return
 
-    // 1) 完整 URL：query 并入参数；按展示前缀决定拆分方式。
-    //    主机不含空白（`[^/\s]+`），余下部分先 trim —— 手工输入或旧版本残留的空白不该
-    //    被固化进会话前缀（`http://h:1 `）或拼成 `/ /x` 这种路径。
-    const abs = v.match(/^(?:https?|wss?):\/\/[^/\s]+/)
-    if (abs) {
-      let rest = v.slice(abs[0].length).trim() || '/'
-      const qIdx = rest.indexOf('?')
-      if (qIdx !== -1) {
-        const qs = rest.slice(qIdx + 1)
-        rest = rest.slice(0, qIdx) || '/'
-        for (const [key, val] of new URLSearchParams(qs).entries()) {
-          d.request.params.push({ key, value: val, enabled: true, description: '', field_type: 'string', required: true, example: '' })
-        }
+    // 1) 完整 URL：query 并入参数；主机留在这条请求上。
+    //    会话前缀是相对路径共用的，按请求改域名不能写进去。
+    const absolute = splitAbsoluteInput(v)
+    if (absolute) {
+      for (const item of absolute.query) {
+        d.request.params.push({
+          key: item.key,
+          value: item.value,
+          enabled: true,
+          description: '',
+          field_type: 'string',
+          required: true,
+          example: '',
+        })
       }
-      // 主机留在这条请求上。会话前缀是相对路径共用的，按请求改域名不能写进去。
-      const rel = rest.startsWith('/') ? rest : `/${rest}`
-      d.path = `${abs[0]}${rel}`
+      d.path = absolute.path
       return
     }
 

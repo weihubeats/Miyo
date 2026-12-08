@@ -4,9 +4,11 @@
  */
 import { describe, expect, it, vi } from 'vitest'
 import {
+  isOriginOnlyUrl,
   normalizeCurlCommand,
   pickPathToken,
   setFieldValueAt,
+  splitAbsoluteInput,
 } from '@/utils/urlBar'
 
 describe('pickPathToken', () => {
@@ -49,6 +51,25 @@ describe('normalizeCurlCommand', () => {
 
   it('首尾空白裁剪', () => {
     expect(normalizeCurlCommand('  curl https://x.com  ')).toBe('curl https://x.com')
+  })
+})
+
+describe('isOriginOnlyUrl / splitAbsoluteInput', () => {
+  it('只有主机算 origin；带路径或 query 不算', () => {
+    expect(isOriginOnlyUrl('http://channel-gwtest.redotpay.inet')).toBe(true)
+    expect(isOriginOnlyUrl('http://channel-gwtest.redotpay.inet/')).toBe(true)
+    expect(isOriginOnlyUrl('http://channel-gwtest.redotpay.inet/open/v1')).toBe(false)
+    expect(isOriginOnlyUrl('http://h:1?a=1')).toBe(false)
+  })
+
+  it('绝对地址拆出 path，主机后的双斜杠收成一条，query 单独取出', () => {
+    expect(splitAbsoluteInput('http://h/open/v1')).toEqual({ path: 'http://h/open/v1', query: [] })
+    expect(splitAbsoluteInput('http://h//open/v1')).toEqual({ path: 'http://h/open/v1', query: [] })
+    expect(splitAbsoluteInput('https://p.example.com/a?k=1')).toEqual({
+      path: 'https://p.example.com/a',
+      query: [{ key: 'k', value: '1' }],
+    })
+    expect(splitAbsoluteInput('/open/v1')).toBeNull()
   })
 })
 
