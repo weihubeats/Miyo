@@ -234,3 +234,11 @@ jobs:
       - name: Check Tauri shell (release profile, 覆盖 tauri build 打包路径)
         working-directory: frontend/src-tauri
         run: cargo check --release
+
+  issue-no-response:
+    name: Issue no-response rules
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - name: Test waiting-for-author rules
+        run: node --test .github/scripts/issue-no-response.test.mjs
