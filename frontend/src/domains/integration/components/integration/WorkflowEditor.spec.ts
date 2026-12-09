@@ -346,8 +346,10 @@ describe('WorkflowEditor：第二轮 UI 层', () => {
     await saveBtn!.trigger('click')
     await flushPromises()
 
-    const payload = api.saveScenario.mock.calls.at(-1)?.[0] as { variables?: { name: string; value: string }[] }
-    expect(payload.variables).toEqual([{ name: 'merchantOrderNo', value: 'ORD_{{$timestampMs}}' }])
+    const call = api.saveScenario.mock.calls.at(-1) as unknown as
+      | [{ variables?: { name: string; value: string }[] }]
+      | undefined
+    expect(call?.[0].variables).toEqual([{ name: 'merchantOrderNo', value: 'ORD_{{$timestampMs}}' }])
     wrapper.unmount()
     document.body.innerHTML = ''
   })
