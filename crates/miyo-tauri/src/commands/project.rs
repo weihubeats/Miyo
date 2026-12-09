@@ -119,6 +119,11 @@ pub async fn save_project(state: State<'_, AppState>, project: Project) -> Comma
     if project.name.trim().is_empty() {
         return Err(CommandError::validation("项目名称不能为空"));
     }
+    if let Some(port) = project.mock_port {
+        if !(1024..=65535).contains(&port) {
+            return Err(CommandError::validation("Mock 端口需在 1024 ~ 65535 之间"));
+        }
+    }
     repo::save_project(&state.db, &project).await?;
     // 激活项目被编辑：同步覆盖缓存，否则发请求仍用旧变量
     state.refresh_active_project(project.clone()).await;
@@ -128,6 +133,9 @@ pub async fn save_project(state: State<'_, AppState>, project: Project) -> Comma
 /// 删除项目（环境随项目级联删除，同时清理激活上下文缓存与持久化键）。
 #[tauri::command(rename_all = "camelCase")]
 pub async fn delete_project(state: State<'_, AppState>, project_id: Uuid) -> CommandResult<()> {
+    if let Some(server) = state.mock.write().await.remove(&project_id) {
+        server.stop().await;
+    }
     repo::delete_project(&state.db, project_id).await?;
     let mut active = state.active.write().await;
     if active.project_id == Some(project_id) {

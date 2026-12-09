@@ -24,6 +24,36 @@ export interface JsonTreeNode {
   pointer: string
   description: string
   required: boolean
+  /**
+   * 数组条数（仅 type === 'array'）。结构编辑写出时按这个数量重复元素模板。
+   * 范围 0–20；缺省按 1。
+   */
+  mockCount?: number
+}
+
+/** 设计页数组条数上限。再大的样本在结构编辑里截到这个长度。 */
+export const MOCK_ARRAY_MAX = 20
+
+/** 把用户输入收成 0–20 的整数；非法值回到 1。 */
+export function clampArrayCount(raw: number): number {
+  if (!Number.isFinite(raw)) return 1
+  return Math.min(MOCK_ARRAY_MAX, Math.max(0, Math.floor(raw)))
+}
+
+/** 标量数组按条数伸缩：缩短截掉尾部，加长重复最后一项；空数组加长用 null。 */
+export function resizeJsonArray(items: unknown[], count: number): unknown[] {
+  const n = clampArrayCount(count)
+  if (n === items.length) return items.slice(0, n)
+  if (n === 0) return []
+  if (items.length > n) return items.slice(0, n)
+  const pad = items.length ? items[items.length - 1] : null
+  const extra = Array.from({ length: n - items.length }, () => cloneJson(pad))
+  return [...items, ...extra]
+}
+
+function cloneJson(value: unknown): unknown {
+  if (value === null || typeof value !== 'object') return value
+  return JSON.parse(JSON.stringify(value)) as unknown
 }
 
 /** RFC6901：`~` → `~0`，`/` → `~1`。 */
@@ -103,9 +133,21 @@ function buildNode(key: string, value: unknown, pointer: string): JsonTreeNode {
           buildNode(k, v, arrayItemPointer(pointer, k)),
         )
       : []
-    // 非对象样本数组（含空数组 / 标量数组）：整段 JSON 存 value 保 roundtrip
-    const stored = isObjectSample ? '' : JSON.stringify(arr)
-    return { nid: nextNid(), key, type, value: stored, children, pointer, description: '', required: true }
+    const mockCount = clampArrayCount(arr.length)
+    // 非对象样本数组（含空数组 / 标量数组）：整段 JSON 存 value 保 roundtrip。
+    // 超过条数上限时截断，避免结构编辑把超长数组原样写回。
+    const stored = isObjectSample ? '' : JSON.stringify(arr.slice(0, MOCK_ARRAY_MAX))
+    return {
+      nid: nextNid(),
+      key,
+      type,
+      value: stored,
+      children,
+      pointer,
+      description: '',
+      required: true,
+      mockCount,
+    }
   }
   return {
     nid: nextNid(),
@@ -157,7 +199,11 @@ function valueOfNode(node: JsonTreeNode): unknown {
     return out
   }
   if (node.type === 'array') {
-    if (node.children.length) return [valueOfObjectChildren(node.children)]
+    if (node.children.length) {
+      const one = valueOfObjectChildren(node.children)
+      const n = clampArrayCount(node.mockCount ?? 1)
+      return Array.from({ length: n }, () => cloneJson(one))
+    }
     if (node.value.trim()) {
       try {
         const parsed: unknown = JSON.parse(node.value)

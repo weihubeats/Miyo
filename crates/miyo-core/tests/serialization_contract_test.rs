@@ -103,6 +103,7 @@ fn ipc_models_serialize_snake_case_keys() {
             description: String::new(),
             variables: HashMap::new(),
             team_id: None,
+            mock_port: None,
             created_at: now,
             updated_at: now,
         },

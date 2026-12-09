@@ -75,8 +75,8 @@ pub struct AppState {
     pub db: SqlitePool,
     /// 激活上下文（读写并发安全）。
     pub active: AsyncRwLock<ActiveContext>,
-    /// 正在运行的 Mock 服务（未启动为 `None`）。
-    pub mock: AsyncRwLock<Option<miyo_mock::server::MockServer>>,
+    /// 正在运行的 Mock 服务（项目 id → 服务）。各项目端口独立，切换项目不停止其他项目。
+    pub mock: AsyncRwLock<HashMap<Uuid, miyo_mock::server::MockServer>>,
     /// 正在运行的 Agent 控制面服务（未启动为 `None`）。
     pub agent: AsyncRwLock<Option<miyo_agent::server::AgentServer>>,
     /// 电商 Demo API 服务（仅 dev 构建自动启动；未启动为 `None`）。
@@ -218,7 +218,7 @@ impl AppState {
             sidecar,
             db,
             active: AsyncRwLock::new(ActiveContext::default()),
-            mock: AsyncRwLock::new(None),
+            mock: AsyncRwLock::new(HashMap::new()),
             agent: AsyncRwLock::new(None),
             demo: AsyncRwLock::new(None),
 
@@ -536,6 +536,7 @@ mod tests {
             description: String::new(),
             variables: Default::default(),
             team_id: None,
+            mock_port: None,
             created_at: chrono::Utc::now(),
             updated_at: chrono::Utc::now(),
         }

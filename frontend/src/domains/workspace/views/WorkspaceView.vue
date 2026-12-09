@@ -163,9 +163,23 @@ const sidebarTabs = computed<TabItem[]>(() => [
 const mockAddress = ref<string | null>(null)
 const mockBusy = ref(false)
 
+function rememberMockPort(address: string | null): void {
+  if (!store.project || !address) return
+  try {
+    const port = Number(new URL(address).port)
+    if (port >= 1024 && port <= 65535) store.project.mock_port = port
+  } catch {
+    // 地址无法解析时不改已保存的端口。
+  }
+}
+
 async function refreshMockStatus(): Promise<void> {
   try {
-    mockAddress.value = (await api.mockStatus()) ?? null
+    const status = await api.mockStatus()
+    mockAddress.value = status?.address ?? null
+    if (status?.port && store.project && store.project.mock_port == null) {
+      store.project.mock_port = status.port
+    }
   } catch {
     mockAddress.value = null
   }
@@ -181,6 +195,7 @@ async function toggleMock(): Promise<void> {
       toast.success(t('workspace.mockStopped'))
     } else {
       mockAddress.value = await api.mockStart()
+      rememberMockPort(mockAddress.value)
       toast.success(t('workspace.mockStarted', { v: mockAddress.value }))
     }
   } catch (err) {
@@ -512,6 +527,13 @@ watch(
   () => store.project,
   (p) => {
     if (!p) void router.replace('/projects')
+  },
+)
+
+watch(
+  [() => store.project?.id, () => store.mockEpoch],
+  () => {
+    void refreshMockStatus()
   },
 )
 

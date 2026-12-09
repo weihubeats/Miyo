@@ -191,6 +191,12 @@ export const useWorkspaceStore = defineStore('workspace', () => {
    */
   const globalTimeoutMs = ref<number | null>(null)
 
+  /** 设置页改了 Mock 监听或面板停掉了服务后递增，工作区据此重读状态。 */
+  const mockEpoch = ref(0)
+  function bumpMock(): void {
+    mockEpoch.value += 1
+  }
+
   /** 拉取全局请求超时（store 创建时 + 设置页保存后刷新）。 */
   async function refreshGlobalTimeoutMs(): Promise<void> {
     try {
@@ -2725,6 +2731,8 @@ export const useWorkspaceStore = defineStore('workspace', () => {
     resolveTestCaseUrl,
     globalTimeoutMs,
     refreshGlobalTimeoutMs,
+    mockEpoch,
+    bumpMock,
     runTestCase,
     runAllTestCases,
     cancelAllTestCases,

@@ -59,11 +59,6 @@ function applyRespHeaders(): void {
 
 const METHODS = ['GET', 'POST', 'PUT', 'DELETE', 'PATCH', 'HEAD', 'OPTIONS']
 const METHOD_OPTIONS = METHODS.map((m) => ({ value: m, label: m }))
-const PRIORITY_OPTIONS = computed(() => [
-  { value: 0, label: t('mockrule.priority', { n: 0, v: t('mockrule.priorityDefault') }) },
-  { value: 1, label: t('mockrule.priority', { n: 1, v: t('mockrule.priorityHigh') }) },
-  { value: 2, label: t('mockrule.priority', { n: 2, v: t('mockrule.priorityTop') }) },
-])
 
 async function load(): Promise<void> {
   if (!store.project) return
@@ -129,8 +124,8 @@ async function save(): Promise<void> {
     // 规则变更即时生效：服务运行中自动热重载（原先需手动点「热重载」，
     // 出现「明明关了规则还命中」的困惑）。
     try {
-      const port = await api.mockStatus()
-      if (port) await api.mockReload()
+      const status = await api.mockStatus()
+      if (status?.address) await api.mockReload()
     } catch {
       // 未运行或重载失败不打断保存流程
     }
@@ -171,50 +166,64 @@ const listTitle = computed(() => t('mockrule.listTitle', { n: rules.value.length
         </CustomSelect>
         <input v-model="editing.path" class="miyo-input miyo-input-sm kv-value" placeholder="/users/{id}" />
       </div>
-      <div class="kv-row">
-        <CustomNumberInput
-          :model-value="editing.response_status"
-          size="sm"
-          :min="100"
-          :max="599"
-          :placeholder="t('mockrule.statusPh')"
-          @update:model-value="editing.response_status = $event === '' ? 100 : Number($event)"
-        />
-        <CustomNumberInput
-          :model-value="editing.delay_ms"
-          size="sm"
-          :min="0"
-          :placeholder="t('mockrule.delayPh')"
-          @update:model-value="editing.delay_ms = $event === '' ? 0 : Number($event)"
-        />
-        <CustomNumberInput
-          :model-value="editing.fault_rate_pct ?? 0"
-          size="sm"
-          :min="0"
-          :max="100"
-          :placeholder="t('mockrule.faultPh')"
-          :title="t('mockrule.faultHint')"
-          @update:model-value="editing.fault_rate_pct = $event === '' ? 0 : Math.max(0, Math.min(100, Number($event)))"
-        />
-        <CustomNumberInput
-          :model-value="editing.fault_status ?? 500"
-          size="sm"
-          :min="100"
-          :max="599"
-          :placeholder="t('mockrule.faultCodePh')"
-          :title="t('mockrule.faultCodeHint')"
-          @update:model-value="editing.fault_status = $event === '' ? 500 : Number($event)"
-        />
-        <CustomSelect
-          :model-value="editing.priority"
-          :options="PRIORITY_OPTIONS"
-          size="sm"
-          @update:model-value="editing.priority = Number($event)"
-        />
-        <label class="rule-enabled">
-          <input v-model="editing.enabled" type="checkbox" /> {{ t('mockrule.enabled') }}
+      <div class="rule-metrics">
+        <label class="metric">
+          <span class="metric-label">{{ t('mockrule.fieldStatus') }}</span>
+          <CustomNumberInput
+            :model-value="editing.response_status"
+            size="sm"
+            :min="100"
+            :max="599"
+            :title="t('mockrule.statusHint')"
+            @update:model-value="editing.response_status = $event === '' ? 100 : Number($event)"
+          />
+        </label>
+        <label class="metric">
+          <span class="metric-label">{{ t('mockrule.fieldDelay') }}</span>
+          <CustomNumberInput
+            :model-value="editing.delay_ms"
+            size="sm"
+            :min="0"
+            :title="t('mockrule.delayHint')"
+            @update:model-value="editing.delay_ms = $event === '' ? 0 : Number($event)"
+          />
+        </label>
+        <label class="metric">
+          <span class="metric-label">{{ t('mockrule.fieldFault') }}</span>
+          <CustomNumberInput
+            :model-value="editing.fault_rate_pct ?? 0"
+            size="sm"
+            :min="0"
+            :max="100"
+            :title="t('mockrule.faultHint')"
+            @update:model-value="editing.fault_rate_pct = $event === '' ? 0 : Math.max(0, Math.min(100, Number($event)))"
+          />
+        </label>
+        <label class="metric">
+          <span class="metric-label">{{ t('mockrule.fieldFaultCode') }}</span>
+          <CustomNumberInput
+            :model-value="editing.fault_status ?? 500"
+            size="sm"
+            :min="100"
+            :max="599"
+            :title="t('mockrule.faultCodeHint')"
+            @update:model-value="editing.fault_status = $event === '' ? 500 : Number($event)"
+          />
+        </label>
+        <label class="metric">
+          <span class="metric-label">{{ t('mockrule.fieldPriority') }}</span>
+          <CustomNumberInput
+            :model-value="editing.priority"
+            size="sm"
+            :title="t('mockrule.priorityHint')"
+            @update:model-value="editing.priority = $event === '' ? 0 : Number($event)"
+          />
         </label>
       </div>
+      <p class="rule-metric-hint">{{ t('mockrule.metricHint') }}</p>
+      <label class="rule-enabled">
+        <input v-model="editing.enabled" type="checkbox" /> {{ t('mockrule.enabled') }}
+      </label>
       <div class="rule-sub">{{ t('mockrule.queryMatch') }}</div>
       <div v-for="(m, i) in editing.match_query" :key="rowKey(m)" class="kv-row">
         <input v-model="m.key" class="miyo-input miyo-input-sm kv-key" :placeholder="t('kv.colKey')" />
@@ -292,6 +301,36 @@ const listTitle = computed(() => t('mockrule.listTitle', { n: rules.value.length
   display: flex;
   flex-direction: column;
   gap: 6px;
+}
+
+.rule-metrics {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.metric {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+
+.metric-label {
+  font-size: var(--fs-xxs);
+  line-height: 1.3;
+  color: var(--text-3);
+}
+
+.metric :deep(.cni) {
+  width: 100%;
+}
+
+.rule-metric-hint {
+  margin: 0;
+  font-size: var(--fs-xs);
+  line-height: 1.45;
+  color: var(--text-3);
 }
 
 .rule-sub {

@@ -1,0 +1,13 @@
+# Automatically generated - DO NOT EDIT!
+
+"$schema" = "../../schemas/schema.json"
+
+[[permission]]
+identifier = "allow-mock-stop-all"
+description = "Enables the mock_stop_all command without any pre-configured scope."
+commands.allow = ["mock_stop_all"]
+
+[[permission]]
+identifier = "deny-mock-stop-all"
+description = "Denies the mock_stop_all command without any pre-configured scope."
+commands.deny = ["mock_stop_all"]

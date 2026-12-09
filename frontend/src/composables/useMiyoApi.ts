@@ -741,7 +741,21 @@ export function useMiyoApi() {
 
   const mockStop = () => run(() => call<void>('mock_stop'))
 
-  const mockStatus = () => quiet<string | null>('mock_status')
+  const mockStopAll = () => run(() => call<void>('mock_stop_all'))
+
+  type MockServiceStatus = {
+    address: string | null
+    port: number | null
+    bind: string
+    running_count: number
+    lan_fallback: boolean
+  }
+  const mockStatus = () => quiet<MockServiceStatus>('mock_status')
+
+  const getMockBind = () => run(() => call<string>('get_mock_bind'))
+
+  const setMockBind = (mode: 'loopback' | 'lan') =>
+    run(() => call<string>('set_mock_bind', { mode }))
 
   /** 最近 Mock 请求日志（环形缓冲最近 100 条；服务未运行返回空）。 */
   const mockRequestLogs = () => run(() => call<MockRequestLog[]>('mock_request_logs'))
@@ -1186,7 +1200,10 @@ export function useMiyoApi() {
     deleteRequestHistory,
     mockStart,
     mockStop,
+    mockStopAll,
     mockStatus,
+    getMockBind,
+    setMockBind,
     mockRequestLogs,
     mockClearLogs,
     mockReload,

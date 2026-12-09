@@ -48,6 +48,31 @@ async fn project_crud() {
 }
 
 #[tokio::test]
+async fn project_mock_port_roundtrip_does_not_touch_updated_at() {
+    let db = pool().await;
+    let created = repo::create_project(&db, "P", "").await.unwrap();
+    assert_eq!(created.mock_port, None);
+
+    repo::set_project_mock_port(&db, created.id, Some(4011))
+        .await
+        .unwrap();
+    let fetched = repo::get_project(&db, created.id).await.unwrap();
+    assert_eq!(fetched.mock_port, Some(4011));
+    assert_eq!(fetched.updated_at, created.updated_at);
+
+    let mut renamed = fetched.clone();
+    renamed.name = "改名".into();
+    repo::update_project(&db, &renamed).await.unwrap();
+    let after = repo::get_project(&db, created.id).await.unwrap();
+    assert_eq!(after.mock_port, Some(4011));
+    assert_eq!(after.name, "改名");
+
+    repo::set_project_mock_port(&db, Uuid::new_v4(), Some(4012))
+        .await
+        .unwrap_err();
+}
+
+#[tokio::test]
 async fn folder_crud() {
     let db = pool().await;
     let project = repo::create_project(&db, "P", "").await.unwrap();

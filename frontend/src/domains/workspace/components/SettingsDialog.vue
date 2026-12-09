@@ -196,6 +196,14 @@ onMounted(async () => {
       .catch(() => {
         timeoutSec.value = DEFAULT_TIMEOUT_SEC
       }),
+    api
+      .getMockBind()
+      .then((mode) => {
+        mockBind.value = mode === 'lan' ? 'lan' : 'loopback'
+      })
+      .catch(() => {
+        mockBind.value = 'loopback'
+      }),
     loadEnvProjects(),
     loadCounters(),
     loadDataDirs(),
@@ -207,6 +215,11 @@ onMounted(async () => {
 /** 全局超时兜底值（秒）：与后端执行链路的内置默认同源（workspace 常量镜像 miyo-http）。 */
 const DEFAULT_TIMEOUT_SEC = FALLBACK_GLOBAL_TIMEOUT_MS / 1000
 const timeoutSec = ref(DEFAULT_TIMEOUT_SEC)
+const mockBind = ref<'loopback' | 'lan'>('loopback')
+const MOCK_BIND_OPTIONS = computed(() => [
+  { value: 'loopback' as const, label: t('settings.mockBindLoopback') },
+  { value: 'lan' as const, label: t('settings.mockBindLan') },
+])
 
 /** 编辑中实时回显（与其余 CustomNumberInput 用法一致；曾单向绑定导致手输被丢弃，#134）。 */
 function onTimeoutModelUpdate(v: string | number): void {
@@ -227,6 +240,19 @@ async function saveTimeout(sec: number): Promise<void> {
     // 编辑器占位符实时展示新的全局超时（workspace store 缓存该值）
     void useWorkspaceStore().refreshGlobalTimeoutMs()
     toast.success(t('settings.timeoutSaved', { v }))
+  } catch (err) {
+    toast.error(t('settings.saveFail'), { message: errorText(err) })
+  }
+}
+
+async function saveMockBind(mode: string): Promise<void> {
+  const next = mode === 'lan' ? 'lan' : 'loopback'
+  if (next === mockBind.value) return
+  try {
+    await api.setMockBind(next)
+    mockBind.value = next
+    useWorkspaceStore().bumpMock()
+    toast.success(next === 'lan' ? t('settings.mockBindLanSaved') : t('settings.mockBindSaved'))
   } catch (err) {
     toast.error(t('settings.saveFail'), { message: errorText(err) })
   }
@@ -1000,6 +1026,21 @@ const projectSummary = computed(() => {
                       {{ t('settings.timeoutUnit') }}
                     </span>
                   </div>
+                </div>
+              </div>
+
+              <div class="miyo-card p-5">
+                <div class="flex items-center justify-between gap-4">
+                  <div class="max-w-md">
+                    <div class="text-sm font-medium text-ink1">{{ t('settings.mockBind') }}</div>
+                    <p class="mt-0.5 text-xs text-ink2">{{ t('settings.mockBindDesc') }}</p>
+                  </div>
+                  <SegmentedControl
+                    class="shrink-0"
+                    :model-value="mockBind"
+                    :options="MOCK_BIND_OPTIONS"
+                    @change="saveMockBind"
+                  />
                 </div>
               </div>
 

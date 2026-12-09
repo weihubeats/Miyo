@@ -4,7 +4,7 @@
 //! 支持路径参数 `{id}`、query/header 匹配、模板变量 `{{params.x}}` 等、延迟返回。
 
 use std::collections::{HashMap, VecDeque};
-use std::net::SocketAddr;
+use std::net::{Ipv4Addr, SocketAddr, UdpSocket};
 use std::sync::{Arc, Mutex, RwLock};
 use std::time::{Duration, Instant};
 
@@ -588,9 +588,64 @@ fn mock_source_key(source: &MockSource) -> String {
     .to_string()
 }
 
+/// Mock 监听范围。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum MockBind {
+    /// 仅本机。
+    Loopback,
+    /// 所有网卡（局域网可访问）。
+    Lan,
+}
+
+impl MockBind {
+    pub fn parse(raw: &str) -> Self {
+        if raw.trim() == "lan" {
+            Self::Lan
+        } else {
+            Self::Loopback
+        }
+    }
+
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Loopback => "loopback",
+            Self::Lan => "lan",
+        }
+    }
+
+    fn ip(self) -> Ipv4Addr {
+        match self {
+            Self::Loopback => Ipv4Addr::LOCALHOST,
+            Self::Lan => Ipv4Addr::UNSPECIFIED,
+        }
+    }
+}
+
+/// 启动参数。`port = None` 时从 4010 起探测，并跳过 `reserved`。
+#[derive(Debug, Clone)]
+pub struct MockStartOptions {
+    pub bind: MockBind,
+    pub port: Option<u16>,
+    pub reserved: Vec<u16>,
+}
+
+impl Default for MockStartOptions {
+    fn default() -> Self {
+        Self {
+            bind: MockBind::Loopback,
+            port: None,
+            reserved: Vec::new(),
+        }
+    }
+}
+
 /// 正在运行的 Mock 服务句柄。
 pub struct MockServer {
     pub port: u16,
+    /// 给调用方复制的地址。局域网模式优先用本机局域网 IPv4，没有则回退 127.0.0.1。
+    address_url: String,
+    /// 局域网模式但没有可用网卡，地址已回退到本机。
+    pub lan_fallback: bool,
     store: MockStore,
     shutdown: tokio::sync::oneshot::Sender<()>,
     handle: Option<tokio::task::JoinHandle<()>>,
@@ -598,7 +653,7 @@ pub struct MockServer {
 
 impl MockServer {
     pub fn address(&self) -> String {
-        format!("http://127.0.0.1:{}", self.port)
+        self.address_url.clone()
     }
 
     /// 运行中的定义存储：热重载时整体替换定义（读锁内 swap，在途请求不受影响）。
@@ -615,10 +670,32 @@ impl MockServer {
     }
 }
 
-/// 启动 Mock 服务。端口从 4010 起依次尝试（最多 `MAX_PORT_TRIES` 次）。
+/// 启动 Mock 服务。端口从 4010 起依次尝试（最多 `MAX_PORT_TRIES` 次），只监听本机。
 pub async fn start(store: MockStore) -> Result<MockServer, AppError> {
-    for port in DEFAULT_MOCK_PORT..DEFAULT_MOCK_PORT + MAX_PORT_TRIES {
-        let addr: SocketAddr = ([127, 0, 0, 1], port).into();
+    start_with(store, &MockStartOptions::default()).await
+}
+
+/// 按绑定范围和指定端口启动。指定端口被占用时不再改探其他端口。
+pub async fn start_with(store: MockStore, opts: &MockStartOptions) -> Result<MockServer, AppError> {
+    let ports: Vec<u16> = if let Some(port) = opts.port {
+        if opts.reserved.contains(&port) {
+            return Err(AppError::Mock(format!(
+                "端口 {port} 已被另一个项目的 Mock 占用"
+            )));
+        }
+        vec![port]
+    } else {
+        (DEFAULT_MOCK_PORT..DEFAULT_MOCK_PORT + MAX_PORT_TRIES)
+            .filter(|port| !opts.reserved.contains(port))
+            .collect()
+    };
+    if ports.is_empty() {
+        return Err(AppError::Mock(
+            "没有可用的 Mock 端口（4010~4029 均被占用）".into(),
+        ));
+    }
+    for port in ports {
+        let addr = SocketAddr::from((opts.bind.ip(), port));
         let router = Router::new()
             .fallback(mock_handler)
             .with_state(store.clone());
@@ -634,19 +711,49 @@ pub async fn start(store: MockStore) -> Result<MockServer, AppError> {
                 })
                 .await;
         });
-        tracing::info!("[mock] Mock 服务已启动：http://127.0.0.1:{port}");
+        let (address_url, lan_fallback) = advertise(opts.bind, port);
+        tracing::info!("[mock] Mock 服务已启动：{address_url}");
         return Ok(MockServer {
             port,
+            address_url,
+            lan_fallback,
             store,
             shutdown: tx,
             handle: Some(handle),
         });
     }
-    Err(AppError::Mock(format!(
-        "端口 {}~{} 均被占用，无法启动 Mock 服务",
-        DEFAULT_MOCK_PORT,
-        DEFAULT_MOCK_PORT + MAX_PORT_TRIES - 1
-    )))
+    if let Some(port) = opts.port {
+        Err(AppError::Mock(format!(
+            "端口 {port} 已被占用，无法启动 Mock 服务"
+        )))
+    } else {
+        Err(AppError::Mock(format!(
+            "端口 {}~{} 均被占用，无法启动 Mock 服务",
+            DEFAULT_MOCK_PORT,
+            DEFAULT_MOCK_PORT + MAX_PORT_TRIES - 1
+        )))
+    }
+}
+
+/// 复制给调用方的地址。局域网绑定对外公布第一块非回环 IPv4。
+fn advertise(bind: MockBind, port: u16) -> (String, bool) {
+    match bind {
+        MockBind::Loopback => (format!("http://127.0.0.1:{port}"), false),
+        MockBind::Lan => match lan_ipv4() {
+            Some(ip) => (format!("http://{ip}:{port}"), false),
+            None => (format!("http://127.0.0.1:{port}"), true),
+        },
+    }
+}
+
+/// 本机出站网卡的 IPv4。没有路由时返回 None，调用方回退到本机地址。
+fn lan_ipv4() -> Option<Ipv4Addr> {
+    let socket = UdpSocket::bind("0.0.0.0:0").ok()?;
+    socket.connect("8.8.8.8:80").ok()?;
+    match socket.local_addr().ok()?.ip() {
+        std::net::IpAddr::V4(ip) if !ip.is_loopback() && !ip.is_unspecified() => Some(ip),
+        _ => None,
+    }
 }
 
 #[cfg(test)]
@@ -670,6 +777,46 @@ mod tests {
             rule_id: None,
             source_name: String::new(),
         }
+    }
+
+    #[test]
+    fn bind_mode_parses_only_lan_as_lan() {
+        assert_eq!(MockBind::parse("lan"), MockBind::Lan);
+        assert_eq!(MockBind::parse(" lan ").as_str(), "lan");
+        assert_eq!(MockBind::parse("loopback"), MockBind::Loopback);
+        assert_eq!(MockBind::parse("0.0.0.0").as_str(), "loopback");
+    }
+
+    #[tokio::test]
+    async fn fixed_loopback_port_is_advertised_as_localhost() {
+        let server = start_with(
+            MockStore::new(),
+            &MockStartOptions {
+                bind: MockBind::Loopback,
+                port: Some(17654),
+                reserved: Vec::new(),
+            },
+        )
+        .await
+        .expect("bind loopback");
+        assert_eq!(server.port, 17654);
+        assert_eq!(server.address(), "http://127.0.0.1:17654");
+        assert!(!server.lan_fallback);
+        server.stop().await;
+    }
+
+    #[tokio::test]
+    async fn reserved_preferred_port_is_rejected_without_scanning() {
+        let result = start_with(
+            MockStore::new(),
+            &MockStartOptions {
+                bind: MockBind::Loopback,
+                port: Some(4010),
+                reserved: vec![4010],
+            },
+        )
+        .await;
+        assert!(matches!(result, Err(err) if err.to_string().contains("4010")));
     }
 
     #[test]

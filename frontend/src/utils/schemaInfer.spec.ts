@@ -125,7 +125,10 @@ describe('mockJsonFromSchema：Schema → Mock JSON', () => {
     expect(mockJsonFromSchema(inferSchema({}))).toBeNull()
   })
 
-  it('空数组 / 全 null 数组元素占位为 null', () => {
-    expect(mockJsonFromSchema(inferSchema({ a: [] }))).toEqual({ a: [null] })
+  it('空数组生成空列表；多元素按样本条数重复', () => {
+    expect(mockJsonFromSchema(inferSchema({ a: [] }))).toEqual({ a: [] })
+    expect(mockJsonFromSchema(inferSchema({ a: [null, null] }))).toEqual({ a: [null, null] })
+    const mock = mockJsonFromSchema(inferSchema({ items: [{ id: 1 }, { id: 2 }, { id: 3 }] }))
+    expect(mock).toEqual({ items: [{ id: 1 }, { id: 1 }, { id: 1 }] })
   })
 })

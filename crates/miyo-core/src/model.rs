@@ -1198,6 +1198,9 @@ pub struct Project {
     /// 所属团队：None 视为默认团队（兼容无团队信息的旧备份 v3）。
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub team_id: Option<Uuid>,
+    /// 该项目 Mock 服务的固定端口。None = 下次启动时自动分配并写回。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub mock_port: Option<u16>,
     pub created_at: DateTime<Utc>,
     pub updated_at: DateTime<Utc>,
 }

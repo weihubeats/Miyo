@@ -65,6 +65,7 @@ pub(crate) mod tests_support {
             description: String::new(),
             variables: Default::default(),
             team_id: None,
+            mock_port: None,
             created_at: chrono::Utc::now(),
             updated_at: chrono::Utc::now(),
         };
@@ -281,6 +282,7 @@ mod tests {
             description: String::new(),
             variables: Default::default(),
             team_id: None,
+            mock_port: None,
             created_at: chrono::Utc::now(),
             updated_at: chrono::Utc::now(),
         };

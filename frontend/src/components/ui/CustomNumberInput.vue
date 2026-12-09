@@ -17,12 +17,13 @@ const props = withDefaults(
     max?: number
     step?: number
     placeholder?: string
+    title?: string
     disabled?: boolean
     size?: 'sm' | 'md'
     /** 输入框视觉基调：default 用主题卡片色；inset 用深陷半透明底（适合设置面板）。 */
     tone?: 'default' | 'inset'
   }>(),
-  { modelValue: '', min: undefined, max: undefined, step: 1, placeholder: '', disabled: false, size: 'md', tone: 'default' },
+  { modelValue: '', min: undefined, max: undefined, step: 1, placeholder: '', title: '', disabled: false, size: 'md', tone: 'default' },
 )
 
 const t = useLocaleStore().t
@@ -119,6 +120,7 @@ function onBlur(): void {
       inputmode="numeric"
       :value="text"
       :placeholder="placeholder"
+      :title="title || undefined"
       :disabled="disabled"
       spellcheck="false"
       @focus="onFocus"

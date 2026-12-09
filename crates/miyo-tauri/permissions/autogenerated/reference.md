@@ -105,7 +105,10 @@ Miyo 核心插件的默认权限：允许前端调用全部 miyo 命令
 - `allow-list-recent-activities`
 - `allow-mock-start`
 - `allow-mock-stop`
+- `allow-mock-stop-all`
 - `allow-mock-status`
+- `allow-get-mock-bind`
+- `allow-set-mock-bind`
 - `allow-mock-request-logs`
 - `allow-mock-clear-logs`
 - `allow-mock-reload`
@@ -2564,6 +2567,32 @@ Denies the get_mcp_tools command without any pre-configured scope.
 <tr>
 <td>
 
+`miyo-tauri:allow-get-mock-bind`
+
+</td>
+<td>
+
+Enables the get_mock_bind command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`miyo-tauri:deny-get-mock-bind`
+
+</td>
+<td>
+
+Denies the get_mock_bind command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
 `miyo-tauri:allow-get-projects`
 
 </td>
@@ -4689,6 +4718,32 @@ Enables the mock_stop command without any pre-configured scope.
 <td>
 
 Denies the mock_stop command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`miyo-tauri:allow-mock-stop-all`
+
+</td>
+<td>
+
+Enables the mock_stop_all command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`miyo-tauri:deny-mock-stop-all`
+
+</td>
+<td>
+
+Denies the mock_stop_all command without any pre-configured scope.
 
 </td>
 </tr>
@@ -6951,6 +7006,32 @@ Enables the set_mcp_tool_enabled command without any pre-configured scope.
 <td>
 
 Denies the set_mcp_tool_enabled command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`miyo-tauri:allow-set-mock-bind`
+
+</td>
+<td>
+
+Enables the set_mock_bind command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`miyo-tauri:deny-set-mock-bind`
+
+</td>
+<td>
+
+Denies the set_mock_bind command without any pre-configured scope.
 
 </td>
 </tr>

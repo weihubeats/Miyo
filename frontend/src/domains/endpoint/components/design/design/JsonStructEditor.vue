@@ -16,8 +16,10 @@ import {
   docsFromTree,
   emptyJsonObjectNode,
   freshNid,
+  clampArrayCount,
   parseJsonTreeWithDocs,
   rebindPointers,
+  resizeJsonArray,
   treeToPrettyJson,
   pointerEscape,
   type JsonTreeNode,
@@ -143,6 +145,7 @@ function changeType(node: JsonTreeNode, next: JsonTreeType): void {
   if (next === 'object' || next === 'array') {
     node.value = ''
     node.children = []
+    if (next === 'array') node.mockCount = 1
   } else {
     node.children = []
     node.value =
@@ -171,6 +174,20 @@ function setValue(node: JsonTreeNode, value: string): void {
   emitAll()
 }
 
+function setArrayCount(node: JsonTreeNode, raw: string): void {
+  const n = clampArrayCount(Number(raw))
+  node.mockCount = n
+  if (!node.children.length && node.value.trim()) {
+    try {
+      const parsed: unknown = JSON.parse(node.value)
+      if (Array.isArray(parsed)) node.value = JSON.stringify(resizeJsonArray(parsed, n))
+    } catch {
+      // 无法解析的标量数组文本保持原样，条数仍记下。
+    }
+  }
+  emitAll()
+}
+
 function isContainer(node: JsonTreeNode): boolean {
   return node.type === 'object' || node.type === 'array'
 }
@@ -189,6 +206,10 @@ const canAdd = computed(() => isContainer(root.value) || root.value.type === 'ob
         {{ t('design.addField') }}
       </button>
     </div>
+
+    <p v-if="rows.some((r) => r.node.type === 'array')" class="jse-hint">
+      {{ t('design.arrayCountHint') }}
+    </p>
 
     <div class="jse-tree">
       <div v-if="!rows.length" class="jse-empty">
@@ -234,6 +255,18 @@ const canAdd = computed(() => isContainer(root.value) || root.value.type === 'ob
           :disabled="disabled"
           spellcheck="false"
           @input="setDesc(row.node, ($event.target as HTMLInputElement).value)"
+        />
+        <input
+          v-if="row.node.type === 'array'"
+          class="jse-count miyo-input miyo-input-sm mono"
+          type="number"
+          min="0"
+          max="20"
+          :value="row.node.mockCount ?? 1"
+          :title="t('design.arrayCountHint')"
+          :aria-label="t('design.arrayCount')"
+          :disabled="disabled"
+          @change="setArrayCount(row.node, ($event.target as HTMLInputElement).value)"
         />
         <input
           v-if="isScalar(row.node)"
@@ -359,5 +392,17 @@ const canAdd = computed(() => isContainer(root.value) || root.value.type === 'ob
 .jse-value {
   width: 110px;
   flex-shrink: 0;
+}
+
+.jse-count {
+  width: 56px;
+  flex-shrink: 0;
+}
+
+.jse-hint {
+  margin: 0;
+  font-size: var(--fs-xs);
+  line-height: 1.45;
+  color: var(--text-3);
 }
 </style>

@@ -7,4 +7,8 @@ export type Project = { id: string, name: string, description: string, variables
 /**
  * 所属团队：None 视为默认团队（兼容无团队信息的旧备份 v3）。
  */
-team_id?: string | null, created_at: string, updated_at: string, };
+team_id?: string | null, 
+/**
+ * 该项目 Mock 服务的固定端口。None = 下次启动时自动分配并写回。
+ */
+mock_port?: number | null, created_at: string, updated_at: string, };

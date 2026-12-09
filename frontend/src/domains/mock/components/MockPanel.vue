@@ -5,7 +5,7 @@
  * - 「打开 Mock 管理」复用完整 MockRuleDialog（新建 / 编辑 / 删除）；
  * - 请求记录（最近 100 条，环形缓冲）：命中可见化 + 未匹配诊断。
  */
-import { onMounted, ref } from 'vue'
+import { onMounted, ref, watch } from 'vue'
 import { useWorkspaceStore } from '@/stores/workspace'
 import { useMiyoApi } from '@/composables/useMiyoApi'
 import { useToast } from '@/composables/useToast'
@@ -32,6 +32,73 @@ const reloading = ref(false)
 const logs = ref<MockRequestLog[]>([])
 const logsOpen = ref(false)
 const logsLoading = ref(false)
+const portText = ref('')
+const address = ref<string | null>(null)
+const lanFallback = ref(false)
+const stoppingAll = ref(false)
+
+async function loadStatus(): Promise<void> {
+  try {
+    const status = await api.mockStatus()
+    address.value = status?.address ?? null
+    lanFallback.value = !!status?.lan_fallback
+    portText.value = status?.port ? String(status.port) : ''
+  } catch {
+    address.value = null
+    lanFallback.value = false
+  }
+}
+
+async function savePort(): Promise<void> {
+  const project = store.project
+  if (!project) return
+  const raw = portText.value.trim()
+  const port = raw === '' ? null : Number(raw)
+  if (port !== null && (!Number.isInteger(port) || port < 1024 || port > 65535)) {
+    toast.error(t('mockpanel.portRange'))
+    return
+  }
+  if ((project.mock_port ?? null) === port) return
+  const wasRunning = address.value != null
+  try {
+    const saved = await api.saveProject({ ...project, mock_port: port })
+    store.project = saved
+    if (wasRunning) {
+      await api.mockStop()
+      const next = await api.mockStart()
+      address.value = next
+      try {
+        const started = Number(new URL(next).port)
+        if (started >= 1024 && started <= 65535 && store.project) {
+          store.project.mock_port = started
+          portText.value = String(started)
+        }
+      } catch {
+        // 地址无法解析时保留刚保存的端口。
+      }
+    }
+    store.bumpMock()
+    toast.success(t('mockpanel.portSaved'))
+  } catch (err) {
+    toast.error(t('workspace.mockFail'), { message: errorText(err) })
+  }
+}
+
+async function stopAll(): Promise<void> {
+  if (stoppingAll.value) return
+  stoppingAll.value = true
+  try {
+    await api.mockStopAll()
+    address.value = null
+    lanFallback.value = false
+    store.bumpMock()
+    toast.success(t('mockpanel.stopAllDone'))
+  } catch (err) {
+    toast.error(t('workspace.mockFail'), { message: errorText(err) })
+  } finally {
+    stoppingAll.value = false
+  }
+}
 
 async function load(): Promise<void> {
   if (!store.project) return
@@ -42,7 +109,17 @@ async function load(): Promise<void> {
   }
 }
 
-onMounted(load)
+onMounted(() => {
+  void load()
+  void loadStatus()
+})
+
+watch(
+  [() => store.project?.id, () => store.mockEpoch],
+  () => {
+    void loadStatus()
+  },
+)
 
 /** 热重载：运行中原子替换定义，无需重启服务（未运行会提示先启动）。 */
 async function reload(): Promise<void> {
@@ -122,6 +199,24 @@ const others = (): MockRule[] =>
         </button>
       </span>
     </div>
+
+    <div class="mkp-port">
+      <label class="mkp-sec-label" for="mkp-port">{{ t('mockpanel.port') }}</label>
+      <input
+        id="mkp-port"
+        class="mkp-port-input miyo-input miyo-input-sm mono"
+        inputmode="numeric"
+        :placeholder="t('mockpanel.portPh')"
+        :aria-label="t('mockpanel.port')"
+        v-model="portText"
+        @change="savePort"
+      />
+      <span v-if="address" class="mkp-addr">{{ t('mockpanel.address', { v: address }) }}</span>
+      <button class="miyo-btn miyo-btn-sm" type="button" :disabled="stoppingAll" @click="stopAll">
+        {{ t('mockpanel.stopAll') }}
+      </button>
+    </div>
+    <p v-if="lanFallback" class="mkp-hint">{{ t('mockpanel.lanFallback') }}</p>
 
     <div v-if="related().length" class="mkp-sec">
       <span class="mkp-sec-label">{{ t('mockpanel.thisEndpoint') }}</span>
@@ -226,6 +321,27 @@ const others = (): MockRule[] =>
   font-size: var(--fs-xs);
   font-weight: 600;
   color: var(--text-2);
+}
+
+.mkp-port {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.mkp-port-input {
+  width: 88px;
+  flex-shrink: 0;
+}
+
+.mkp-addr,
+.mkp-hint {
+  font-size: var(--fs-xs);
+  color: var(--text-3);
+}
+
+.mkp-hint {
+  margin: 0;
 }
 
 .mkp-sec {

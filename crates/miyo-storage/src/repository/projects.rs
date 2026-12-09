@@ -21,6 +21,7 @@ pub async fn create_project(db: &SqlitePool, name: &str, description: &str) -> R
         variables: HashMap::new(),
         // 未显式指定团队的项目归入默认团队。
         team_id: Some(DEFAULT_TEAM_ID),
+        mock_port: None,
         created_at: now,
         updated_at: now,
     };
@@ -52,7 +53,7 @@ pub async fn list_projects<'e>(
     executor: impl sqlx::Executor<'e, Database = sqlx::Sqlite>,
 ) -> Result<Vec<Project>> {
     let rows: Vec<ProjectRow> = sqlx::query_as(
-        "SELECT id, name, description, variables_json, team_id, created_at, updated_at
+        "SELECT id, name, description, variables_json, team_id, mock_port, created_at, updated_at
          FROM projects ORDER BY sort_order ASC, created_at ASC",
     )
     .fetch_all(executor)
@@ -229,7 +230,7 @@ pub async fn list_project_ids(db: &SqlitePool) -> Result<Vec<Uuid>> {
 
 pub async fn get_project(db: &SqlitePool, project_id: Uuid) -> Result<Project> {
     let row: Option<ProjectRow> = sqlx::query_as(
-        "SELECT id, name, description, variables_json, team_id, created_at, updated_at
+        "SELECT id, name, description, variables_json, team_id, mock_port, created_at, updated_at
          FROM projects WHERE id = ?",
     )
     .bind(project_id.to_string())
@@ -246,7 +247,7 @@ pub async fn update_project(db: &SqlitePool, project: &Project) -> Result<Projec
     updated.updated_at = Utc::now();
     let row = ProjectRow::from_model(&updated)?;
     let result = sqlx::query(
-        "UPDATE projects SET name = ?, description = ?, variables_json = ?, updated_at = ?, team_id = ?
+        "UPDATE projects SET name = ?, description = ?, variables_json = ?, updated_at = ?, team_id = ?, mock_port = ?
          WHERE id = ?",
     )
     .bind(&row.name)
@@ -254,6 +255,7 @@ pub async fn update_project(db: &SqlitePool, project: &Project) -> Result<Projec
     .bind(row.variables_json.clone())
     .bind(row.updated_at.clone())
     .bind(&row.team_id)
+    .bind(row.mock_port)
     .bind(&row.id)
     .execute(db)
     .await.map_err(db_err)? ;
@@ -321,14 +323,15 @@ pub async fn save_project<'e>(
 ) -> Result<()> {
     let row = ProjectRow::from_model(project)?;
     sqlx::query(
-        "INSERT INTO projects (id, name, description, variables_json, created_at, updated_at, team_id)
-         VALUES (?, ?, ?, ?, ?, ?, ?)
+        "INSERT INTO projects (id, name, description, variables_json, created_at, updated_at, team_id, mock_port)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?)
          ON CONFLICT(id) DO UPDATE SET
             name = excluded.name,
             description = excluded.description,
             variables_json = excluded.variables_json,
             updated_at = excluded.updated_at,
-            team_id = excluded.team_id",
+            team_id = excluded.team_id,
+            mock_port = excluded.mock_port",
     )
     .bind(&row.id)
     .bind(&row.name)
@@ -337,8 +340,27 @@ pub async fn save_project<'e>(
     .bind(row.created_at.clone())
     .bind(row.updated_at.clone())
     .bind(&row.team_id)
+    .bind(row.mock_port)
     .execute(executor)
     .await.map_err(db_err)? ;
+    Ok(())
+}
+
+/// 只写 Mock 端口，不改项目的其他字段和 updated_at。
+pub async fn set_project_mock_port(
+    db: &SqlitePool,
+    project_id: Uuid,
+    port: Option<u16>,
+) -> Result<()> {
+    let result = sqlx::query("UPDATE projects SET mock_port = ? WHERE id = ?")
+        .bind(port.map(i64::from))
+        .bind(project_id.to_string())
+        .execute(db)
+        .await
+        .map_err(db_err)?;
+    if result.rows_affected() == 0 {
+        return Err(AppError::NotFound(format!("项目（{project_id}）")));
+    }
     Ok(())
 }
 

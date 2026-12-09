@@ -157,6 +157,7 @@ mod tests {
                 description: String::new(),
                 variables: Default::default(),
                 team_id: None,
+                mock_port: None,
                 created_at: Utc::now(),
                 updated_at: Utc::now(),
             },

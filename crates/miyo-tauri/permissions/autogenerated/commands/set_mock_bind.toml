@@ -1,0 +1,13 @@
+# Automatically generated - DO NOT EDIT!
+
+"$schema" = "../../schemas/schema.json"
+
+[[permission]]
+identifier = "allow-set-mock-bind"
+description = "Enables the set_mock_bind command without any pre-configured scope."
+commands.allow = ["set_mock_bind"]
+
+[[permission]]
+identifier = "deny-set-mock-bind"
+description = "Denies the set_mock_bind command without any pre-configured scope."
+commands.deny = ["set_mock_bind"]

@@ -390,6 +390,7 @@ mod tests {
             description: "desc".into(),
             variables: HashMap::from([("base_url".into(), "http://127.0.0.1".into())]),
             team_id: None,
+            mock_port: None,
             created_at: Utc::now(),
             updated_at: Utc::now(),
         };

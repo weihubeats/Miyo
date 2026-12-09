@@ -2391,6 +2391,7 @@ async fn resolve_project(
                 description: "由 AI Agent 自动创建".into(),
                 variables: Default::default(),
                 team_id: Some(miyo_core::model::DEFAULT_TEAM_ID),
+                mock_port: None,
                 created_at: now,
                 updated_at: now,
             };
@@ -7689,6 +7690,7 @@ mod tests {
                     description: String::new(),
                     variables: Default::default(),
                     team_id: None,
+                    mock_port: None,
                     created_at: now,
                     updated_at: now,
                 },
@@ -7725,6 +7727,7 @@ mod tests {
             .into_iter()
             .collect(),
             team_id: None,
+            mock_port: None,
             created_at: now,
             updated_at: now,
         };

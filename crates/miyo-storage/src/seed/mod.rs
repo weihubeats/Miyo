@@ -1519,6 +1519,7 @@ pm.test('确实打到了改写后的地址', () => {
                 .into(),
         variables: HashMap::new(),
         team_id: Some(team_platform.id),
+        mock_port: None,
         created_at: now,
         updated_at: now,
     };
@@ -3104,6 +3105,7 @@ fn project(name: &str, description: &str, team_id: Option<Uuid>) -> Project {
         description: description.to_string(),
         variables: HashMap::new(),
         team_id: team_id.or(Some(miyo_core::model::DEFAULT_TEAM_ID)),
+        mock_port: None,
         created_at: now,
         updated_at: now,
     }

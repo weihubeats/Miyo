@@ -13,6 +13,7 @@ pub(crate) struct ProjectRow {
     pub(crate) description: String,
     pub(crate) variables_json: String,
     pub(crate) team_id: Option<String>,
+    pub(crate) mock_port: Option<i64>,
     pub(crate) created_at: String,
     pub(crate) updated_at: String,
 }
@@ -26,6 +27,7 @@ impl ProjectRow {
             // 项目变量常含 base_url / 密钥类占位值，与环境变量同通道加密。
             variables_json: encrypt_project_variables(&model.variables)?,
             team_id: model.team_id.map(|v| v.to_string()),
+            mock_port: model.mock_port.map(i64::from),
             created_at: model.created_at.to_rfc3339(),
             updated_at: model.updated_at.to_rfc3339(),
         })
@@ -38,6 +40,7 @@ impl ProjectRow {
             description: self.description,
             variables: project_variables_from_json(decrypt_env_json(&self.variables_json)?)?,
             team_id: self.team_id.map(|v| parse_uuid(&v)).transpose()?,
+            mock_port: self.mock_port.and_then(|p| u16::try_from(p).ok()),
             created_at: parse_time(&self.created_at)?,
             updated_at: parse_time(&self.updated_at)?,
         })
@@ -878,6 +881,7 @@ mod secret_tests {
             description: String::new(),
             variables: vars.clone(),
             team_id: None,
+            mock_port: None,
             created_at: Utc::now(),
             updated_at: Utc::now(),
         };

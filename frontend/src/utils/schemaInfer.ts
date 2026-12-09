@@ -26,6 +26,8 @@ export interface SchemaRow {
   required: boolean
   /** 嵌套子字段（object 的属性 / object 数组的元素字段）。 */
   children: SchemaRow[]
+  /** 数组样本条数（生成 Mock 时重复元素；缺省 1，上限 20）。 */
+  itemCount?: number
 }
 
 /** 示例值序列化的最大长度（超长截断加省略号）。 */
@@ -86,7 +88,16 @@ function inferRow(name: string, value: unknown, depth: number): SchemaRow {
             inferRow(key, v, depth + 1),
           )
         : []
-    return { name, type: 'array', itemType, example: '', depth, required: true, children }
+    return {
+      name,
+      type: 'array',
+      itemType,
+      example: '',
+      depth,
+      required: true,
+      children,
+      itemCount: Math.min(20, arr.length),
+    }
   }
   return { name, type: t, example: exampleText(value), depth, required: true, children: [] }
 }
@@ -139,11 +150,15 @@ function mockScalarOf(row: SchemaRow): unknown {
 function mockValueOf(row: SchemaRow): unknown {
   if (row.type === 'object') return mockObjectOf(row.children)
   if (row.type === 'array') {
-    // object 数组 → 单元素样本数组；标量数组 → 单元素占位（数组行无示例值）。
-    if (row.itemType === 'object') return [mockObjectOf(row.children)]
-    const item = row.itemType
-    if (!item || item === 'array') return [null]
-    return [mockScalarOf({ ...row, type: item })]
+    const count = Math.min(20, Math.max(0, row.itemCount ?? 1))
+    if (count === 0) return []
+    const once = (): unknown => {
+      if (row.itemType === 'object') return mockObjectOf(row.children)
+      const item = row.itemType
+      if (!item || item === 'array') return null
+      return mockScalarOf({ ...row, type: item })
+    }
+    return Array.from({ length: count }, once)
   }
   return mockScalarOf(row)
 }

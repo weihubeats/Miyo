@@ -45,6 +45,22 @@ describe('tree 序列化', () => {
     expect(JSON.parse(treeToPrettyJson(root))).toEqual(src)
   })
 
+  it('对象数组按条数重复第一个元素；标量数组改条数后伸缩', () => {
+    const objects = parseJsonTree(JSON.stringify({ items: [{ id: 1 }, { id: 9 }] }))!
+    expect(objects.children[0].mockCount).toBe(2)
+    expect(JSON.parse(treeToJsonString(objects))).toEqual({ items: [{ id: 1 }, { id: 1 }] })
+
+    const scalars = parseJsonTree(JSON.stringify({ tags: ['a', 'b'] }))!
+    expect(JSON.parse(treeToJsonString(scalars))).toEqual({ tags: ['a', 'b'] })
+    scalars.children[0].mockCount = 3
+    scalars.children[0].value = JSON.stringify(['a', 'b', 'b'])
+    expect(JSON.parse(treeToJsonString(scalars))).toEqual({ tags: ['a', 'b', 'b'] })
+
+    const empty = parseJsonTree(JSON.stringify({ tags: [] }))!
+    expect(empty.children[0].mockCount).toBe(0)
+    expect(JSON.parse(treeToJsonString(empty))).toEqual({ tags: [] })
+  })
+
   it('对象去重保留首个子字段；空 key 跳过', () => {
     // JSON.parse 本身丢弃重复 key（保留后者），此处手动造重复子字段验证序列化去重
     const root = parseJsonTree('{"dup":1}')!

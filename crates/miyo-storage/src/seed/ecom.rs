@@ -1168,6 +1168,7 @@ async fn seed_inner(db: &SqlitePool, force: bool) -> Result<EcomSeedReport> {
             .into(),
         variables: Default::default(),
         team_id: Some(team.id),
+        mock_port: None,
         created_at: now,
         updated_at: now,
     };
