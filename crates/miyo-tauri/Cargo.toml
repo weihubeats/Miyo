@@ -42,7 +42,10 @@ miyo-plugin = { path = "../miyo-plugin" }
 
 tauri = "2"
 # 仅用于启动失败的阻塞式原生错误弹窗（无窗口阶段也能显示）
-rfd = "0.18"
+# default-features = false：rfd 0.18 的默认后端是 xdg-portal，与 tauri-plugin-dialog
+# 传递启用的 gtk3 并存时 build.rs 会因「后端数 != 1」panic。本 crate 单独构建
+# （CI 的 miyo-tauri job）时没有 dialog 提供后端，故 Linux 下自行显式给 gtk3。
+rfd = { version = "0.18", default-features = false }
 arboard = "3"
 
 serde = { version = "1", features = ["derive"] }
@@ -115,7 +118,12 @@ windows-sys = { version = "0.61", features = [
     "Win32_Foundation",
 ] }
 
-# dev 构建瘦身：行号表级调试信息（backtrace 仍带行号；lldb 变量检查降级）。
+# Linux 下 rfd 必须恰好有一个原生对话框后端：正常嵌入 miyo 应用时由
+# tauri-plugin-dialog（default = gtk3）提供；单独构建本 crate（CI 的 miyo-tauri
+# job、cargo test -p miyo-tauri）时没有 dialog，这里显式补 gtk3。
+# feature 是合并语义，两处都指向 gtk3 不会产生第二个后端。
+[target.'cfg(any(target_os = "linux", target_os = "freebsd", target_os = "openbsd", target_os = "netbsd", target_os = "dragonfly"))'.dependencies]
+rfd = { version = "0.18", default-features = false, features = ["gtk3"] }
 # 依赖与测试二进制体积约降 60%——target/ 的最大增长源（deps 15G 实测）。
 # 需要完整变量调试时临时改回 debug = true 并重编。
 [profile.dev]
