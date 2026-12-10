@@ -10,6 +10,6 @@
   "homepage": "https://weihubeats.github.io/Miyo/",
   "type": "module",
   "dependencies": {
-    "marked": "^18.2.1"
+    "marked": "^18.3.0"
   }
 }
