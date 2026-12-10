@@ -54,7 +54,7 @@
     "@tauri-apps/cli": "^2",
     "@types/node": "^26.6.6",
     "@types/sortablejs": "^1.15.9",
-    "@vitejs/plugin-vue": "^6.0.10",
+    "@vitejs/plugin-vue": "^6.1.1",
     "@vue/test-utils": "^2.6.0",
     "eslint": "^10.14.0",
     "eslint-plugin-vue": "^10.12.1",
