@@ -6,7 +6,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
-import { reactive } from 'vue'
+import { reactive, ref } from 'vue'
 import DesignPanel from '@/domains/endpoint/components/DesignPanel.vue'
 import { useLocaleStore } from '@/stores/locale'
 import { makeDraft } from '@/testUtils/draftFixture'
@@ -14,8 +14,19 @@ import type { Endpoint, ResponseExample } from '@/types/miyoApi'
 
 const storeMock = vi.hoisted(() => {
   const examples = new Map<string, ResponseExample[]>()
+  /** 设计页示例的未保存编辑（生产实现在 workspace store，这里同构复刻）。 */
+  const pending = new Map<string, Map<string, { body?: string; docs?: Record<string, { description: string; required: boolean }> }>>()
+  /** pending 是普通 Map，用响应式版本号把「有没有编辑」暴露给模板重算。 */
+  let version: { value: number } | null = null
+  const bump = (): void => {
+    if (version) version.value++
+  }
   return {
     examples,
+    pending,
+    setVersion: (v: { value: number }) => {
+      version = v
+    },
     // addResponse 校验接口已落库（response_examples 外键）；默认 ep-1 已保存。
     endpoints: [{ id: 'ep-1' }] as Array<{ id: string }>,
     setExamples: (entries: [string, ResponseExample[]][]) => {
@@ -23,7 +34,41 @@ const storeMock = vi.hoisted(() => {
       for (const [k, v] of entries) examples.set(k, v)
     },
     isDirty: vi.fn<() => boolean>(() => false),
-    removeExample: vi.fn(async () => {}),
+    removeExample: vi.fn(async (endpointId: string, exampleId: string) => {
+      examples.set(endpointId, (examples.get(endpointId) ?? []).filter((x) => x.id !== exampleId))
+      pending.get(endpointId)?.delete(exampleId)
+      bump()
+    }),
+    pendingExampleEdit: (endpointId: string, exampleId: string) => {
+      void version?.value
+      return pending.get(endpointId)?.get(exampleId)
+    },
+    setExampleEdit: (
+      endpointId: string,
+      exampleId: string,
+      patch: { body?: string; docs?: Record<string, { description: string; required: boolean }> },
+    ) => {
+      const inner = new Map(pending.get(endpointId) ?? [])
+      inner.set(exampleId, { ...inner.get(exampleId), ...patch })
+      pending.set(endpointId, inner)
+      bump()
+    },
+    saveExampleEdit: vi.fn(async (endpointId: string, exampleId: string) => {
+      const patch = pending.get(endpointId)?.get(exampleId)
+      const list = examples.get(endpointId) ?? []
+      const idx = list.findIndex((x) => x.id === exampleId)
+      if (patch && idx !== -1) {
+        list[idx] = {
+          ...list[idx],
+          ...(patch.body !== undefined ? { body: patch.body } : {}),
+          ...(patch.docs !== undefined ? { docs: patch.docs } : {}),
+        }
+        examples.set(endpointId, [...list])
+      }
+      pending.get(endpointId)?.delete(exampleId)
+      bump()
+      return true
+    }),
   }
 })
 
@@ -49,12 +94,18 @@ function mountPanel(d: Endpoint = draft()) {
   return mount(DesignPanel, { props: { draft: d } })
 }
 
+/** 让「有没有未保存示例编辑」参与模板重算（普通 Map 本身不响应式）。 */
+const pendingVersion = ref(0)
+
 beforeEach(() => {
   setActivePinia(createPinia())
   useLocaleStore().setMode('zh')
   vi.clearAllMocks()
+  pendingVersion.value = 0
+  storeMock.setVersion(pendingVersion)
   storeMock.isDirty.mockReturnValue(false)
   storeMock.setExamples([])
+  storeMock.pending.clear()
   storeMock.endpoints = [{ id: 'ep-1' }]
   apiMock.saveExample.mockImplementation(async (ex: ResponseExample) => ex)
 })
@@ -248,7 +299,7 @@ describe('DesignPanel：返回响应 (Responses)', () => {
     expect(wrapper.find('.resp-editor').exists()).toBe(true)
   })
 
-  it('切文本模式后：编辑后的 Body 经 saveExample 落库并刷新缓存', async () => {
+  it('切文本模式后：编辑后的 Body 落库并刷新缓存', async () => {
     const ex = example()
     storeMock.setExamples([['ep-1', [ex]]])
     const wrapper = mountPanel()
@@ -259,22 +310,38 @@ describe('DesignPanel：返回响应 (Responses)', () => {
       .trigger('click')
     await wrapper.find('.resp-editor textarea').setValue('{"code":1}')
     await wrapper.find('.resp-actions .miyo-btn').trigger('click')
+    await flushPromises()
 
-    expect(apiMock.saveExample).toHaveBeenCalledTimes(1)
-    expect(apiMock.saveExample.mock.calls[0][0]).toMatchObject({ id: 'ex-1', body: '{"code":1}' })
+    expect(storeMock.saveExampleEdit).toHaveBeenCalledWith('ep-1', 'ex-1')
     expect(storeMock.examples.get('ep-1')![0].body).toBe('{"code":1}')
   })
 
-  it('结构模式编辑说明：saveExample 一并提交 docs', async () => {
+  it('结构模式编辑说明：保存时一并提交 docs', async () => {
     storeMock.setExamples([['ep-1', [example()]]])
     const wrapper = mountPanel()
     await wrapper.find('.resp-editor .jse-desc').setValue('业务响应码')
     await wrapper.find('.resp-actions .miyo-btn').trigger('click')
+    await flushPromises()
 
-    expect(apiMock.saveExample.mock.calls[0][0]).toMatchObject({
-      id: 'ex-1',
-      docs: { '/code': { description: '业务响应码', required: true } },
+    expect(storeMock.examples.get('ep-1')![0].docs).toEqual({
+      '/code': { description: '业务响应码', required: true },
     })
+  })
+
+  /**
+   * 回归（issue #241）：示例编辑原来只存在组件内的缓冲里，组件一卸载
+   * （切二级页 / 切接口）就静默回到旧值——用户看到「修改之后又被还原了」。
+   * 编辑寄存到 store 后，重挂仍能读回未保存的编辑。
+   */
+  it('回归 #241：示例编辑在组件重挂后仍保留（不再被还原）', async () => {
+    storeMock.setExamples([['ep-1', [example()]]])
+    const first = mountPanel()
+    await first.find('.resp-editor .jse-value').setValue('42')
+    expect(storeMock.pendingExampleEdit('ep-1', 'ex-1')?.body).toContain('42')
+    first.unmount()
+
+    const second = mountPanel()
+    expect((second.find('.resp-editor .jse-value').element as HTMLInputElement).value).toBe('42')
   })
 
   it('响应结构编辑未保存时实时预览同步（读编辑缓冲而非已存 body）', async () => {

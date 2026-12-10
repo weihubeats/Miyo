@@ -12,6 +12,7 @@
  */
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { useWorkspaceStore } from '@/stores/workspace'
+import type { PendingExampleEdit } from '@/stores/workspace'
 import { useMiyoApi } from '@/composables/useMiyoApi'
 import { useToast } from '@/composables/useToast'
 import { useLocaleStore } from '@/stores/locale'
@@ -298,14 +299,18 @@ watch(
   { immediate: true },
 )
 
-/** 展开示例的编辑文本（未改动时回退格式化后的已存正文）。 */
-const respEdits = ref<Map<string, string>>(new Map())
-
-/** 展开示例的结构化 docs 编辑缓冲（未保存；saveRespBody 一并提交）。 */
-const respDocsEdits = ref<Map<string, Record<string, FieldDoc>>>(new Map())
+/**
+ * 展开示例的编辑缓冲：正文与字段文档都不属于 Endpoint 草稿（存在
+ * response_examples 表），统一寄存在 workspace store 的「待保存示例编辑」里——
+ * 组件卸载 / 切二级页 / 切接口都不丢，且计入 isDirty（标签小点 + 关闭确认），
+ * 点「保存设计」时随接口一并落库（issue #241）。
+ */
+function pendingEdit(ex: ResponseExample): PendingExampleEdit | undefined {
+  return d.value ? store.pendingExampleEdit(d.value.id, ex.id) : undefined
+}
 
 function respTextOf(ex: ResponseExample): string {
-  const editing = respEdits.value.get(ex.id)
+  const editing = pendingEdit(ex)?.body
   if (editing !== undefined) return editing
   try {
     return JSON.stringify(JSON.parse(ex.body), null, 2)
@@ -322,28 +327,22 @@ function respDisplayName(ex: ResponseExample): string {
 }
 
 function onRespEdit(ex: ResponseExample, v: string): void {
-  respEdits.value.set(ex.id, v)
+  if (d.value) store.setExampleEdit(d.value.id, ex.id, { body: v })
 }
 
 /** 结构编辑器写响应 body 文本。 */
 function onRespStructRaw(ex: ResponseExample, raw: string): void {
-  respEdits.value.set(ex.id, raw)
+  if (d.value) store.setExampleEdit(d.value.id, ex.id, { body: raw })
 }
 
 /** 结构编辑器写响应 docs 缓冲。 */
 function onRespStructDocs(ex: ResponseExample, docs: Record<string, FieldDoc>): void {
-  respDocsEdits.value.set(ex.id, docs)
+  if (d.value) store.setExampleEdit(d.value.id, ex.id, { docs })
 }
 
 /** 结构模式下展开示例的正文（未改动回退已存 body 格式化）。 */
 function respStructRawOf(ex: ResponseExample): string {
-  const editing = respEdits.value.get(ex.id)
-  if (editing !== undefined) return editing
-  try {
-    return JSON.stringify(JSON.parse(ex.body), null, 2)
-  } catch {
-    return ex.body
-  }
+  return respTextOf(ex)
 }
 
 /** JSON 编辑区 Tab 缩进而非跳出焦点。 */
@@ -362,15 +361,6 @@ function respTimeOf(iso: string): string {
   const p = (n: number): string => String(n).padStart(2, '0')
   return `${dt.getFullYear()}-${p(dt.getMonth() + 1)}-${p(dt.getDate())} ${p(dt.getHours())}:${p(dt.getMinutes())}`
 }
-
-/** 切换接口草稿时清空未保存的响应编辑缓冲。 */
-watch(
-  () => d.value?.id,
-  () => {
-    respEdits.value.clear()
-    respDocsEdits.value.clear()
-  },
-)
 
 async function cacheExample(saved: ResponseExample): Promise<void> {
   if (!d.value) return
@@ -440,25 +430,18 @@ async function addResponse(preset?: number): Promise<void> {
 }
 
 async function saveRespBody(ex: ResponseExample): Promise<void> {
-  const text = respEdits.value.get(ex.id)
-  const docs = respDocsEdits.value.get(ex.id)
-  if (text === undefined && docs === undefined) return
-  const body = text ?? ex.body
+  const target = d.value
+  if (!target) return
+  const pending = pendingEdit(ex)
+  if (!pending) return
+  const body = pending.body ?? ex.body
   try {
     if (body.trim()) JSON.parse(body) // 仅校验，不强制格式化
   } catch {
     toast.warning(t('design.invalidJsonHint'))
   }
   try {
-    const saved = await api.saveExample({
-      ...ex,
-      body,
-      ...(docs !== undefined ? { docs } : {}),
-      updated_at: new Date().toISOString(),
-    })
-    await cacheExample(saved)
-    respEdits.value.delete(ex.id)
-    respDocsEdits.value.delete(ex.id)
+    await store.saveExampleEdit(target.id, ex.id)
     toast.success(t('design.respUpdated', { v: ex.status }))
   } catch (err) {
     toast.error(t('design.saveFail'), { message: errorText(err) })
@@ -599,7 +582,7 @@ const preview = computed<Record<string, unknown> | null>(() => {
 
   const responsesShape: Record<string, unknown> = {}
   for (const ex of responses.value) {
-    const docs = respDocsEdits.value.get(ex.id) ?? ex.docs
+    const docs = pendingEdit(ex)?.docs ?? ex.docs
     // 未保存缓冲优先（结构/文本编辑实时反映到预览）
     const text = respStructRawOf(ex)
     responsesShape[String(ex.status)] = sampleShape(text, mock, docs) ?? { example: text || '<empty>' }
@@ -878,7 +861,7 @@ onBeforeUnmount(() => {
                 <JsonStructEditor
                   v-if="respJsonView === 'struct'"
                   :raw="respStructRawOf(ex)"
-                  :docs="respDocsEdits.get(ex.id) ?? ex.docs"
+                  :docs="pendingEdit(ex)?.docs ?? ex.docs"
                   @update:raw="onRespStructRaw(ex, $event)"
                   @update:docs="onRespStructDocs(ex, $event)"
                 />
@@ -895,7 +878,7 @@ onBeforeUnmount(() => {
                   <button
                     type="button"
                     class="miyo-btn miyo-btn-sm"
-                    :disabled="!respEdits.has(ex.id) && !respDocsEdits.has(ex.id)"
+                    :disabled="!pendingEdit(ex)"
                     @click="saveRespBody(ex)"
                   >
                     <Icon name="save" :size="12" /> {{ t('design.saveChanges') }}
