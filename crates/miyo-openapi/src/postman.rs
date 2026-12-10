@@ -45,15 +45,21 @@ pub fn import_postman(text: &str) -> Result<Vec<ImportedEndpoint>, AppError> {
         .and_then(|v| v.as_array())
         .cloned()
         .unwrap_or_default();
+    let mut path: Vec<String> = Vec::new();
     for item in items {
-        walk_items(item, None, &collection_auth, &mut out);
+        walk_items(item, &mut path, &collection_auth, &mut out);
     }
     Ok(out)
 }
 
+/// 递归 item 树：分组入栈（保留完整嵌套路径）、请求出栈打包。
+///
+/// 早期实现只记「一级分组」（`folder_hint`），`A/B/C/reqA` 导入后变成
+/// `A/reqA`，深层目录全部丢失（issue #242）；现在把整条路径带到接口上，
+/// 由前端逐级复用 / 新建文件夹。
 fn walk_items(
     item: Value,
-    folder_hint: Option<String>,
+    path: &mut Vec<String>,
     collection_auth: &Option<AuthSpec>,
     out: &mut Vec<ImportedEndpoint>,
 ) {
@@ -66,16 +72,16 @@ fn walk_items(
         .unwrap_or("")
         .to_string();
     if let Some(children) = obj.get("item").and_then(|v| v.as_array()) {
-        // 分组 → 文件夹提示（一级分组即可）。
-        let group_hint = folder_hint.clone().or_else(|| {
-            if !name.is_empty() {
-                Some(name.clone())
-            } else {
-                None
-            }
-        });
+        // 分组 → 路径入栈，处理完子节点再出栈（兄弟分组互不影响）。
+        let grouped = !name.trim().is_empty();
+        if grouped {
+            path.push(name.clone());
+        }
         for child in children.clone() {
-            walk_items(child, group_hint.clone(), collection_auth, out);
+            walk_items(child, path, collection_auth, out);
+        }
+        if grouped {
+            path.pop();
         }
         return;
     }
@@ -87,7 +93,7 @@ fn walk_items(
         .and_then(|x| x.as_str())
         .unwrap_or("")
         .to_string();
-    if let Some(ep) = map_request(&req_name, request, folder_hint, collection_auth, obj) {
+    if let Some(ep) = map_request(&req_name, request, path.clone(), collection_auth, obj) {
         out.push(ep);
     }
 }
@@ -163,7 +169,7 @@ fn decode_query_component(raw: &str) -> String {
 fn map_request(
     item_name: &str,
     request: &Value,
-    folder_hint: Option<String>,
+    folder_path: Vec<String>,
     collection_auth: &Option<AuthSpec>,
     parent: &serde_json::Map<String, Value>,
 ) -> Option<ImportedEndpoint> {
@@ -362,7 +368,7 @@ fn map_request(
             ..Default::default()
         },
         examples,
-        folder_hint,
+        folder_path,
     })
 }
 
@@ -612,7 +618,7 @@ mod tests {
         assert_eq!(list.len(), 2);
 
         let get = list.iter().find(|e| e.method.to_string() == "GET").unwrap();
-        assert_eq!(get.folder_hint.as_deref(), Some("用户管理"));
+        assert_eq!(get.folder_path, vec!["用户管理".to_string()]);
         assert_eq!(get.path, "https://api.example.com/users/{{uid}}");
         assert_eq!(get.name, "获取用户");
         assert_eq!(get.request.params.len(), 2);
@@ -624,6 +630,52 @@ mod tests {
         assert_eq!(get.examples[0].status, 200);
         assert_eq!(get.examples[0].content_type, "application/json");
         assert!(get.examples[0].body.contains("ok"));
+    }
+
+    /// 回归（issue #242）：Postman 的多级目录必须整条保留，不能拍平成一级。
+    #[test]
+    fn nested_folders_keep_full_path() {
+        let doc = r#"{
+          "info": {
+            "name": "nested",
+            "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+          },
+          "item": [
+            {
+              "name": "A",
+              "item": [
+                {
+                  "name": "B",
+                  "item": [
+                    {
+                      "name": "C",
+                      "item": [
+                        {
+                          "name": "reqA",
+                          "request": { "method": "GET", "url": "https://x.io/a" }
+                        }
+                      ]
+                    }
+                  ]
+                },
+                {
+                  "name": "reqB",
+                  "request": { "method": "GET", "url": "https://x.io/b" }
+                }
+              ]
+            }
+          ]
+        }"#;
+        let list = import_postman(doc).unwrap();
+        assert_eq!(list.len(), 2);
+        let deep = list.iter().find(|e| e.name == "reqA").unwrap();
+        assert_eq!(
+            deep.folder_path,
+            vec!["A".to_string(), "B".to_string(), "C".to_string()]
+        );
+        // 兄弟分组的路径互不污染（出栈成对）。
+        let shallow = list.iter().find(|e| e.name == "reqB").unwrap();
+        assert_eq!(shallow.folder_path, vec!["A".to_string()]);
     }
 
     #[test]
@@ -653,7 +705,7 @@ mod tests {
             .iter()
             .find(|e| e.method.to_string() == "POST")
             .unwrap();
-        assert_eq!(post.folder_hint, None);
+        assert!(post.folder_path.is_empty());
         assert!(matches!(
             post.request.auth,
             miyo_core::model::AuthSpec::Bearer { .. }

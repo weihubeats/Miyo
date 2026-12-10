@@ -1938,7 +1938,7 @@ export const useWorkspaceStore = defineStore('workspace', () => {
   }
 
   /**
-   * 导入接口落地：按 folder_hint 复用/新建文件夹，保存接口并附带示例。
+   * 导入接口落地：按 folder_path 逐级复用/新建文件夹，保存接口并附带示例。
    *
    * 原来全串行（N 接口 ×（1 文件夹 + 1 接口 + E 示例）次 IPC 顺序等待）；
    * 现在限并发 4 的 worker 池并行落库，sort_order 预分配保证顺序语义，
@@ -1954,7 +1954,7 @@ export const useWorkspaceStore = defineStore('workspace', () => {
    *   配置，不导入示例（避免示例重复堆积）——保持用户既有组织结构。
    */
   async function importEndpoints(
-    items: Array<{ name: string; method: string; path: string; description?: string; request: Endpoint['request']; examples?: Array<{ name: string; status: number; content_type: string; headers: Record<string, string>; body: string }>; folder_hint?: string | null }>,
+    items: Array<{ name: string; method: string; path: string; description?: string; request: Endpoint['request']; examples?: Array<{ name: string; status: number; content_type: string; headers: Record<string, string>; body: string }>; folder_path?: string[] }>,
     conflict: 'skip' | 'overwrite' | 'duplicate' = 'duplicate',
     /** 导入落点。文档里的分组建在这个文件夹下面；不传则仍落在项目根。 */
     parentFolderId: string | null = null,
@@ -1983,10 +1983,10 @@ export const useWorkspaceStore = defineStore('workspace', () => {
     let folderSeq = 0
     const folderMutex = { locked: false }
 
-    async function resolveFolder(hint: string | null | undefined): Promise<string | null> {
-      const name = hint?.trim()
-      if (!name) return parent
-      const key = `${parent ?? ''}\0${name}`
+    async function resolveFolder(parentId: string | null, hint: string): Promise<string | null> {
+      const name = hint.trim()
+      if (!name) return parentId
+      const key = `${parentId ?? ''}\0${name}`
       const hit = folderCache.get(key)
       if (hit) return hit
       // 建文件夹串行化（同名并发只建一次；文件夹数量少，串行无压力）。
@@ -1998,7 +1998,7 @@ export const useWorkspaceStore = defineStore('workspace', () => {
         const folder = await api.saveFolder({
           id: crypto.randomUUID(),
           project_id: projectId,
-          parent_id: parent,
+          parent_id: parentId,
           name,
           sort_order: baseFolderSort + folderSeq++,
           created_at: now,
@@ -2009,6 +2009,18 @@ export const useWorkspaceStore = defineStore('workspace', () => {
       } finally {
         folderMutex.locked = false
       }
+    }
+
+    /**
+     * 按路径逐级复用 / 新建文件夹（`A/B/C` 三级目录不再被拍平，issue #242）。
+     * 空路径落在导入落点（未指定时为项目根）。
+     */
+    async function resolveFolderPath(path: string[] | null | undefined): Promise<string | null> {
+      let current = parent
+      for (const segment of path ?? []) {
+        current = await resolveFolder(current, segment)
+      }
+      return current
     }
 
     let exampleCount = 0
@@ -2022,7 +2034,7 @@ export const useWorkspaceStore = defineStore('workspace', () => {
       }
       const overwriting = existing != null && conflict === 'overwrite'
       if (overwriting) overwritten++
-      const folderId = await resolveFolder(item.folder_hint)
+      const folderId = await resolveFolderPath(item.folder_path)
       const endpoint = await api.saveEndpoint({
         id: overwriting ? existing!.id : crypto.randomUUID(),
         project_id: projectId,

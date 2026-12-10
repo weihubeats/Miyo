@@ -226,7 +226,7 @@ const canConfirm = computed(
           t('importdlg.preview', {
             format: FORMAT_LABEL[result.format],
             n: result.endpoints.length,
-            m: result.endpoints.filter((e) => e.folder_hint).length,
+            m: result.endpoints.filter((e) => e.folder_path.length > 0).length,
           })
         }}
       </p>
