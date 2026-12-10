@@ -178,6 +178,15 @@ describe('EndpointTree：整行可点击（文本外空白也响应）', () => {
       expect(children().isVisible()).toBe(true)
       await wrapper.find('.tree-row[data-dnd-id="f-root"]').trigger('click')
       expect(children().isVisible()).toBe(false)
+
+      // 真实指针：mouseup 会补发 click，浏览器接着再来一次原生 click。只能展开一次。
+      const row = wrapper.find('.tree-row[data-dnd-id="f-root"]').element
+      const at = { clientX: 8, clientY: 8, button: 0, bubbles: true }
+      row.dispatchEvent(new MouseEvent('mousedown', at))
+      row.dispatchEvent(new MouseEvent('mouseup', at))
+      row.dispatchEvent(new MouseEvent('click', at))
+      await nextTick()
+      expect(children().isVisible()).toBe(true)
       wrapper.unmount()
     } finally {
       restore()
@@ -477,6 +486,8 @@ describe('EndpointTree：收藏 / 最近访问分组', () => {
       expect(src).toMatch(/ghostClass:\s*'tree-row-ghost'/)
       // 行内交互元素不触发拖拽
       expect(src).toMatch(/filter:\s*'button, input, select, textarea, a'/)
+      expect(src).toMatch(/name: 'miyo-endpoints'/)
+      expect(src).toMatch(/name: 'miyo-endpoint-folders'/)
     })
 
     it('松手后按 DOM 顺序回写 store（同层整体重排）', async () => {

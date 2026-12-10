@@ -29,6 +29,9 @@ function makeStore() {
     closeTab: vi.fn(),
     closeOtherTabs: vi.fn(),
     closeAllTabs: vi.fn(),
+    closeSavedTabs: vi.fn(),
+    closableSavedTabs: () =>
+      mocked.openTabs.filter((id) => !mocked.isTabPinned(id) && !mocked.isCreateTab(id) && !mocked.isDirty(id)),
     closeTabsToRight: vi.fn(),
     pinnedTabs: [] as string[],
     recentlyClosed: [] as { kind: 'endpoint' | 'create'; id: string }[],
@@ -203,13 +206,14 @@ describe('TabBar：新建按钮紧跟末尾且不被滚丢', () => {
     item.dispatchEvent(new MouseEvent('click', { bubbles: true }))
   }
 
-  it('下拉为标签管理六项（固定/当前/其他/右侧/全部/重开）：无新建/导入重复项', async () => {
+  it('下拉为标签管理七项（固定/当前/其他/右侧/已保存/全部/重开）：无新建/导入重复项', async () => {
     const wrapper = mountBar()
     expect(await openMenuLabels()).toEqual([
       '固定标签页',
       '关闭当前标签页',
       '关闭其他标签页',
       '关闭右侧标签页',
+      '关闭已保存的标签页',
       '关闭全部标签页',
       '重新打开关闭的标签页',
     ])
@@ -234,6 +238,16 @@ describe('TabBar：新建按钮紧跟末尾且不被滚丢', () => {
     await nextTick()
     expect(mocked.closeOtherTabs).toHaveBeenCalledWith('t8')
     expect(mocked.closeTab).not.toHaveBeenCalled()
+    wrapper.unmount()
+  })
+
+  it('关闭已保存：只调用 closeSavedTabs，不经过未保存确认', async () => {
+    const wrapper = mountBar()
+    await openMenuLabels()
+    clickMenuItem('关闭已保存的标签页')
+    await nextTick()
+    expect(mocked.closeSavedTabs).toHaveBeenCalledTimes(1)
+    expect(document.querySelector('.miyo-menu-confirm-title')).toBeNull()
     wrapper.unmount()
   })
 

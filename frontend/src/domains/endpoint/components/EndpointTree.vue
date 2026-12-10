@@ -9,6 +9,8 @@ export const dndState = reactive({
   active: false,
   kind: '' as 'folder' | 'endpoint' | '',
   id: '',
+  /** 接口拖到文件夹标题上时的落点（空目录 / 折叠目录没有可投放的列表）。 */
+  dropFolderId: null as string | null,
 })
 
 /**
@@ -70,7 +72,7 @@ const TREE_INDEX: InjectionKey<import('vue').ComputedRef<TreeChildIndex>> =
  * - 行高 28px、hover/选中态、缩进引导线；
  * - 新建/重命名用行内输入（Enter 提交 / Esc 取消）；
  * - 根级新建文件夹由侧栏头部按钮触发（defineExpose(startEdit)）；
- * - 拖拽移动：跨实例共享载荷，dragover 显式 dropEffect=move；
+ * - 拖拽：接口和文件夹都能拖进别的文件夹，同层松手只改顺序；搜索时禁用；
  * - ARIA 树语义（role=tree/treeitem + aria-level/expanded/selected）与键盘：
  *   ↑↓ 移动焦点、Home/End 跳首尾、→ 展开 / ← 折叠、Enter 打开，roving tabindex。
  */
@@ -94,6 +96,7 @@ import DeleteConfirmModal from '@/domains/endpoint/components/DeleteConfirmModal
 import type { MenuItem } from '@/components/ui/Menu.vue'
 import type { Endpoint, Folder } from '@/types/miyoApi.d'
 import { errorText } from '@/utils/errorText'
+import { wouldCreateCycle } from '@/stores/treeOps'
 import {
   bindDragGuards,
   beginDragCursor,
@@ -313,59 +316,180 @@ watch(
   },
 )
 
-// ---------- 拖拽排序（SortableJS：行间真实交换让位） ----------
-// 早期用自研 pointer + elementFromPoint 实现，只能靠「插入线」暗示落点，
-// 用户反馈「没有交换的效果，像表格拖动那样才对」（表格拖动就是 SortableJS）。
-// 这里改用同一套：每个层级的接口列表各自挂一个 Sortable，拖过邻居时
-// 邻居实时挪位、被拖行嵌进去，松手按 DOM 顺序回写 store。
-// 跨文件夹移动仍走原有交互（右键 / 批量「移动到」菜单）。
+// ---------- 拖拽（SortableJS：同层换位，也能拖进别的文件夹） ----------
+// 每个层级的文件夹列表、接口列表各挂一个 Sortable，用共享 group 跨层投放。
+// 同层松手按 DOM 顺序回写；跨层先把节点放回原处，再交给 store 改父级，避免和 Vue 各改一遍 DOM。
+const folderListEl = ref<HTMLElement | null>(null)
 const listEl = ref<HTMLElement | null>(null)
+let folderSortable: Sortable | null = null
 let listSortable: Sortable | null = null
 /** 按下即禁选 + 纯点击补发 click（user-select:none 下 WebKit 不产 click，见 utils/sortable）。 */
+let unbindFolderGuard: (() => void) | null = null
 let unbindDragGuard: (() => void) | null = null
 
-function initListSortable(): void {
+const sortableLook = {
+  animation: REORDER_ANIMATION_MS,
+  easing: REORDER_EASING,
+  // WKWebView（Tauri 内核）对 HTML5 DnD 支持不稳：强制走内置的指针 fallback
+  forceFallback: true,
+  fallbackTolerance: 3,
+  fallbackOnBody: true,
+  ghostClass: 'tree-row-ghost',
+  chosenClass: 'tree-row-chosen',
+  dragClass: 'tree-row-dragging',
+  filter: 'button, input, select, textarea, a',
+  preventOnFilter: false,
+}
+
+function parentIdOf(el: HTMLElement | undefined, key: 'folderParent' | 'dndList'): string | null {
+  const raw = el?.dataset[key]
+  return raw ? raw : null
+}
+
+function foldersForCycle(): Array<{ id: string; parent_id: string | null }> {
+  return store.folders.map((f) => ({ id: f.id, parent_id: f.parent_id }))
+}
+
+function canAcceptFolder(draggedId: string): boolean {
+  if (!draggedId || draggedId === props.folderId) return false
+  return !wouldCreateCycle(foldersForCycle(), draggedId, props.folderId)
+}
+
+/** 跨列表投放后把节点塞回原容器，让 Vue 按新数据重画，而不是留着 Sortable 搬过的 DOM。 */
+function restoreDraggedEl(evt: Sortable.SortableEvent): void {
+  const { item, from, oldIndex } = evt
+  if (!item || !from || oldIndex == null) return
+  const siblings = [...from.children].filter((el) => el !== item)
+  const refNode = siblings[oldIndex] ?? null
+  if (item.parentElement !== from || item.nextElementSibling !== refNode) {
+    from.insertBefore(item, refNode)
+  }
+}
+
+function initSortables(): void {
+  const folderEl = folderListEl.value
+  if (folderEl && !folderSortable) {
+    const instance = Sortable.create(folderEl, {
+      ...sortableLook,
+      group: {
+        name: 'miyo-endpoint-folders',
+        pull: true,
+        put: (_to, _from, dragEl) => {
+          if (dragEl.dataset.dndKind !== 'folder') return false
+          return canAcceptFolder(dragEl.dataset.dndId ?? '')
+        },
+      },
+      draggable: '.tree-folder-block',
+      handle: '.tree-folder-row',
+      disabled: searchActive.value,
+      onMove: (evt) => {
+        const draggedId = evt.dragged?.dataset.dndId ?? ''
+        const targetParent = parentIdOf(evt.to as HTMLElement, 'folderParent')
+        return !wouldCreateCycle(foldersForCycle(), draggedId, targetParent)
+      },
+      onStart: (evt: Sortable.SortableEvent) => {
+        beginDragCursor()
+        dndState.active = true
+        dndState.kind = 'folder'
+        dndState.id = evt.item.dataset.dndId ?? ''
+        dndState.dropFolderId = null
+      },
+      onEnd: (evt: Sortable.SortableEvent) => {
+        const dropFolder = dndState.dropFolderId
+        endDragCursor()
+        dndState.active = false
+        dndState.kind = ''
+        dndState.id = ''
+        dndState.dropFolderId = null
+        setSuppressClick(true)
+        const draggedId = evt.item.dataset.dndId
+        if (!draggedId) return
+        const currentParent = store.folders.find((f) => f.id === draggedId)?.parent_id ?? null
+        if (
+          dropFolder
+          && dropFolder !== currentParent
+          && !wouldCreateCycle(foldersForCycle(), draggedId, dropFolder)
+        ) {
+          restoreDraggedEl(evt)
+          expanded.value.add(dropFolder)
+          void store.moveFolder(draggedId, dropFolder, 1_000_000).catch((err: unknown) => {
+            toast.error(t('tree.moveFail'), { message: errorText(err) })
+          })
+          return
+        }
+        if (evt.newIndex == null) return
+        if (evt.from === evt.to && evt.oldIndex === evt.newIndex) return
+        const toParent = parentIdOf(evt.to as HTMLElement, 'folderParent')
+        if (wouldCreateCycle(foldersForCycle(), draggedId, toParent)) {
+          restoreDraggedEl(evt)
+          return
+        }
+        if (evt.from !== evt.to) restoreDraggedEl(evt)
+        if (toParent) expanded.value.add(toParent)
+        void store.moveFolder(draggedId, toParent, evt.newIndex).catch((err: unknown) => {
+          toast.error(t('tree.moveFail'), { message: errorText(err) })
+        })
+      },
+    })
+    folderSortable = instance
+    unbindFolderGuard = bindDragGuards(instance, { container: folderEl })
+  }
+
   const el = listEl.value
   if (!el || listSortable) return
   const instance = Sortable.create(el, {
-    // 项目卡拖动复刻的就是这里的手感：两处共用同一组动画常量，避免调参走散
-    animation: REORDER_ANIMATION_MS,
-    easing: REORDER_EASING,
-    // WKWebView（Tauri 内核）对 HTML5 DnD 支持不稳：强制走内置的指针 fallback
-    forceFallback: true,
-    fallbackTolerance: 3,
-    fallbackOnBody: true,
-    ghostClass: 'tree-row-ghost',
-    chosenClass: 'tree-row-chosen',
-    dragClass: 'tree-row-dragging',
-    // 行内的关闭钮/⋯/星标不参与拖拽
-    filter: 'button, input, select, textarea, a',
-    preventOnFilter: false,
+    ...sortableLook,
+    group: {
+      name: 'miyo-endpoints',
+      pull: true,
+      put: (_to, _from, dragEl) => dragEl.dataset.dndKind === 'endpoint',
+    },
+    disabled: searchActive.value,
     onStart: (evt: Sortable.SortableEvent) => {
-      // 拖拽期间压制浏览器原生 drag / 文字选中（双保险）
       beginDragCursor()
-      const id = evt.item.dataset.dndId ?? null
       dndState.active = true
       dndState.kind = 'endpoint'
-      dndState.id = id ?? ''
+      dndState.id = evt.item.dataset.dndId ?? ''
+      dndState.dropFolderId = null
     },
-    onEnd: () => {
+    onEnd: (evt: Sortable.SortableEvent) => {
+      const dropFolder = dndState.dropFolderId
       endDragCursor()
       dndState.active = false
       dndState.kind = ''
       dndState.id = ''
+      dndState.dropFolderId = null
+      setSuppressClick(true)
+      const draggedId = evt.item.dataset.dndId
+      if (!draggedId) return
+      const currentFolder = store.endpoints.find((e) => e.id === draggedId)?.folder_id ?? null
+      if (dropFolder && dropFolder !== currentFolder) {
+        restoreDraggedEl(evt)
+        expanded.value.add(dropFolder)
+        void store.moveEndpoint(draggedId, dropFolder, 1_000_000).catch((err: unknown) => {
+          toast.error(t('tree.moveFail'), { message: errorText(err) })
+        })
+        return
+      }
+      if (evt.from !== evt.to) {
+        restoreDraggedEl(evt)
+        const toFolder = parentIdOf(evt.to as HTMLElement, 'dndList')
+        if (toFolder) expanded.value.add(toFolder)
+        void store.moveEndpoint(draggedId, toFolder, evt.newIndex ?? 0).catch((err: unknown) => {
+          toast.error(t('tree.moveFail'), { message: errorText(err) })
+        })
+        return
+      }
       const root = listEl.value
       if (!root) return
-      // 按 DOM 顺序回写：先本地重排（立即跟手），再持久化
-      const ordered = [...root.querySelectorAll<HTMLElement>('[data-dnd-kind="endpoint"][data-dnd-id]')]
+      const ordered = [...root.children]
+        .filter((row): row is HTMLElement => row instanceof HTMLElement && row.dataset.dndKind === 'endpoint')
         .map((row) => row.dataset.dndId)
         .filter((id): id is string => !!id)
-      setSuppressClick(true)
       void applyListOrder(ordered)
     },
   })
   listSortable = instance
-  // 行内没有可点的按钮（都已 filter 掉），这里只需按下即禁选，单击由 guard 补发
   unbindDragGuard = bindDragGuards(instance, { container: el })
 }
 
@@ -381,11 +505,19 @@ async function applyListOrder(ordered: string[]): Promise<void> {
 }
 
 onMounted(() => {
-  void nextTick(initListSortable)
+  void nextTick(initSortables)
+})
+watch(searchActive, (on) => {
+  folderSortable?.option('disabled', on)
+  listSortable?.option('disabled', on)
 })
 onBeforeUnmount(() => {
+  unbindFolderGuard?.()
+  unbindFolderGuard = null
   unbindDragGuard?.()
   unbindDragGuard = null
+  folderSortable?.destroy()
+  folderSortable = null
   listSortable?.destroy()
   listSortable = null
   endDragCursor()
@@ -700,7 +832,66 @@ if (props.folderId === null) {
   })
   onBeforeUnmount(() => {
     treeFocus.id = null
+    document.removeEventListener('pointermove', onDragPointerMove)
+    clearHoverExpand()
   })
+
+  // 只有根实例听指针：拖过折叠文件夹标题时展开，接口还能直接落到标题上。
+  let hoverExpandTimer: number | undefined
+  let hoverExpandTarget = ''
+  function clearHoverExpand(): void {
+    window.clearTimeout(hoverExpandTimer)
+    hoverExpandTimer = undefined
+    hoverExpandTarget = ''
+  }
+  function onDragPointerMove(event: PointerEvent): void {
+    if (!dndState.active) return
+    let folderHit: string | null = null
+    for (const node of document.elementsFromPoint(event.clientX, event.clientY)) {
+      if (!(node instanceof Element)) continue
+      if (node.closest('.sortable-drag, .sortable-fallback, .tree-row-dragging')) continue
+      const row = node.closest<HTMLElement>('.tree-folder-row[data-drop-folder]')
+      const id = row?.dataset.dropFolder ?? ''
+      if (!id || id === dndState.id) continue
+      folderHit = id
+      break
+    }
+    if (dndState.kind === 'endpoint') {
+      const current = store.endpoints.find((e) => e.id === dndState.id)?.folder_id ?? null
+      dndState.dropFolderId = folderHit && folderHit !== current ? folderHit : null
+    } else if (dndState.kind === 'folder' && folderHit) {
+      const draggedId = dndState.id
+      const current = store.folders.find((f) => f.id === draggedId)?.parent_id ?? null
+      const blocked = !draggedId || folderHit === draggedId || folderHit === current
+        || wouldCreateCycle(foldersForCycle(), draggedId, folderHit)
+      dndState.dropFolderId = blocked ? null : folderHit
+    } else {
+      dndState.dropFolderId = null
+    }
+    if (!folderHit || expanded.value.has(folderHit)) {
+      clearHoverExpand()
+      return
+    }
+    if (hoverExpandTimer && hoverExpandTarget === folderHit) return
+    clearHoverExpand()
+    hoverExpandTarget = folderHit
+    hoverExpandTimer = window.setTimeout(() => {
+      const target = hoverExpandTarget
+      hoverExpandTimer = undefined
+      if (dndState.active && target) expanded.value.add(target)
+    }, 420)
+  }
+  watch(
+    () => dndState.active,
+    (active) => {
+      if (active) document.addEventListener('pointermove', onDragPointerMove)
+      else {
+        document.removeEventListener('pointermove', onDragPointerMove)
+        clearHoverExpand()
+        dndState.dropFolderId = null
+      }
+    },
+  )
 }
 
 const selectionCount = computed(
@@ -720,13 +911,18 @@ async function batchDelete(): Promise<void> {
   }
 }
 
-/** 批量移动选中接口到目标文件夹（文件夹选中项不动，仅移动接口）。 */
+/** 批量移动选中的接口和文件夹。会形成环的文件夹跳过。 */
 async function batchMove(targetFolderId: string | null): Promise<void> {
   const epIds = [...treeSelection.endpoints]
-  if (!epIds.length) return
+  const folderIds = [...treeSelection.folders].filter((id) => {
+    if (id === targetFolderId) return false
+    return !wouldCreateCycle(foldersForCycle(), id, targetFolderId)
+  })
+  if (!epIds.length && !folderIds.length) return
   clearTreeSelection()
   try {
-    await store.batchMoveEndpoints(epIds, targetFolderId)
+    if (epIds.length) await store.batchMoveEndpoints(epIds, targetFolderId)
+    for (const id of folderIds) await store.moveFolder(id, targetFolderId, 1_000_000)
   } catch (err) {
     console.error('[EndpointTree.batchMove]', err)
     toast.error(t('tree.batchMoveFail'), { message: errorText(err) })
@@ -799,10 +995,22 @@ function onBatchMenuSelect(item: MenuItem): void {
       </div>
     </div>
 
-    <template v-for="f in childFolders" :key="f.id">
+    <div
+      ref="folderListEl"
+      class="tree-folder-list"
+      :class="{
+        'is-empty': !childFolders.length,
+        'accept-drop': dndState.active && dndState.kind === 'folder' && canAcceptFolder(dndState.id),
+      }"
+      :data-folder-parent="folderId ?? ''"
+    >
+    <div v-for="f in childFolders" :key="f.id" class="tree-folder-block" data-dnd-kind="folder" :data-dnd-id="f.id">
       <div
-        class="tree-row"
-        :class="{ selected: treeSelection.folders.has(f.id) }"
+        class="tree-row tree-folder-row"
+        :class="{
+          selected: treeSelection.folders.has(f.id),
+          'drop-target': dndState.dropFolderId === f.id,
+        }"
         role="treeitem"
         :aria-level="level"
         :aria-expanded="expanded.has(f.id) || searchActive"
@@ -810,6 +1018,7 @@ function onBatchMenuSelect(item: MenuItem): void {
         :tabindex="rowTabbable(f.id)"
         data-dnd-kind="folder"
         :data-dnd-id="f.id"
+        :data-drop-folder="f.id"
         @click="onFolderRowClick(f, $event)"
         @contextmenu.prevent="openFolderMenu($event, f)"
       >
@@ -853,7 +1062,8 @@ function onBatchMenuSelect(item: MenuItem): void {
           @import-curl="$emit('importCurl', $event)"
         />
       </div>
-    </template>
+    </div>
+    </div>
 
     <div v-if="editing?.kind === 'create-folder' && editing.parentId === folderId" class="tree-row">
       <input
@@ -867,12 +1077,14 @@ function onBatchMenuSelect(item: MenuItem): void {
       />
     </div>
 
-    <!-- 接口列表：每层一个独立 Sortable 容器（行间真实交换让位，见 initListSortable）。
-         文件夹行各自带自己的子容器，不参与接口排序。 -->
+    <!-- 接口列表始终挂着，空文件夹也能接住拖进来的接口。 -->
     <div
-      v-if="childEndpoints.length"
       ref="listEl"
       class="tree-list"
+      :class="{
+        'is-empty': !childEndpoints.length,
+        'accept-drop': dndState.active && dndState.kind === 'endpoint',
+      }"
       :data-dnd-list="folderId ?? ''"
     >
       <template v-for="(e, i) in childEndpoints" :key="e.id">
@@ -1150,9 +1362,29 @@ function onBatchMenuSelect(item: MenuItem): void {
   }
 }
 
+.tree-folder-list,
 .tree-list {
   display: flex;
   flex-direction: column;
+}
+.tree-folder-block {
+  display: flex;
+  flex-direction: column;
+}
+.tree-folder-list.is-empty,
+.tree-list.is-empty {
+  min-height: 0;
+}
+.tree-folder-list.is-empty.accept-drop,
+.tree-list.is-empty.accept-drop {
+  min-height: 22px;
+  margin: 2px 8px;
+  border: 1px dashed var(--border);
+  border-radius: var(--radius-sm);
+}
+.tree-row.drop-target {
+  background: var(--accent-tint);
+  box-shadow: inset 0 0 0 1px var(--accent);
 }
 /* ---- 拖拽排序（SortableJS）----
    占用位（ghost）：被拖行离开后留在列表里的空槽，作为「松手会插到这里」的落点；

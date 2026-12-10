@@ -68,6 +68,14 @@ export function bindDragGuards(
   let startY = 0;
   let downTarget: EventTarget | null = null;
   let unlockTimer: number | undefined;
+  /** 补发 click 之后的这段时间里，吞掉浏览器接着派发的原生 click。 */
+  let swallowUntil = 0;
+
+  function swallowNative(ev: Event): void {
+    if (performance.now() >= swallowUntil) return;
+    ev.preventDefault();
+    ev.stopPropagation();
+  }
 
   function unlock(): void {
     window.clearTimeout(unlockTimer);
@@ -146,11 +154,14 @@ export function bindDragGuards(
     unlockTimer = window.setTimeout(() => unlock(), 400);
     emit('click', target, e);
     emit('dblclick', target, e);
+    // 补发已经完成。浏览器接着往往再派发一次原生 click，展开/收起会被来回切换。
+    swallowUntil = performance.now() + 50;
   }
 
   container.addEventListener('mousedown', onDown, true);
   container.addEventListener('mousemove', onMove, true);
   container.addEventListener('mouseup', onUp, true);
+  container.addEventListener('click', swallowNative, true);
   // 只接管未被排除的按下：被 filter 掉的按钮本身不在列表里拖，也不该影响 onEnd；
   // 从 instance.options 读取原始 onEnd 并串联调用，避免 option('onEnd', ...) 覆盖掉业务回调，
   // 同时保持只调用一次 option('onEnd', fn)（兼容 sortable.spec.ts 的 mock 断言）。
@@ -169,6 +180,7 @@ export function bindDragGuards(
     container.removeEventListener('mousedown', onDown, true);
     container.removeEventListener('mousemove', onMove, true);
     container.removeEventListener('mouseup', onUp, true);
+    container.removeEventListener('click', swallowNative, true);
     reset();
   };
 }

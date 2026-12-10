@@ -13,6 +13,7 @@ import { useToast } from '@/composables/useToast'
 import { useLocaleStore } from '@/stores/locale'
 import Modal from '@/components/ui/Modal.vue'
 import Icon from '@/components/ui/Icon.vue'
+import CustomSelect from '@/components/ui/CustomSelect.vue'
 import type { ImportedEndpoint, ImportFormat, Project } from '@/types/miyoApi.d'
 import { errorText } from '@/utils/errorText'
 
@@ -48,6 +49,31 @@ const projectName = ref('')
  * 仅 workspace 模式有「现有数据」可比；new-project 起始为空项目，无冲突。
  */
 const conflictStrategy = ref<'skip' | 'overwrite' | 'duplicate'>('skip')
+/** 工作区导入的目标文件夹。空字符串表示项目根。 */
+const targetFolderId = ref('')
+
+const folderOptions = computed(() => {
+  const byId = new Map(store.folders.map((f) => [f.id, f]))
+  function pathOf(id: string): string {
+    const names: string[] = []
+    const seen = new Set<string>()
+    let cur: string | null = id
+    while (cur && !seen.has(cur)) {
+      seen.add(cur)
+      const folder = byId.get(cur)
+      if (!folder) break
+      names.unshift(folder.name)
+      cur = folder.parent_id
+    }
+    return names.join(' / ')
+  }
+  return [
+    { value: '', label: t('importdlg.targetRoot') },
+    ...store.folders
+      .map((f) => ({ value: f.id, label: pathOf(f.id) }))
+      .sort((a, b) => a.label.localeCompare(b.label, 'zh')),
+  ]
+})
 const conflicts = computed(() => {
   if (!result.value || props.mode !== 'workspace') return []
   const byKey = new Map(store.endpoints.map((e) => [`${e.method} ${e.path}`, e] as const))
@@ -122,7 +148,11 @@ async function confirm(): Promise<void> {
       toast.success(t('importdlg.createdProject', { name: project.name, n: summary.endpoints }))
       emit('imported', project)
     } else {
-      const summary = await store.importEndpoints(result.value.endpoints, conflictStrategy.value)
+      const summary = await store.importEndpoints(
+        result.value.endpoints,
+        conflictStrategy.value,
+        targetFolderId.value || null,
+      )
       toast.success(t('importdlg.imported', { n: summary.endpoints, m: summary.examples }))
       if (summary.skipped || summary.overwritten) {
         toast.info(t('importdlg.conflicts', { s: summary.skipped, o: summary.overwritten }))
@@ -151,6 +181,18 @@ const canConfirm = computed(
           : t('importdlg.hint')
       }}
     </p>
+
+    <label v-if="mode === 'workspace'" class="import-name-row">
+      <span class="import-name-label">{{ t('importdlg.targetFolder') }}</span>
+      <CustomSelect
+        v-model="targetFolderId"
+        class="import-folder-select"
+        :options="folderOptions"
+        size="sm"
+        :pop-min-width="220"
+        pop-auto-width
+      />
+    </label>
 
     <label v-if="mode === 'new-project'" class="import-name-row">
       <span class="import-name-label">{{ t('importdlg.nameLabel') }}</span>
@@ -252,6 +294,13 @@ const canConfirm = computed(
 }
 .import-name-row .miyo-input {
   flex: 1;
+}
+.import-folder-select {
+  flex: 1;
+  min-width: 0;
+}
+.import-folder-select :deep(.cs) {
+  width: 100%;
 }
 
 .import-text {

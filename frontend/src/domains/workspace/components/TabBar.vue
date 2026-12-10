@@ -172,6 +172,11 @@ function tabMenuItemsFor(targetId: string | null): MenuItem[] {
       ...(dirtyCount(rightIds) > 0 ? { confirm: unsavedConfirm(dirtyCount(rightIds)), confirmDanger: true } : {}),
     },
     {
+      key: 'close-saved',
+      label: t('tabbar.closeSaved'),
+      disabled: store.closableSavedTabs().length === 0,
+    },
+    {
       key: 'close-all',
       label: t('tabbar.closeAll'),
       danger: true,
@@ -214,6 +219,8 @@ function runMenuAction(item: MenuItem): void {
     store.closeOtherTabs(target)
   } else if (item.key === 'close-right' && target) {
     store.closeTabsToRight(target)
+  } else if (item.key === 'close-saved') {
+    store.closeSavedTabs()
   } else if (item.key === 'close-all') {
     store.closeAllTabs()
   }

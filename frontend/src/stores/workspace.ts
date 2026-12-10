@@ -1526,6 +1526,23 @@ export const useWorkspaceStore = defineStore('workspace', () => {
     return targets.length
   }
 
+  /**
+   * 已保存、且当前没有未提交改动的页签。
+   * 固定页签、新建选择页、从未落库的草稿都不算。
+   */
+  function closableSavedTabs(): string[] {
+    return openTabs.value.filter(
+      (id) => !isTabPinned(id) && !isCreateTab(id) && savedIndex.value.has(id) && !isDirty(id),
+    )
+  }
+
+  /** 只关闭已保存的标签，未保存的留着。固定页签不动。 */
+  function closeSavedTabs(): number {
+    const targets = closableSavedTabs()
+    targets.forEach((id) => closeTab(id))
+    return targets.length
+  }
+
   /** 关闭 keepId 右侧的全部标签（固定页签除外；返回关闭数；脏标签由调用方先确认）。 */
   function closeTabsToRight(keepId: string): number {
     const idx = openTabs.value.indexOf(keepId)
@@ -1823,6 +1840,8 @@ export const useWorkspaceStore = defineStore('workspace', () => {
   async function importEndpoints(
     items: Array<{ name: string; method: string; path: string; description?: string; request: Endpoint['request']; examples?: Array<{ name: string; status: number; content_type: string; headers: Record<string, string>; body: string }>; folder_hint?: string | null }>,
     conflict: 'skip' | 'overwrite' | 'duplicate' = 'duplicate',
+    /** 导入落点。文档里的分组建在这个文件夹下面；不传则仍落在项目根。 */
+    parentFolderId: string | null = null,
   ): Promise<{ endpoints: number; examples: number; skipped: number; overwritten: number }> {
     if (!project.value) return { endpoints: 0, examples: 0, skipped: 0, overwritten: 0 }
     const projectId = project.value.id
@@ -1835,16 +1854,23 @@ export const useWorkspaceStore = defineStore('workspace', () => {
     )
     let skipped = 0
     let overwritten = 0
-    // folder_hint → id（预扫本地 + 本次新建，避免并发重复建同名文件夹）。
+    // 指定落点时只复用它的直接子文件夹，避免同名分组被挂到项目根的另一个文件夹上。
+    const parent = parentFolderId && folders.value.some((f) => f.id === parentFolderId) ? parentFolderId : null
     const folderCache = new Map<string, string>()
-    for (const f of folders.value) folderCache.set(`\0${f.name}`, f.id)
+    for (const f of folders.value) {
+      if (parent) {
+        if (f.parent_id === parent) folderCache.set(`${parent}\0${f.name}`, f.id)
+      } else {
+        folderCache.set(`\0${f.name}`, f.id)
+      }
+    }
     let folderSeq = 0
     const folderMutex = { locked: false }
 
     async function resolveFolder(hint: string | null | undefined): Promise<string | null> {
       const name = hint?.trim()
-      if (!name) return null
-      const key = `\0${name}`
+      if (!name) return parent
+      const key = `${parent ?? ''}\0${name}`
       const hit = folderCache.get(key)
       if (hit) return hit
       // 建文件夹串行化（同名并发只建一次；文件夹数量少，串行无压力）。
@@ -1856,7 +1882,7 @@ export const useWorkspaceStore = defineStore('workspace', () => {
         const folder = await api.saveFolder({
           id: crypto.randomUUID(),
           project_id: projectId,
-          parent_id: null,
+          parent_id: parent,
           name,
           sort_order: baseFolderSort + folderSeq++,
           created_at: now,
@@ -2668,6 +2694,8 @@ export const useWorkspaceStore = defineStore('workspace', () => {
     closeTab,
     closeOtherTabs,
     closeAllTabs,
+    closeSavedTabs,
+    closableSavedTabs,
     closeTabsToRight,
     pinnedTabs,
     recentlyClosed,

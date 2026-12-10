@@ -6,7 +6,7 @@
 import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createPinia, setActivePinia } from 'pinia'
 import { nextTick } from 'vue'
-import type { CurlParsed, Endpoint, Environment, Project, TestCase } from '@/types/miyoApi'
+import type { CurlParsed, Endpoint, Environment, Folder, Project, TestCase } from '@/types/miyoApi'
 
 function makeProject(id: string, name: string): Project {
   const now = new Date().toISOString()
@@ -86,6 +86,7 @@ const backend = vi.hoisted(() => {
       historyImpl = fn
     },
     historyImpl: () => historyImpl,
+    savedFolders: [] as Array<{ id: string; parent_id: string | null; name: string }>,
   }
 })
 
@@ -128,6 +129,10 @@ vi.mock('@/composables/useMiyoApi.ts', () => ({
         if (impl) return impl(projectId, limit, endpointId)
         return Promise.resolve(backend.historyRows.slice(0, limit ?? 50))
       }),
+    saveFolder: vi.fn().mockImplementation(async (folder: Folder) => {
+      backend.savedFolders.push({ id: folder.id, parent_id: folder.parent_id, name: folder.name })
+      return folder
+    }),
     saveEndpoint: vi.fn().mockImplementation(async (ep: Endpoint) => {
       const list = backend.endpointsByProject.get(ep.project_id) ?? []
       const idx = list.findIndex((x) => x.id === ep.id)
@@ -311,6 +316,29 @@ describe('workspace store 多项目快照切换', () => {
     expect(store.closeAllTabs()).toBe(1)
     expect(store.openTabs).toHaveLength(0)
     expect(store.activeTabId).toBeNull()
+  })
+
+  it('关闭已保存：只关已落库且无改动的页签，脏草稿、新建页和固定页签留下', async () => {
+    const store = useWorkspaceStore()
+    backend.setActive('p-a')
+    await store.init()
+    store.endpoints.push(makeEndpoint('ep-2', 'p-a', 'orders'))
+    store.openEndpoint(store.endpoints.find((e) => e.id === 'ep-1')!)
+    store.openEndpoint(store.endpoints.find((e) => e.id === 'ep-2')!)
+    store.pinTab('ep-2')
+    store.openNewEndpoint(null)
+    const fresh = store.activeTabId!
+    store.draftOf(fresh)!.name = '还没保存'
+    await nextTick()
+    await nextTick()
+    store.openCreateTab()
+    expect(store.isDirty('ep-1')).toBe(false)
+    expect(store.isDirty(fresh)).toBe(true)
+    expect(store.closeSavedTabs()).toBe(1)
+    expect(store.openTabs).not.toContain('ep-1')
+    expect(store.openTabs).toContain('ep-2')
+    expect(store.openTabs).toContain(fresh)
+    expect(store.openTabs.some((id) => id.startsWith('create:'))).toBe(true)
   })
 })
 
@@ -1093,6 +1121,7 @@ describe('导入冲突策略（method + path 三选）', () => {
     backend.projects.length = 0
     backend.endpointsByProject.clear()
     backend.envsByProject.clear()
+    backend.savedFolders.length = 0
     backend.setActive('p-a')
     backend.projects.push(makeProject('p-a', '项目A'))
     backend.endpointsByProject.set('p-a', [makeEndpoint('ep-1', 'p-a', 'users')])
@@ -1145,6 +1174,33 @@ describe('导入冲突策略（method + path 三选）', () => {
     expect(summary.endpoints).toBe(2)
     const users = backend.endpointsByProject.get('p-a')!.filter((e) => e.method === 'GET' && e.path === '/users')
     expect(users).toHaveLength(2)
+  })
+
+  it('指定父文件夹时，无分组接口落入该文件夹，分组建在它下面', async () => {
+    const store = useWorkspaceStore()
+    await store.init()
+    const now = new Date().toISOString()
+    store.folders = [
+      { id: 'f-root', project_id: 'p-a', parent_id: null, name: '订单', sort_order: 0, created_at: now, updated_at: now },
+      { id: 'f-pay', project_id: 'p-a', parent_id: null, name: '支付', sort_order: 1, created_at: now, updated_at: now },
+    ]
+    const req = makeEndpoint('x', 'p-a', 'x').request
+    await store.importEndpoints(
+      [
+        { name: 'a', method: 'GET', path: '/tagged', request: req, folder_hint: '订单' },
+        { name: 'b', method: 'GET', path: '/plain', request: req },
+      ],
+      'duplicate',
+      'f-pay',
+    )
+    const list = backend.endpointsByProject.get('p-a')!
+    expect(list.find((e) => e.path === '/plain')!.folder_id).toBe('f-pay')
+    const tagged = list.find((e) => e.path === '/tagged')!
+    expect(tagged.folder_id).not.toBe('f-root')
+    expect(tagged.folder_id).not.toBe('f-pay')
+    expect(backend.savedFolders).toEqual([
+      expect.objectContaining({ name: '订单', parent_id: 'f-pay', id: tagged.folder_id }),
+    ])
   })
 })
 

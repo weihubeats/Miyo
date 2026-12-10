@@ -50,6 +50,9 @@ describe('bindDragGuards', () => {
     card.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, button: 0, ...at(10, 10) }))
     card.dispatchEvent(new MouseEvent('mouseup', { bubbles: true, button: 0, ...at(11, 12) }))
     expect(seen).toEqual(['click', 'dblclick'])
+    // 紧随其后的原生 click 要被吞掉，否则切换类操作会打开又关上
+    card.dispatchEvent(new MouseEvent('click', { bubbles: true, button: 0, ...at(11, 12) }))
+    expect(seen).toEqual(['click', 'dblclick'])
     // 解锁延后到双击间隔之后，保证「点两下」的第二次点击不被前一次的禁选吃掉
     expect(container.hasAttribute(DRAG_LOCK_ATTR)).toBe(true)
     vi.advanceTimersByTime(500)

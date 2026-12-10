@@ -8,6 +8,8 @@ import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useSidebarResize } from '@/composables/useSidebarResize'
 import { useRoute, useRouter } from 'vue-router'
 import { listen } from '@tauri-apps/api/event'
+import { open } from '@tauri-apps/plugin-dialog'
+import { revealItemInDir } from '@tauri-apps/plugin-opener'
 import { useWorkspaceStore } from '@/stores/workspace'
 import { useMiyoApi } from '@/composables/useMiyoApi'
 import { useToast } from '@/composables/useToast'
@@ -283,6 +285,34 @@ async function exportOpenapi(): Promise<void> {
   }
 }
 
+/** 整个项目导出为一份 Markdown（按文件夹分组）。 */
+async function exportMarkdown(): Promise<void> {
+  const project = store.project
+  if (!project) return
+  try {
+    const doc = await api.exportDocs({
+      projectId: project.id,
+      endpointId: null,
+      format: 'markdown',
+    })
+    const dir = await open({ directory: true, title: t('exportdocs.saveDirTitle') })
+    if (!dir || Array.isArray(dir)) return
+    const path = await api.joinPath(dir, doc.suggested_name)
+    await api.writeTextFile(path, doc.content)
+    toast.success(t('exportdocs.exported'), {
+      message: path.split('/').pop() || path,
+      action: {
+        label: t('exportdocs.reveal'),
+        run: () => {
+          void revealItemInDir(path).catch(() => toast.error(t('exportdocs.revealFail')))
+        },
+      },
+    })
+  } catch (err) {
+    toast.error(t('workspace.exportFail'), { message: errorText(err) })
+  }
+}
+
 function openCurlImport(folderId: string | null): void {
   curlFolderId.value = folderId
   showCurlImport.value = true
@@ -419,6 +449,7 @@ function onCreatePageClose(): void {
 const DOCS_ITEMS = computed<MenuItem[]>(() => [
   { key: 'import', label: t('workspace.importDocFile'), icon: 'upload' },
   { key: 'export', label: t('workspace.exportOpenapi'), icon: 'download' },
+  { key: 'export-md', label: t('workspace.exportMarkdown'), icon: 'file' },
 ])
 
 function openDocsMenu(): void {
@@ -427,6 +458,7 @@ function openDocsMenu(): void {
 
 function onDocsSelect(item: MenuItem): void {
   if (item.key === 'import') showDocImport.value = true
+  else if (item.key === 'export-md') void exportMarkdown()
   else void exportOpenapi()
 }
 
@@ -502,7 +534,7 @@ function pluginRouteForKey(key: string): string | null {
 
 function onMenuSelect(item: MenuItem): void {
   if (item.key === 'new-project') openCreateProject()
-  else if (item.key === 'import' || item.key === 'export') onDocsSelect(item)
+  else if (item.key === 'import' || item.key === 'export' || item.key === 'export-md') onDocsSelect(item)
   else if (item.key === 'tools-integration') router.push('/integration')
   else if (item.key === 'tools-graphql') router.push('/graphql')
   else if (item.key === 'tools-realtime') router.push('/realtime')

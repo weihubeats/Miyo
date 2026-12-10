@@ -242,7 +242,17 @@ pub async fn export_docs(
         }
     }
 
-    let content = render_docs(format, &project.name, &endpoints, &examples_by_endpoint)?;
+    let content = if matches!(format, ExportFormat::Markdown) {
+        let folders = repo::list_folders(&state.db, project_id).await?;
+        Ok(miyo_openapi::markdown::export_markdown_with_folders(
+            &project.name,
+            &endpoints,
+            &examples_by_endpoint,
+            &folders,
+        ))
+    } else {
+        render_docs(format, &project.name, &endpoints, &examples_by_endpoint)
+    }?;
 
     // 命名基准：单接口 → 接口名（空名回退 method-path）；整个项目 → 项目名
     let base = match endpoint_id {
