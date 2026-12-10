@@ -338,7 +338,48 @@ describe('workspace store 多项目快照切换', () => {
     expect(store.openTabs).not.toContain('ep-1')
     expect(store.openTabs).toContain('ep-2')
     expect(store.openTabs).toContain(fresh)
-    expect(store.openTabs.some((id) => id.startsWith('create:'))).toBe(true)
+  })
+
+  it('回归 #241：设计页示例编辑计入未保存，保存设计时一并落库，关页签丢弃', async () => {
+    const store = useWorkspaceStore()
+    backend.setActive('p-a')
+    await store.init()
+    store.openEndpoint(store.endpoints[0]!)
+    await nextTick()
+    // 懒加载到的响应示例（缓存命中，这里直接塞入）
+    store.examples.set('ep-1', [
+      {
+        id: 'ex-1',
+        endpoint_id: 'ep-1',
+        name: '成功',
+        status: 200,
+        headers: {},
+        body: '{"code":0}',
+        content_type: 'application/json',
+        created_at: '2026-01-01T00:00:00Z',
+        updated_at: '2026-01-01T00:00:00Z',
+      },
+    ])
+    expect(store.isDirty('ep-1')).toBe(false)
+
+    // 只改示例（草稿一字未动）→ 也算未保存：标签亮小点、关闭要确认
+    store.setExampleEdit('ep-1', 'ex-1', { body: '{"code":1}' })
+    await nextTick()
+    await nextTick()
+    expect(store.isDirty('ep-1')).toBe(true)
+
+    // 「保存设计」把示例一并落库（旧实现只保存端点，示例改动悄悄丢）
+    expect(await store.saveActiveDraft()).toBe(true)
+    await nextTick()
+    expect(store.examples.get('ep-1')![0].body).toBe('{"code":1}')
+    expect(store.hasPendingExampleEdits('ep-1')).toBe(false)
+    expect(store.isDirty('ep-1')).toBe(false)
+
+    // 再改后直接关页签：未保存编辑随页签一起丢弃（关闭前已二次确认）
+    store.setExampleEdit('ep-1', 'ex-1', { body: '{"code":2}' })
+    await nextTick()
+    store.closeTab('ep-1')
+    expect(store.hasPendingExampleEdits('ep-1')).toBe(false)
   })
 })
 

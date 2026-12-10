@@ -37,6 +37,7 @@ import type {
   Environment,
   EnvironmentVariable,
   ExecuteResponse,
+  FieldDoc,
   Folder,
   GlobalParam,
   GrpcEndEvent,
@@ -128,6 +129,12 @@ function eq(a: Endpoint, b: Endpoint): boolean {
     if (ab.path !== bb.path) return false
   }
   return JSON.stringify(a) === JSON.stringify(b)
+}
+
+/** 设计页响应示例的未保存编辑（body 文本 / 字段文档 sidecar）。 */
+export interface PendingExampleEdit {
+  body?: string
+  docs?: Record<string, FieldDoc>
 }
 
 /** gRPC 服务端流运行态（stream_id → 状态；消息由 miyo:grpc-event 事件追加）。 */
@@ -266,6 +273,93 @@ export const useWorkspaceStore = defineStore('workspace', () => {
   /** 响应示例（按接口 id 缓存，openEndpoint 时懒加载）。 */
   const examples = ref<Map<string, ResponseExample[]>>(new Map())
 
+  /**
+   * 设计页响应示例的未保存编辑（endpoint id → example id → patch）。
+   *
+   * 示例 body / 字段文档不在 Endpoint 草稿里（它们在 response_examples 表），
+   * 原实现只缓冲在 DesignPanel 组件内：切二级页 / 切接口 / 关页签即静默丢失，
+   * isDirty 也看不见 → 标签不亮小点、关闭不二次确认，用户看到的是
+   * 「示例改了又被还原 / 删除没生效 / 没有未保存提示」（issue #241）。
+   * 提到 store：跨视图与接口切换保活、参与脏检查、随「保存设计」一并落库。
+   */
+  const exampleEdits = ref<Map<string, Map<string, PendingExampleEdit>>>(new Map())
+
+  function pendingExampleEdit(
+    endpointId: string,
+    exampleId: string,
+  ): PendingExampleEdit | undefined {
+    return exampleEdits.value.get(endpointId)?.get(exampleId)
+  }
+
+  /** 该接口是否有未落库的示例编辑（参与 isDirty）。 */
+  function hasPendingExampleEdits(endpointId: string): boolean {
+    return (exampleEdits.value.get(endpointId)?.size ?? 0) > 0
+  }
+
+  /** 写入 / 合并示例编辑（不可变更新，保证依赖方重算）。 */
+  function setExampleEdit(endpointId: string, exampleId: string, patch: PendingExampleEdit): void {
+    const perEndpoint = new Map(exampleEdits.value.get(endpointId) ?? [])
+    const merged: PendingExampleEdit = { ...perEndpoint.get(exampleId), ...patch }
+    if (merged.body === undefined && merged.docs === undefined) perEndpoint.delete(exampleId)
+    else perEndpoint.set(exampleId, merged)
+    const next = new Map(exampleEdits.value)
+    if (perEndpoint.size) next.set(endpointId, perEndpoint)
+    else next.delete(endpointId)
+    exampleEdits.value = next
+  }
+
+  function dropExampleEdit(endpointId: string, exampleId: string): void {
+    const current = exampleEdits.value.get(endpointId)
+    if (!current?.has(exampleId)) return
+    const perEndpoint = new Map(current)
+    perEndpoint.delete(exampleId)
+    const next = new Map(exampleEdits.value)
+    if (perEndpoint.size) next.set(endpointId, perEndpoint)
+    else next.delete(endpointId)
+    exampleEdits.value = next
+  }
+
+  /** 丢弃某接口的全部示例编辑（关页签 / 切项目时）。 */
+  function dropEndpointExampleEdits(endpointId: string): void {
+    if (!exampleEdits.value.has(endpointId)) return
+    const next = new Map(exampleEdits.value)
+    next.delete(endpointId)
+    exampleEdits.value = next
+  }
+
+  /** 把某条示例的未保存编辑落库并刷新缓存（无编辑时视为成功）。 */
+  async function saveExampleEdit(endpointId: string, exampleId: string): Promise<boolean> {
+    const pending = pendingExampleEdit(endpointId, exampleId)
+    if (!pending) return true
+    const ex = (examples.value.get(endpointId) ?? []).find((x) => x.id === exampleId)
+    // 示例已在别处删除：编辑对象不存在，直接丢弃（不是失败）
+    if (!ex) {
+      dropExampleEdit(endpointId, exampleId)
+      return true
+    }
+    const saved = await api.saveExample({
+      ...ex,
+      ...(pending.body !== undefined ? { body: pending.body } : {}),
+      ...(pending.docs !== undefined ? { docs: pending.docs } : {}),
+      updated_at: new Date().toISOString(),
+    })
+    const list = examples.value.get(endpointId) ?? []
+    const idx = list.findIndex((x) => x.id === saved.id)
+    examples.value.set(
+      endpointId,
+      idx === -1 ? [saved, ...list] : list.map((x, i) => (i === idx ? saved : x)),
+    )
+    dropExampleEdit(endpointId, exampleId)
+    return true
+  }
+
+  /** 落库该接口全部示例编辑（保存设计时调用），返回写入条数。 */
+  async function flushExampleEdits(endpointId: string): Promise<number> {
+    const ids = [...(exampleEdits.value.get(endpointId)?.keys() ?? [])]
+    for (const id of ids) await saveExampleEdit(endpointId, id)
+    return ids.length
+  }
+
   const activeEndpoint = computed(() => {
     if (!activeTabId.value) return null
     return drafts.value.get(activeTabId.value) ?? null
@@ -297,6 +391,14 @@ export const useWorkspaceStore = defineStore('workspace', () => {
   watch(endpoints, () => {
     dirtyTick.value++
   })
+  // 示例编辑同样属于「未保存」，推进定版让 isDirty 重算（不参与 drafts 深比较）
+  watch(
+    exampleEdits,
+    () => {
+      dirtyTick.value++
+    },
+    { deep: true },
+  )
 
   /** [定版本号, 结果]：仅当本版未计算过时才做全量比较。 */
   const dirtyCache = new Map<string, [number, boolean]>()
@@ -326,7 +428,7 @@ export const useWorkspaceStore = defineStore('workspace', () => {
     if (!baseline) return true
     const cached = dirtyCache.get(id)
     if (cached && cached[0] === dirtyTick.value) return cached[1]
-    const result = !eq(draft, baseline)
+    const result = !eq(draft, baseline) || hasPendingExampleEdits(id)
     dirtyCache.set(id, [dirtyTick.value, result])
     return result
   }
@@ -486,6 +588,8 @@ export const useWorkspaceStore = defineStore('workspace', () => {
     activeTabId: string | null
     activeView: 'debug' | 'design' | 'docs' | 'cases' | 'mock'
     examples: Map<string, ResponseExample[]>
+    /** 设计页示例的未保存编辑（随项目快照恢复，切项目回来不丢） */
+    exampleEdits: Map<string, Map<string, PendingExampleEdit>>
     requestExamples: Map<string, RequestExample[]>
     testCases: Map<string, TestCase[]>
     histories: RequestHistory[]
@@ -524,6 +628,7 @@ export const useWorkspaceStore = defineStore('workspace', () => {
         activeTabId.value && !isCreateTab(activeTabId.value) ? activeTabId.value : null,
       activeView: activeView.value,
       examples: examples.value,
+      exampleEdits: exampleEdits.value,
       requestExamples: requestExamples.value,
       testCases: testCases.value,
       histories: histories.value,
@@ -579,6 +684,7 @@ export const useWorkspaceStore = defineStore('workspace', () => {
         snap.activeTabId && !isCreateTab(snap.activeTabId) ? snap.activeTabId : null
       activeView.value = snap.activeView
       examples.value = snap.examples
+      exampleEdits.value = snap.exampleEdits
       requestExamples.value = snap.requestExamples
       testCases.value = snap.testCases
       histories.value = snap.histories
@@ -594,6 +700,7 @@ export const useWorkspaceStore = defineStore('workspace', () => {
         activeTabId.value = null
       }
       examples.value = new Map()
+      exampleEdits.value = new Map()
       requestExamples.value = new Map()
       testCases.value = new Map()
       activeView.value = 'debug'
@@ -844,6 +951,8 @@ export const useWorkspaceStore = defineStore('workspace', () => {
 
   async function removeExample(endpointId: string, exampleId: string): Promise<void> {
     await api.deleteExample(exampleId)
+    // 待保存的示例编辑随示例一起消失，不能留着把脏标记挂住
+    dropExampleEdit(endpointId, exampleId)
     const list = (examples.value.get(endpointId) ?? []).filter((x) => x.id !== exampleId)
     examples.value.set(endpointId, list)
   }
@@ -1504,6 +1613,7 @@ export const useWorkspaceStore = defineStore('workspace', () => {
     dirtyCache.delete(id)
     // 示例缓存随标签释放（每条含完整响应 body），重开标签时懒加载重建。
     examples.value.delete(id)
+    dropEndpointExampleEdits(id)
     requestExamples.value.delete(id)
     testCases.value.delete(id)
     caseRunMeta.value.delete(id)
@@ -1624,6 +1734,12 @@ export const useWorkspaceStore = defineStore('workspace', () => {
       })
       // 落库后以保存态为准，创建快照使命完成
       pristineBaselines.delete(saved.id)
+      // 示例编辑随「保存设计」一并落库：用户以为保存按钮会保存整页（issue #241）
+      try {
+        await flushExampleEdits(saved.id)
+      } catch (err) {
+        toast.error(t('design.saveFail'), { message: errorText(err) })
+      }
       toast.success(t('ws.endpointSaved', { name: saved.name }))
       return true
     } catch (err) {
@@ -2732,6 +2848,12 @@ export const useWorkspaceStore = defineStore('workspace', () => {
     loadExamples,
     saveAsExample,
     removeExample,
+    pendingExampleEdit,
+    hasPendingExampleEdits,
+    setExampleEdit,
+    dropExampleEdit,
+    saveExampleEdit,
+    flushExampleEdits,
     requestExamples,
     loadRequestExamples,
     saveRequestAsExample,
