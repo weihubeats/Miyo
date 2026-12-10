@@ -105,7 +105,7 @@ tauri-plugin = { version = "2", features = ["build"] }
 # Diagnostics / Threading / LibraryLoader 供 crash_guard 的跨进程崩溃取证。
 # 只有 Windows 目标才会编译这些模块，其它平台不拉这个依赖。
 [target.'cfg(target_os = "windows")'.dependencies]
-windows-sys = { version = "0.59", features = [
+windows-sys = { version = "0.61", features = [
     "Win32_System_Registry",
     "Win32_System_Diagnostics_Debug",
     "Win32_System_Threading",

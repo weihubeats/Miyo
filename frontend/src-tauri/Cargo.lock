@@ -3107,7 +3107,7 @@ dependencies = [
  "tracing",
  "webview2-com",
  "windows-core",
- "windows-sys 0.59.0",
+ "windows-sys 0.61.2",
  "windows-version 0.100.0",
 ]
 
@@ -3496,7 +3496,7 @@ dependencies = [
  "tracing-subscriber",
  "url",
  "uuid",
- "windows-sys 0.59.0",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
