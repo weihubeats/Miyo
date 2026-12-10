@@ -69,8 +69,12 @@ pub struct ImportedEndpoint {
     pub description: String,
     pub request: RequestSpec,
     pub examples: Vec<ImportedExample>,
-    /// 目标文件夹名（Postman 分组 / OpenAPI tags 兜底），None 表示顶层。
-    pub folder_hint: Option<String>,
+    /// 目标文件夹路径，从项目根（或导入落点）逐级往下；空表示顶层。
+    ///
+    /// Postman 的 item 目录可以任意嵌套（`A/B/C/reqA`），早期只取一级分组名，
+    /// 深层目录会被拍平成 `A/reqA`（issue #242）。改成整条路径后由前端逐级
+    /// 复用 / 新建文件夹，层级不再丢。
+    pub folder_path: Vec<String>,
 }
 
 impl ImportedEndpoint {
@@ -81,7 +85,7 @@ impl ImportedEndpoint {
         description: String,
         request: RequestSpec,
         examples: Vec<ImportedExample>,
-        folder_hint: Option<String>,
+        folder_path: Vec<String>,
     ) -> Self {
         ImportedEndpoint {
             name,
@@ -90,7 +94,7 @@ impl ImportedEndpoint {
             description,
             request,
             examples,
-            folder_hint,
+            folder_path,
         }
     }
 }
@@ -264,7 +268,14 @@ pub fn import_endpoints(text: &str) -> Result<Vec<ImportedEndpoint>, AppError> {
 }
 
 fn map_operation(path: &str, method: HttpMethod, op: &openapiv3::Operation) -> ImportedEndpoint {
-    let folder_hint = op.tags.first().cloned();
+    // tags 是扁平分组，只对应一级文件夹。
+    let folder_path: Vec<String> = op
+        .tags
+        .first()
+        .filter(|s| !s.trim().is_empty())
+        .cloned()
+        .into_iter()
+        .collect();
     let mut params = Vec::new();
     let mut headers = Vec::new();
     let mut path_variables = Vec::new();
@@ -365,7 +376,7 @@ fn map_operation(path: &str, method: HttpMethod, op: &openapiv3::Operation) -> I
             ..Default::default()
         },
         examples,
-        folder_hint,
+        folder_path,
     )
 }
 

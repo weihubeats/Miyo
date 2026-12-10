@@ -1228,7 +1228,7 @@ describe('导入冲突策略（method + path 三选）', () => {
     const req = makeEndpoint('x', 'p-a', 'x').request
     await store.importEndpoints(
       [
-        { name: 'a', method: 'GET', path: '/tagged', request: req, folder_hint: '订单' },
+        { name: 'a', method: 'GET', path: '/tagged', request: req, folder_path: ['订单'] },
         { name: 'b', method: 'GET', path: '/plain', request: req },
       ],
       'duplicate',
@@ -1242,6 +1242,43 @@ describe('导入冲突策略（method + path 三选）', () => {
     expect(backend.savedFolders).toEqual([
       expect.objectContaining({ name: '订单', parent_id: 'f-pay', id: tagged.folder_id }),
     ])
+  })
+
+  /**
+   * 回归（issue #242）：Postman 的 A/B/C 多级目录必须逐级建夹，
+   * 不能在第二级之后拍平。
+   */
+  it('多级分组路径：逐级建夹，同名层级跨接口复用', async () => {
+    const store = useWorkspaceStore()
+    await store.init()
+    const req = makeEndpoint('x', 'p-a', 'x').request
+    const summary = await store.importEndpoints(
+      [
+        { name: 'deep', method: 'GET', path: '/a/b/c/deep', request: req, folder_path: ['A', 'B', 'C'] },
+        { name: 'sibling', method: 'GET', path: '/a/b/leaf', request: req, folder_path: ['A', 'B'] },
+        { name: 'other', method: 'GET', path: '/a/leaf', request: req, folder_path: ['A'] },
+      ],
+      'duplicate',
+    )
+    expect(summary.endpoints).toBe(3)
+
+    const folders = backend.savedFolders
+    const byName = (n: string) => folders.filter((f) => f.name === n)
+    // A / B / C 各建一次：路径前缀复用，不重复建同名夹
+    expect(byName('A')).toHaveLength(1)
+    expect(byName('B')).toHaveLength(1)
+    expect(byName('C')).toHaveLength(1)
+    const a = byName('A')[0]!
+    const b = byName('B')[0]!
+    const c = byName('C')[0]!
+    expect(a.parent_id).toBeNull()
+    expect(b.parent_id).toBe(a.id)
+    expect(c.parent_id).toBe(b.id)
+
+    const list = backend.endpointsByProject.get('p-a')!
+    expect(list.find((e) => e.path === '/a/b/c/deep')!.folder_id).toBe(c.id)
+    expect(list.find((e) => e.path === '/a/b/leaf')!.folder_id).toBe(b.id)
+    expect(list.find((e) => e.path === '/a/leaf')!.folder_id).toBe(a.id)
   })
 })
 

@@ -752,7 +752,8 @@ export interface ImportedEndpoint {
   description: string
   request: RequestSpec
   examples: ImportedExample[]
-  folder_hint: string | null
+  /** 目标文件夹路径（Postman 嵌套目录逐级向前），空数组表示顶层。 */
+  folder_path: string[]
 }
 
 /** 导入解析结果。 */

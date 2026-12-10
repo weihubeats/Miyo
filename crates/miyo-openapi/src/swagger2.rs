@@ -351,12 +351,14 @@ fn map_operation(
         .and_then(|x| x.as_str())
         .unwrap_or("")
         .to_string();
-    let folder_hint = op
+    let folder_path = op
         .get("tags")
         .and_then(|v| v.as_array())
         .and_then(|arr| arr.first())
         .and_then(|x| x.as_str())
-        .map(|x| x.to_string());
+        .filter(|s| !s.trim().is_empty())
+        .map(|x| vec![x.to_string()])
+        .unwrap_or_default();
 
     Some(ImportedEndpoint {
         name,
@@ -372,7 +374,7 @@ fn map_operation(
             ..Default::default()
         },
         examples,
-        folder_hint,
+        folder_path,
     })
 }
 
@@ -431,7 +433,7 @@ mod tests {
         let get = list.iter().find(|e| e.method.to_string() == "GET").unwrap();
         assert_eq!(get.path, "/users/{id}");
         assert_eq!(get.name, "getUser");
-        assert_eq!(get.folder_hint.as_deref(), Some("users"));
+        assert_eq!(get.folder_path, vec!["users".to_string()]);
         assert_eq!(get.request.path_variables.len(), 1);
         assert_eq!(get.request.path_variables[0].key, "id");
         assert_eq!(get.request.params[0].key, "verbose");
