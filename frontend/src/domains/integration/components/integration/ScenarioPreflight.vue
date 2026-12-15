@@ -160,9 +160,10 @@ function ignore(issue: ValidateIssue): void {
 <style scoped>
 .wf-validate {
   flex: none;
-  margin: 0 0 6px;
+  margin: 0;
+  border: 1px solid var(--border);
   border-radius: var(--radius-md);
-  background: var(--bg-panel);
+  background: var(--bg-card);
 }
 
 .wf-validate-head {

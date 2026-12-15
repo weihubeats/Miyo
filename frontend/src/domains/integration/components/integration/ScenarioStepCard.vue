@@ -30,6 +30,7 @@ const props = defineProps<{
   enabled: boolean
   selected: boolean
   checked: boolean
+  selectable?: boolean
   hasError: boolean
   issueCount: number
   collapsed: boolean
@@ -67,10 +68,10 @@ const durationText = computed(() =>
     :class="{
       selected,
       disabled: !enabled,
-      invalid: hasError,
       failed: tone === 'fail',
       batch: parallel,
       collapsed,
+      selectable: selectable || checked,
     }"
     role="button"
     tabindex="0"
@@ -198,10 +199,6 @@ const durationText = computed(() =>
   box-shadow: inset 2px 0 0 var(--accent);
 }
 
-.wf-step.invalid {
-  border-color: var(--danger);
-}
-
 /* 失败态：红左缘 + 淡底，避免大面积红框淹没列表 */
 .wf-step.failed {
   border-color: var(--danger-border);
@@ -220,11 +217,24 @@ const durationText = computed(() =>
 
 .wf-step-check {
   flex: none;
-  width: 13px;
+  width: 0;
   height: 13px;
-  margin: 0;
+  margin: 0 -8px 0 0;
+  opacity: 0;
+  pointer-events: none;
+  overflow: hidden;
   accent-color: var(--accent);
   cursor: pointer;
+  transition: width 0.12s ease, opacity 0.12s ease, margin 0.12s ease;
+}
+
+.wf-step.selectable .wf-step-check,
+.wf-step:hover .wf-step-check,
+.wf-step:focus-within .wf-step-check {
+  width: 13px;
+  margin-right: 0;
+  opacity: 1;
+  pointer-events: auto;
 }
 
 .wf-drag {
@@ -234,6 +244,12 @@ const durationText = computed(() =>
   font-size: var(--fs-2xxs);
   letter-spacing: -2px;
   user-select: none;
+  opacity: 0.25;
+  transition: opacity 0.12s ease;
+}
+
+.wf-step:hover .wf-drag {
+  opacity: 0.85;
 }
 
 .wf-step-index {
@@ -282,10 +298,11 @@ const durationText = computed(() =>
 .wf-step-side {
   flex: none;
   font-size: var(--fs-2xxs);
-  padding: 1px 7px;
-  border-radius: var(--radius-pill);
+  padding: 1px 6px;
+  border-radius: var(--radius-sm);
   background: var(--warning-tint);
   color: var(--warning);
+  opacity: 0.88;
 }
 
 .wf-step-http {
@@ -350,8 +367,8 @@ const durationText = computed(() =>
 
 .wf-badge {
   font-size: var(--fs-2xxs);
-  padding: 1px 7px;
-  border-radius: var(--radius-pill);
+  padding: 1px 6px;
+  border-radius: var(--radius-sm);
   background: var(--bg-hover);
   color: var(--text-3);
   font-family: var(--font-mono);
@@ -411,24 +428,30 @@ const durationText = computed(() =>
 
 .wf-step-issue {
   flex: none;
-  min-width: 16px;
-  height: 16px;
-  padding: 0 4px;
-  border-radius: var(--radius-md);
+  min-width: 18px;
+  height: 18px;
+  padding: 0 5px;
+  border-radius: var(--radius-pill);
+  border: 1px solid transparent;
   background: var(--bg-hover);
   color: var(--text-3);
-  font-size: var(--fs-xxs);
+  font-family: var(--font-mono);
+  font-size: var(--fs-2xxs);
+  font-weight: 600;
   line-height: 16px;
   text-align: center;
 }
 
 .wf-step-issue.err {
-  background: var(--danger);
-  color: var(--text-on-accent);
+  background: var(--danger-tint);
+  color: var(--danger);
+  border-color: var(--danger-border);
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .wf-step-actions {
+  .wf-step-actions,
+  .wf-step-check,
+  .wf-drag {
     transition: none;
   }
 }

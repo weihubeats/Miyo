@@ -76,13 +76,14 @@ const saveStateClass = computed(() => {
         suffix
         @back="emit('back')"
       />
-      <span class="wf-nav-slash" aria-hidden="true">/</span>
+      <span v-if="crumbs?.length" class="wf-nav-slash" aria-hidden="true">/</span>
       <span class="wf-name-box">
         <Icon name="beaker" :size="13" class="wf-name-icon" :title="t('integration.title')" />
         <input
           :value="name"
           class="wf-name"
           type="text"
+          :title="name"
           :placeholder="t('integration.editorNamePh')"
           spellcheck="false"
           @input="emit('update:name', ($event.target as HTMLInputElement).value)"
@@ -103,7 +104,13 @@ const saveStateClass = computed(() => {
       <span class="wf-save-state" :class="saveStateClass" :title="saveStateText">
         <span class="wf-save-dot"></span>{{ saveStateText }}
       </span>
-      <button class="miyo-btn miyo-btn-sm" type="button" :disabled="saving" @click="emit('save')">
+      <button
+        class="miyo-btn miyo-btn-sm"
+        :class="{ 'miyo-btn-ghost': !dirty && !saveError }"
+        type="button"
+        :disabled="saving"
+        @click="emit('save')"
+      >
         <Icon name="save" :size="12" /> {{ t('integration.save') }}
       </button>
       <button
@@ -129,9 +136,9 @@ const saveStateClass = computed(() => {
 .wf-topbar {
   display: flex;
   align-items: center;
-  gap: 14px;
-  min-height: 46px;
-  padding: 6px 14px;
+  gap: 12px;
+  min-height: 40px;
+  padding: 4px 12px;
   border-bottom: 1px solid var(--border);
   background: var(--bg-panel);
 }
@@ -169,9 +176,9 @@ const saveStateClass = computed(() => {
 }
 
 .wf-name {
-  min-width: 120px;
-  max-width: 280px;
-  flex: 0 1 280px;
+  min-width: 140px;
+  max-width: 460px;
+  flex: 1 1 320px;
   border: 1px solid transparent;
   border-radius: var(--radius-sm);
   background: transparent;
@@ -248,20 +255,20 @@ const saveStateClass = computed(() => {
   }
 
   .wf-name {
-    max-width: 180px;
-    flex-basis: 180px;
+    max-width: 240px;
+    flex-basis: 240px;
   }
 }
 
 @media (max-width: 860px) {
   .wf-topbar {
     gap: 8px;
-    padding: 6px 8px;
+    padding: 4px 8px;
   }
 
   .wf-name {
-    max-width: 130px;
-    flex-basis: 130px;
+    max-width: 160px;
+    flex-basis: 160px;
   }
 }
 </style>

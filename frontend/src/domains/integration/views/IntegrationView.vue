@@ -23,6 +23,7 @@ import PageHeader from '@/components/navigation/PageHeader.vue'
 import CustomSelect from '@/components/ui/CustomSelect.vue'
 import Modal from '@/components/ui/Modal.vue'
 import SegmentedControl from '@/components/ui/SegmentedControl.vue'
+import SplitPanes from '@/components/ui/SplitPanes.vue'
 import Icon from '@/components/ui/Icon.vue'
 import { useGoBack } from '@/composables/useGoBack'
 import { useTauriEvent } from '@/composables/useTauriEvent'
@@ -245,6 +246,23 @@ async function restoreFromRoute(): Promise<void> {
   if (scenarioId && runId) store.openScenarioRun(scenarioId, runId)
 }
 
+const TREE_WIDTH_KEY = 'miyo.it-tree-width'
+const treeWidth = ref(((): number => {
+  try {
+    const raw = Number(localStorage.getItem(TREE_WIDTH_KEY))
+    return Number.isFinite(raw) && raw >= 200 ? Math.min(380, raw) : 248
+  } catch {
+    return 248
+  }
+})())
+watch(treeWidth, (w) => {
+  try {
+    localStorage.setItem(TREE_WIDTH_KEY, String(Math.round(w)))
+  } catch {
+    /* 存储不可用：仅本次会话生效 */
+  }
+})
+
 /** 编辑器实例引用：编辑器内返回要经过它的脏数据确认（requestBack）。 */
 const editorRef = ref<InstanceType<typeof WorkflowEditor> | null>(null)
 
@@ -346,7 +364,7 @@ watch(
 </script>
 
 <template>
-  <div class="it-root">
+  <div class="it-root" :class="{ 'it-editing': !!store.activeScenarioId }">
     <!-- 顶栏常驻（列表态 / 编辑态同骨架）：编辑态保留页签与项目选择器，
          环境选择器由工作台头部承载（避免双份）。返回钮编辑态接管为
          「编辑器脏确认 → 回列表」，页签切换同样先过脏确认。 -->
@@ -377,25 +395,36 @@ watch(
       </template>
     </PageHeader>
     <main class="it-body" :class="{ 'it-body-editor': !!store.activeScenarioId }">
-      <!-- 编辑态：左侧业务目录树常驻（点叶子直接切换编辑场景，
+      <!-- 编辑态：左侧业务目录树常驻可拖宽（点叶子直接切换编辑场景，
            对齐接口编辑器「左树 + 右编辑区」布局；:key 强制换场景时重建
            实例——编辑器以 props.scenarioId 一次性捕获场景上下文）。 -->
-      <ScenarioTreePanel
+      <SplitPanes
         v-if="store.activeScenarioId"
-        class="it-editor-tree"
-        :active-scenario-id="store.activeScenarioId"
-        editor
-      />
-      <WorkflowEditor
-        v-if="store.activeScenarioId"
-        ref="editorRef"
-        :key="store.activeScenarioId"
-        class="it-editor-main"
-        :scenario-id="store.activeScenarioId"
-        :back-label="editorBackLabel"
-        :parent-crumbs="editorParentCrumbs"
-        @back="onEditorBack"
-      />
+        v-model:width="treeWidth"
+        class="it-editor-split"
+        :min="200"
+        :max="380"
+        @reset="treeWidth = 248"
+      >
+        <template #first>
+          <ScenarioTreePanel
+            class="it-editor-tree"
+            :active-scenario-id="store.activeScenarioId"
+            editor
+          />
+        </template>
+        <template #second>
+          <WorkflowEditor
+            ref="editorRef"
+            :key="store.activeScenarioId"
+            class="it-editor-main"
+            :scenario-id="store.activeScenarioId"
+            :back-label="editorBackLabel"
+            :parent-crumbs="editorParentCrumbs"
+            @back="onEditorBack"
+          />
+        </template>
+      </SplitPanes>
       <TestSuitePanel v-else-if="listTab === 'suites'" />
       <ExecutionHistoryView v-else-if="listTab === 'history'" />
       <ScenarioLibrary v-else />
@@ -447,21 +476,32 @@ watch(
   overflow: hidden;
 }
 
+/* 编辑态收窄外层顶栏高度，把垂直空间让给工作台 */
+.it-root.it-editing :deep(.miyo-topbar) {
+  height: 38px;
+}
+
 /* 编辑态：必须在 .it-body 之后定义且提高优先级，保证「左树 + 右编辑器」左右并排 */
 .it-body.it-body-editor {
   flex-direction: row;
   align-items: stretch;
 }
 
-/* 编辑态左侧目录树：与列表态同宽，独立纵滚 */
+.it-editor-split {
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+}
+
+/* 编辑态左侧目录树：宽度由 SplitPanes 接管，独立纵滚 */
 .it-editor-tree {
-  flex: none;
-  width: 232px;
+  flex: 1;
+  width: 100%;
+  height: 100%;
   min-height: 0;
   display: flex;
   flex-direction: column;
   overflow: hidden;
-  border-right: 1px solid var(--border);
   background: var(--bg-panel);
 }
 
@@ -475,6 +515,8 @@ watch(
 
 .it-editor-main {
   flex: 1;
+  width: 100%;
+  height: 100%;
   min-width: 0;
   min-height: 0;
   display: flex;
