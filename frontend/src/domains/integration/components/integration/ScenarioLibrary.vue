@@ -526,8 +526,8 @@ function materializeSteps(steps: ScenarioStep[] | undefined): unknown[] {
     .map((st) => {
       if (st.request) {
         const endpoint: Endpoint = {
-          id: st.request.url,
-          project_id: '',
+          id: '00000000-0000-0000-0000-000000000000',
+          project_id: store.projectId || '00000000-0000-0000-0000-000000000000',
           folder_id: null,
           name: st.name || 'step',
           method: st.request.method as Endpoint['method'],
@@ -536,8 +536,8 @@ function materializeSteps(steps: ScenarioStep[] | undefined): unknown[] {
           status: 'developing',
           sort_order: 0,
           request: st.request.spec,
-          created_at: '',
-          updated_at: '',
+          created_at: '1970-01-01T00:00:00Z',
+          updated_at: '1970-01-01T00:00:00Z',
         }
         return {
           endpoint,
@@ -815,7 +815,7 @@ async function onImport(): Promise<void> {
   <div class="lib-root">
     <!-- 左侧：业务目录树（多级文件夹） -->
     <!-- 左侧：业务目录树面板（目录 CRUD / 删除确认 / 拖拽落点内聚） -->
-    <ScenarioTreePanel ref="folderTreeRef" />
+    <ScenarioTreePanel ref="folderTreeRef" editor />
 
     <!-- 右侧：工具栏 + 场景列表 -->
     <div class="lib-content">

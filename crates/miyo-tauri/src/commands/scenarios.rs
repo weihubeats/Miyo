@@ -1974,4 +1974,43 @@ mod ipc_contract_tests {
         assert!(args.scenario_id.is_some());
         assert!(args.stop_on_failure);
     }
+
+    #[test]
+    fn run_scenario_accepts_inline_synthetic_endpoint() {
+        let json = serde_json::json!({
+            "steps": [{
+                "endpoint": {
+                    "id": "00000000-0000-0000-0000-000000000000",
+                    "project_id": "00000000-0000-0000-0000-000000000000",
+                    "folder_id": null,
+                    "name": "查询文章",
+                    "method": "GET",
+                    "path": "https://example.com/posts",
+                    "description": "",
+                    "status": "developing",
+                    "sort_order": 0,
+                    "request": {
+                        "params": [],
+                        "headers": [],
+                        "path_variables": [],
+                        "auth": { "type": "none" },
+                        "body": { "mode": "none" },
+                        "timeout_ms": null,
+                        "follow_redirects": true,
+                        "tests": null
+                    },
+                    "created_at": "1970-01-01T00:00:00Z",
+                    "updated_at": "1970-01-01T00:00:00Z"
+                },
+                "url": "https://example.com/posts",
+                "enabled": true,
+                "extract": [],
+                "assertions": []
+            }]
+        });
+        let args: RunScenarioArgs =
+            serde_json::from_value(json).expect("内联步骤合成 Endpoint 反序列化");
+        assert_eq!(args.steps.len(), 1);
+        assert_eq!(args.steps[0].endpoint.name, "查询文章");
+    }
 }

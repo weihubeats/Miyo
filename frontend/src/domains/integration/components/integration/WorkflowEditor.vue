@@ -165,6 +165,25 @@ watch(draftSnapshot, () => {
   saveError.value = false
 })
 
+// 左侧目录树操作（重命名 / 移动目录 / 收藏）同步当前正在编辑的场景元信息。
+watch(
+  () => store.libraryItems.find((x) => x.id === props.scenarioId),
+  (item) => {
+    if (!item || !scenario.value) return
+    scenario.value.folder_id = item.folder_id ?? null
+    scenario.value.favorite = !!item.favorite
+    if (item.name !== scenario.value.name) {
+      const wasClean = !dirty.value
+      const sameName = name.value === scenario.value.name
+      scenario.value.name = item.name
+      if (sameName) {
+        name.value = item.name
+        if (wasClean) savedBaseline = draftSnapshot()
+      }
+    }
+  },
+)
+
 const scenarioRef = computed(() => (scenario.value ? { id: scenario.value.id, name: scenario.value.name } : null))
 
 /** 所属目录路径（导航栏展示；未分类为空）。 */
@@ -189,19 +208,15 @@ function onNavBack(): void {
   requestBack()
 }
 
-/** 统一导航层级：集成测试 / 目录… /（批次来源）/ 当前场景名（输入框承载）。 */
+/** 统一导航层级：批次来源保留完整前缀；普通编辑态外层顶栏已有「集成测试」，此处仅展示目录层级。 */
 const navCrumbs = computed<NavCrumb[]>(() => {
-  // 默认（直接打开场景）：根节点可点 = 回场景列表；
-  // 批次来源：根节点不可点，避免绕过「返回批次详情」的层级语义。
-  const out: NavCrumb[] = props.parentCrumbs?.length
-    ? [{ label: t('integration.title') }]
-    : [{ label: t('integration.title'), onClick: requestBack }]
   if (props.parentCrumbs?.length) {
-    out.push(...props.parentCrumbs)
-  } else if (folderName.value) {
-    for (const part of folderName.value.split(' / ')) out.push({ label: part })
+    return [{ label: t('integration.title') }, ...props.parentCrumbs]
   }
-  return out
+  if (folderName.value) {
+    return folderName.value.split(' / ').map((part) => ({ label: part }))
+  }
+  return []
 })
 
 /** 主视图切换（全局导航栏中部页签）。 */
@@ -218,10 +233,19 @@ function toggleStepCollapsed(key: string): void {
   collapsedSteps.value = next
 }
 
+const batchMode = ref(false)
 const checkedSteps = ref<Set<string>>(new Set())
 const allStepsChecked = computed(
   () => steps.value.length > 0 && steps.value.every((s) => checkedSteps.value.has(s.key)),
 )
+function toggleBatchMode(): void {
+  if (batchMode.value || checkedSteps.value.size > 0) {
+    batchMode.value = false
+    checkedSteps.value = new Set()
+  } else {
+    batchMode.value = true
+  }
+}
 function toggleStepChecked(key: string, checked: boolean): void {
   const next = new Set(checkedSteps.value)
   if (checked) next.add(key)
@@ -235,6 +259,7 @@ function toggleCheckAll(): void {
 }
 function clearCheckedSteps(): void {
   checkedSteps.value = new Set()
+  batchMode.value = false
 }
 function batchSetEnabled(enabled: boolean): void {
   for (const s of steps.value) {
@@ -286,6 +311,7 @@ function openMoreMenu(e: MouseEvent): void {
     },
     { key: 'export-script', label: t('integration.moreExport'), icon: 'download' },
     { key: 'fullscreen', label: editorFullscreen ? t('integration.moreExitFullscreen') : t('integration.moreFullscreen'), icon: 'maximize-2' },
+    { key: 'delete-scenario', label: t('scenario.delete'), icon: 'trash', danger: true, dividerBefore: true },
   ]
   menuRef.value?.openAt(e.currentTarget as HTMLElement, items)
 }
@@ -344,8 +370,20 @@ function onGlobalKeydown(e: KeyboardEvent): void {
   }
 }
 
-// ---------- 返回列表（脏数据确认） ----------
+// ---------- 返回列表（脏数据确认） / 删除当前场景 ----------
 const confirmBackOpen = ref(false)
+const deleteCurrentConfirmOpen = ref(false)
+
+async function confirmDeleteCurrentScenario(): Promise<void> {
+  const id = props.scenarioId
+  try {
+    await api.deleteScenario(id)
+    deleteCurrentConfirmOpen.value = false
+    store.forgetScenario(id)
+  } catch (err) {
+    toast.error(t('integration.saveFail'), { message: errorText(err) })
+  }
+}
 
 /**
  * 返回场景列表：有未保存修改先弹确认（编辑器返回钮与顶栏返回共用此入口）。
@@ -915,8 +953,8 @@ function lifecycleStepsPayload(phase: 'setup' | 'teardown') {
       if (st.request) {
         return {
           endpoint: {
-            id: st.request.url,
-            project_id: '',
+            id: '00000000-0000-0000-0000-000000000000',
+            project_id: sc.project_id || '00000000-0000-0000-0000-000000000000',
             folder_id: null,
             name: st.name || `${phase}-${i + 1}`,
             method: st.request.method as Endpoint['method'],
@@ -925,8 +963,8 @@ function lifecycleStepsPayload(phase: 'setup' | 'teardown') {
             status: 'developing' as const,
             sort_order: 0,
             request: st.request.spec,
-            created_at: '',
-            updated_at: '',
+            created_at: '1970-01-01T00:00:00Z',
+            updated_at: '1970-01-01T00:00:00Z',
           },
           url: st.request.url,
           enabled: st.enabled,
@@ -958,8 +996,8 @@ function buildOneRunStep(s: EditorStep): BuiltRunStep | null {
       retry: s.retry,
       index: steps.value.indexOf(s),
       endpoint: {
-        id: s.key,
-        project_id: '',
+        id: '00000000-0000-0000-0000-000000000000',
+        project_id: scenario.value?.project_id || '00000000-0000-0000-0000-000000000000',
         folder_id: null,
         name,
         method: s.inline.method as Endpoint['method'],
@@ -968,8 +1006,8 @@ function buildOneRunStep(s: EditorStep): BuiltRunStep | null {
         status: 'developing',
         sort_order: 0,
         request: spec,
-        created_at: '',
-        updated_at: '',
+        created_at: '1970-01-01T00:00:00Z',
+        updated_at: '1970-01-01T00:00:00Z',
       },
       url: s.inline.url,
       enabled: true,
@@ -1678,6 +1716,7 @@ function onMenuSelect(item: MenuItem): void {
     else if (item.key === 'compare') compareOpen.value = true
     else if (item.key === 'export-script') exportScript()
     else if (item.key === 'fullscreen') toggleEditorFullscreen()
+    else if (item.key === 'delete-scenario') deleteCurrentConfirmOpen.value = true
     return
   }
   if (menuContext.value === 'add-step') {
@@ -1855,11 +1894,6 @@ watch(flowCollapsed, (v) => {
     /* 存储不可用：仅本次会话生效 */
   }
 })
-/** 概览校验摘要入口：恢复左栏并展开校验面板。 */
-function expandAndShowValidate(): void {
-  flowCollapsed.value = false
-  validateOpen.value = true
-}
 
 // ---------- 步骤级超时（内联写 spec.timeout_ms；引用式写 overrides.timeout_ms） ----------
 const stepTimeoutText = computed({
@@ -1974,6 +2008,28 @@ function stepTimeoutOf(s: EditorStep): number | null {
           @click="saveAndBack"
         >
           <Icon name="save" :size="12" /> {{ t('integration.backDirtySave') }}
+        </button>
+      </template>
+    </Modal>
+
+    <Modal
+      v-model:open="deleteCurrentConfirmOpen"
+      :title="t('scenario.delete')"
+      width="400px"
+    >
+      <p class="wf-confirm-body">
+        {{ t('integration.confirmDelete', { name: name.trim() || t('integration.newName') }) }}
+      </p>
+      <template #footer>
+        <button class="miyo-btn miyo-btn-sm" type="button" @click="deleteCurrentConfirmOpen = false">
+          {{ t('common.cancel') }}
+        </button>
+        <button
+          class="miyo-btn miyo-btn-sm miyo-btn-danger-solid"
+          type="button"
+          @click="confirmDeleteCurrentScenario"
+        >
+          {{ t('common.delete') }}
         </button>
       </template>
     </Modal>
@@ -2134,7 +2190,7 @@ function stepTimeoutOf(s: EditorStep): number | null {
         <template #first>
       <section class="wf-flow">
         <div class="wf-flow-head">
-          <span class="wf-flow-title">{{ t('integration.libTitle') }}</span>
+          <span class="wf-flow-title">{{ t('integration.flowStepsTitle') }}</span>
           <span class="wf-flow-count">{{ t('integration.libSteps', { n: steps.length }) }}</span>
           <div class="wf-flow-spacer"></div>
           <CustomSelect
@@ -2145,15 +2201,16 @@ function stepTimeoutOf(s: EditorStep): number | null {
             :pop-min-width="150"
             @update:model-value="(v) => (run.execStrategy.value = String(v ?? 'stop'))"
           />
-          <label class="wf-select-all" :title="t('integration.batchSelectAll')">
-            <input
-              type="checkbox"
-              :checked="allStepsChecked"
-              :disabled="!steps.length"
-              @change="toggleCheckAll"
-            >
-            <span>{{ t('integration.libSelectAll') }}</span>
-          </label>
+          <button
+            class="miyo-btn miyo-btn-sm wf-batch-btn"
+            :class="{ active: batchMode || checkedSteps.size > 0 }"
+            type="button"
+            :disabled="!steps.length"
+            :title="t('integration.batchManage')"
+            @click="toggleBatchMode"
+          >
+            <Icon name="check" :size="12" /> {{ t('integration.batchManage') }}
+          </button>
           <button
             class="miyo-btn miyo-btn-sm"
             type="button"
@@ -2183,23 +2240,26 @@ function stepTimeoutOf(s: EditorStep): number | null {
           />
         </div>
 
-        <!-- 批量操作条：勾选步骤后出现（启用 / 禁用 / 复制 / 删除） -->
-        <div v-if="checkedSteps.size" class="wf-batchbar">
+        <!-- 批量操作条：开启批量选择或勾选步骤后出现（全选 / 启用 / 禁用 / 复制 / 删除） -->
+        <div v-if="batchMode || checkedSteps.size" class="wf-batchbar">
           <span class="wf-batchbar-count">{{ t('integration.batchSelected', { n: checkedSteps.size }) }}</span>
-          <button class="miyo-btn miyo-btn-sm" type="button" @click="batchSetEnabled(true)">
+          <button class="miyo-btn miyo-btn-sm" type="button" @click="toggleCheckAll">
+            {{ allStepsChecked ? t('integration.batchClear') : t('integration.batchSelectAll') }}
+          </button>
+          <button class="miyo-btn miyo-btn-sm" type="button" :disabled="!checkedSteps.size" @click="batchSetEnabled(true)">
             {{ t('integration.batchEnable') }}
           </button>
-          <button class="miyo-btn miyo-btn-sm" type="button" @click="batchSetEnabled(false)">
+          <button class="miyo-btn miyo-btn-sm" type="button" :disabled="!checkedSteps.size" @click="batchSetEnabled(false)">
             {{ t('integration.batchDisable') }}
           </button>
-          <button class="miyo-btn miyo-btn-sm" type="button" @click="batchDuplicateSteps">
+          <button class="miyo-btn miyo-btn-sm" type="button" :disabled="!checkedSteps.size" @click="batchDuplicateSteps">
             {{ t('integration.batchDuplicate') }}
           </button>
-          <button class="miyo-btn miyo-btn-sm" type="button" @click="batchRemoveSteps">
+          <button class="miyo-btn miyo-btn-sm" type="button" :disabled="!checkedSteps.size" @click="batchRemoveSteps">
             {{ t('integration.batchDelete') }}
           </button>
-          <button class="miyo-btn miyo-btn-sm" type="button" @click="clearCheckedSteps">
-            {{ t('integration.batchClear') }}
+          <button class="miyo-btn miyo-btn-sm miyo-btn-ghost" type="button" @click="clearCheckedSteps">
+            {{ t('common.cancel') }}
           </button>
         </div>
 
@@ -2277,6 +2337,7 @@ function stepTimeoutOf(s: EditorStep): number | null {
               :enabled="s.enabled"
               :selected="selectedKey === s.key"
               :checked="checkedSteps.has(s.key)"
+              :selectable="batchMode || checkedSteps.size > 0"
               :has-error="stepIssues(i).some((x) => x.severity === 'error')"
               :issue-count="stepIssues(i).length"
               :collapsed="collapsedSteps.has(s.key)"
@@ -2355,7 +2416,13 @@ function stepTimeoutOf(s: EditorStep): number | null {
               :title="t('integration.flowExpand')"
               @click="flowCollapsed = false"
             />
-            <input v-model="selectedStep.name" class="miyo-input wf-detail-name" type="text" :placeholder="t('integration.stepUntitled', { n: steps.indexOf(selectedStep) + 1 })" spellcheck="false" />
+            <input
+              v-model="selectedStep.name"
+              class="miyo-input wf-detail-name"
+              type="text"
+              :placeholder="(selectedStep.kind === 'ref' ? endpointOf(selectedStep)?.name : '') || t('integration.stepUntitled', { n: steps.indexOf(selectedStep) + 1 })"
+              spellcheck="false"
+            />
             <span class="wf-detail-kind">{{ selectedStep.kind === 'inline' ? t('integration.stepKindInline') : t('integration.stepKindRef') }}</span>
             <IconButton name="x" :size="13" :title="t('common.close')" @click="selectStep(null)" />
           </div>
@@ -2856,7 +2923,7 @@ function stepTimeoutOf(s: EditorStep): number | null {
             </div>
           </div>
         </template>
-        <!-- 未选中步骤：场景概览（统计 / 校验入口 / 描述编辑 / 快捷操作） -->
+        <!-- 未选中步骤：场景概览（结构化指标 / 变量链路速览 / 描述编辑 / 时间戳） -->
         <div v-else class="wf-overview">
           <div class="wf-overview-head">
             <IconButton
@@ -2868,24 +2935,52 @@ function stepTimeoutOf(s: EditorStep): number | null {
             />
             <span class="wf-overview-title">{{ t('integration.overviewTitle') }}</span>
           </div>
-          <p class="wf-overview-hint">{{ t('scenario.stepSelect') }}</p>
 
-          <div class="wf-overview-stats">
-            <span class="wf-ov-chip">{{ t('integration.ovSteps', { n: overviewStats.total }) }}</span>
-            <span class="wf-ov-chip ok">{{ t('integration.ovEnabled', { n: overviewStats.enabled }) }}</span>
+          <div class="wf-overview-metrics">
+            <div class="wf-ov-metric">
+              <span class="wf-ov-metric-val num">{{ overviewStats.total }}</span>
+              <span class="wf-ov-metric-lbl">{{ t('integration.ovMetricSteps') }}</span>
+            </div>
+            <div class="wf-ov-metric ok">
+              <span class="wf-ov-metric-val num">{{ overviewStats.enabled }}</span>
+              <span class="wf-ov-metric-lbl">{{ t('integration.ovMetricEnabled') }}</span>
+            </div>
+            <div class="wf-ov-metric">
+              <span class="wf-ov-metric-val num">{{ overviewStats.assert }}</span>
+              <span class="wf-ov-metric-lbl">{{ t('integration.ovMetricAsserts') }}</span>
+            </div>
+          </div>
+
+          <div
+            v-if="overviewStats.condition || overviewStats.loop || overviewStats.extract || overviewStats.datasets || overviewStats.setup || overviewStats.teardown"
+            class="wf-overview-stats"
+          >
             <span v-if="overviewStats.condition" class="wf-ov-chip">{{ t('integration.ovCondition', { n: overviewStats.condition }) }}</span>
             <span v-if="overviewStats.loop" class="wf-ov-chip">{{ t('integration.ovLoop', { n: overviewStats.loop }) }}</span>
             <span v-if="overviewStats.extract" class="wf-ov-chip">{{ t('scenario.stepExtractBadge', { n: overviewStats.extract }) }}</span>
-            <span v-if="overviewStats.assert" class="wf-ov-chip">{{ t('integration.ovAssert', { n: overviewStats.assert }) }}</span>
             <span v-if="overviewStats.datasets" class="wf-ov-chip">{{ t('integration.ovDatasets', { n: overviewStats.datasets }) }}</span>
             <span v-if="overviewStats.setup" class="wf-ov-chip">{{ t('integration.ovSetup', { n: overviewStats.setup }) }}</span>
             <span v-if="overviewStats.teardown" class="wf-ov-chip">{{ t('integration.ovTeardown', { n: overviewStats.teardown }) }}</span>
           </div>
 
-          <!-- 校验摘要：有问题时给出入口（点击展开左栏校验面板） -->
-          <div v-if="issues.length" class="wf-overview-validate" role="button" tabindex="0" @click="expandAndShowValidate" @keydown.enter="expandAndShowValidate">
-            <Icon name="alert-triangle" :size="13" />
-            <span>{{ t('integration.ovValidate', { e: errorCount, w: warnCount }) }}</span>
+          <div v-if="varChain.length" class="wf-overview-vars">
+            <span class="wf-overview-label">{{ t('scenario.varsTitle') }} ({{ varChain.length }})</span>
+            <div class="wf-overview-var-list">
+              <button
+                v-for="item in varChain"
+                :key="item.name"
+                type="button"
+                class="wf-ov-var"
+                :class="{ missing: item.missing, ext: item.external }"
+                :title="item.sources.length ? `${item.name} ← ${item.sources[0]!.stepName}` : item.name"
+                @click="item.sources.length ? locateVarSource(item.name) : undefined"
+              >
+                <span class="wf-ov-var-name">{{ item.name }}</span>
+                <span v-if="item.sources.length" class="wf-ov-var-src">← {{ item.sources[0]!.stepName }}</span>
+                <span v-else-if="item.missing" class="wf-ov-var-src">{{ t('scenario.varUndefinedBadge') }}</span>
+                <span v-else-if="item.external" class="wf-ov-var-src">{{ t('scenario.varsFilterExternal') }}</span>
+              </button>
+            </div>
           </div>
 
           <div class="wf-overview-desc">
@@ -2899,14 +2994,7 @@ function stepTimeoutOf(s: EditorStep): number | null {
             ></textarea>
           </div>
 
-          <div class="wf-overview-actions">
-            <button class="miyo-btn miyo-btn-sm" type="button" @click="addInlineStep()">
-              <Icon name="plus" :size="12" /> {{ t('integration.addStep') }}
-            </button>
-            <button class="miyo-btn miyo-btn-sm" type="button" :disabled="!workspace.endpoints.length" @click="(e) => openEndpointMenu(e.currentTarget as HTMLElement)">
-              <Icon name="file-plus" :size="12" /> {{ t('integration.addFromEndpoint') }}
-            </button>
-          </div>
+          <p class="wf-overview-hint">{{ t('integration.ovHint') }}</p>
 
           <div v-if="overviewCreatedAt" class="wf-overview-times">
             <span>{{ t('integration.ovCreatedAt', { time: overviewCreatedAt }) }}</span>
@@ -3052,17 +3140,31 @@ function stepTimeoutOf(s: EditorStep): number | null {
 
 /* ---- 工作流连线（步骤间的变量流向可视） ---- */
 .wf-step-wrap {
+  position: relative;
   display: flex;
   flex-direction: column;
-  padding-bottom: 4px;
+  padding-bottom: 6px;
+}
+
+.wf-step-wrap::before {
+  content: '';
+  position: absolute;
+  left: 6px;
+  top: -2px;
+  bottom: 0;
+  width: 1px;
+  background: var(--border);
+  pointer-events: none;
 }
 
 .wf-edge {
+  position: relative;
+  z-index: 1;
   display: flex;
   align-items: center;
   gap: 6px;
   min-height: 22px;
-  padding: 2px 0 2px 30px;
+  padding: 2px 0 4px 16px;
   min-width: 0;
 }
 
@@ -3071,11 +3173,7 @@ function stepTimeoutOf(s: EditorStep): number | null {
 }
 
 .wf-edge-line {
-  flex: none;
-  width: 1px;
-  height: 100%;
-  min-height: 14px;
-  background: var(--border-strong);
+  display: none;
 }
 
 /* 虚线段：批内并行 / 入口 */
@@ -3164,10 +3262,6 @@ function stepTimeoutOf(s: EditorStep): number | null {
 /* 批次内的并行步骤：左侧色条标出「同批并发」 */
 .wf-step.batch {
   box-shadow: inset 2px 0 0 var(--accent);
-}
-
-.wf-step.invalid {
-  border-color: var(--danger);
 }
 
 /* 运行失败态：卡片级红左缘 + 危险淡底（区别于校验问题的纯红描边），
@@ -3879,6 +3973,38 @@ function stepTimeoutOf(s: EditorStep): number | null {
   color: var(--text-3);
 }
 
+.wf-overview-metrics {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.wf-ov-metric {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 8px 10px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--bg-panel);
+}
+
+.wf-ov-metric-val {
+  font-size: var(--fs-md);
+  font-weight: 600;
+  color: var(--text-1);
+  line-height: 1.2;
+}
+
+.wf-ov-metric.ok .wf-ov-metric-val {
+  color: var(--success);
+}
+
+.wf-ov-metric-lbl {
+  font-size: var(--fs-2xxs);
+  color: var(--text-3);
+}
+
 .wf-overview-stats {
   display: flex;
   flex-wrap: wrap;
@@ -3894,22 +4020,65 @@ function stepTimeoutOf(s: EditorStep): number | null {
   color: var(--text-2);
 }
 
-.wf-ov-chip.ok {
-  background: var(--success-tint);
-  color: var(--success);
+.wf-overview-vars {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
 }
 
-.wf-overview-validate {
+.wf-overview-var-list {
   display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+
+.wf-ov-var {
+  display: inline-flex;
   align-items: center;
-  gap: 6px;
-  padding: 8px 10px;
+  gap: 5px;
+  max-width: 100%;
+  padding: 2px 7px;
   border: 1px solid var(--border);
-  border-radius: var(--radius-md);
-  background: var(--warning-tint);
-  color: var(--warning);
-  font-size: var(--fs-xs);
+  border-radius: var(--radius-sm);
+  background: var(--bg-panel);
+  color: var(--text-1);
+  font-family: var(--font-mono);
+  font-size: var(--fs-2xxs);
   cursor: pointer;
+}
+
+.wf-ov-var:hover {
+  border-color: var(--accent);
+  background: var(--accent-tint);
+}
+
+.wf-ov-var.ext {
+  color: var(--text-2);
+  cursor: default;
+}
+
+.wf-ov-var.ext:hover {
+  border-color: var(--border);
+  background: var(--bg-panel);
+}
+
+.wf-ov-var.missing {
+  border-color: var(--danger-border);
+  background: var(--danger-tint);
+  color: var(--danger);
+}
+
+.wf-ov-var-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.wf-ov-var-src {
+  color: var(--text-3);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .wf-overview-desc {
@@ -3925,12 +4094,7 @@ function stepTimeoutOf(s: EditorStep): number | null {
 
 .wf-overview-textarea {
   resize: vertical;
-  min-height: 56px;
-}
-
-.wf-overview-actions {
-  display: flex;
-  gap: 8px;
+  min-height: 64px;
 }
 
 .wf-overview-times {
@@ -4013,30 +4177,10 @@ function stepTimeoutOf(s: EditorStep): number | null {
   row-gap: 6px;
 }
 
-.wf-select-all {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  flex: none;
-  padding: 2px 6px;
-  border-radius: var(--radius-sm);
-  font-size: var(--fs-xxs);
-  color: var(--text-2);
-  cursor: pointer;
-  user-select: none;
-}
-
-.wf-select-all:hover {
-  background: var(--bg-hover);
-  color: var(--text-1);
-}
-
-.wf-select-all input {
-  width: 13px;
-  height: 13px;
-  margin: 0;
-  accent-color: var(--accent);
-  cursor: pointer;
+.wf-batch-btn.active {
+  border-color: var(--accent);
+  background: var(--accent-tint);
+  color: var(--accent);
 }
 
 .wf-batchbar {

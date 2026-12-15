@@ -9,7 +9,7 @@
  * - 引用式步骤：只读摘要（方法 / 路径 / 参数计数）+「在调试器中打开」——
  *   配置真源在接口，场景自动跟随接口更新。
  */
-import { computed } from 'vue'
+import { computed, ref } from 'vue'
 import { useLocaleStore } from '@/stores/locale'
 import CustomSelect from '@/components/ui/CustomSelect.vue'
 import Tabs, { type TabItem } from '@/components/ui/Tabs.vue'
@@ -111,8 +111,8 @@ const pseudoEndpoint = computed<Endpoint | null>(() => {
   const s = spec.value
   if (!s || props.kind !== 'inline') return null
   return {
-    id: props.stepKey,
-    project_id: '',
+    id: '00000000-0000-0000-0000-000000000000',
+    project_id: '00000000-0000-0000-0000-000000000000',
     folder_id: null,
     name: '',
     method: (inline.value?.method ?? 'GET') as HttpMethod,
@@ -121,8 +121,8 @@ const pseudoEndpoint = computed<Endpoint | null>(() => {
     status: 'developing',
     sort_order: 0,
     request: s,
-    created_at: '',
-    updated_at: '',
+    created_at: '1970-01-01T00:00:00Z',
+    updated_at: '1970-01-01T00:00:00Z',
   }
 })
 
@@ -183,6 +183,12 @@ function kvBridge(field: 'params' | 'headers') {
 }
 const paramOverrideModel = kvBridge('params')
 const headerOverrideModel = kvBridge('headers')
+
+const ovTab = ref<'params' | 'headers'>('params')
+const ovTabs = computed<TabItem[]>(() => [
+  { key: 'params', label: t('editor.tabParams'), count: paramOverrideModel.value.length || undefined },
+  { key: 'headers', label: t('editor.tabHeaders'), count: headerOverrideModel.value.length || undefined },
+])
 
 /** 空对象归 null（避免落盘空壳）。 */
 function syncOverrides(): void {
@@ -250,24 +256,36 @@ function syncOverrides(): void {
       </div>
     </template>
 
-    <!-- ===== 引用式步骤：摘要 + 参数覆盖编辑 ===== -->
+    <!-- ===== 引用式步骤：紧凑摘要卡片 + 参数覆盖编辑 ===== -->
     <template v-else-if="kind === 'ref'">
       <div v-if="endpoint" class="sre-ref">
-        <div class="sre-row">
-          <span class="sre-method-badge" :class="methodTone(endpoint.method)">{{ endpoint.method }}</span>
-          <code class="sre-ref-path" :title="endpoint.path">{{ endpoint.path }}</code>
-          <span class="sre-ref-tag">{{ t('integration.stepKindRef') }}</span>
+        <div class="sre-ref-card">
+          <div class="sre-ref-head">
+            <span class="sre-method-badge" :class="methodTone(endpoint.method)">{{ endpoint.method }}</span>
+            <code class="sre-ref-path" :title="endpoint.path">{{ endpoint.path }}</code>
+            <button class="miyo-btn miyo-btn-sm sre-goto-btn" type="button" @click="emit('goto-endpoint')">
+              <Icon name="arrow-up-right" :size="12" /> {{ t('integration.stepGotoEndpoint') }}
+            </button>
+          </div>
+          <dl class="sre-ref-grid">
+            <div class="sre-ref-stat">
+              <dt>{{ t('editor.tabParams') }}</dt>
+              <dd class="num">{{ refParams.length }}</dd>
+            </div>
+            <div class="sre-ref-stat">
+              <dt>{{ t('editor.tabHeaders') }}</dt>
+              <dd class="num">{{ refHeaders.length }}</dd>
+            </div>
+            <div class="sre-ref-stat">
+              <dt>{{ t('editor.tabAuth') }}</dt>
+              <dd>{{ endpoint.request.auth.type }}</dd>
+            </div>
+            <div class="sre-ref-stat">
+              <dt>{{ t('editor.tabBody') }}</dt>
+              <dd>{{ endpoint.request.body.mode }}</dd>
+            </div>
+          </dl>
         </div>
-        <dl class="sre-ref-grid">
-          <dt>{{ t('editor.tabParams') }}</dt>
-          <dd>{{ refParams.length }}</dd>
-          <dt>{{ t('editor.tabHeaders') }}</dt>
-          <dd>{{ refHeaders.length }}</dd>
-          <dt>{{ t('editor.tabAuth') }}</dt>
-          <dd>{{ endpoint.request.auth.type }}</dd>
-          <dt>{{ t('editor.tabBody') }}</dt>
-          <dd>{{ endpoint.request.body.mode }}</dd>
-        </dl>
 
         <!-- 参数覆盖：未填写的项沿用接口配置 -->
         <div class="sre-ov">
@@ -285,31 +303,28 @@ function syncOverrides(): void {
               :placeholder="endpoint.path"
             />
           </label>
+          <Tabs v-model="ovTab" :tabs="ovTabs" size="sm" />
           <div class="sre-ov-block">
-            <span class="sre-ov-label">{{ t('editor.tabParams') }}</span>
             <KeyValueTable
+              v-if="ovTab === 'params'"
               v-model="paramOverrideModel"
               show-enable
               :key-placeholder="t('integration.kvKey')"
               :value-placeholder="t('integration.kvValue')"
-              searchable
+              :var-candidates="varCandidates"
+              :searchable="paramOverrideModel.length > 0"
             />
-          </div>
-          <div class="sre-ov-block">
-            <span class="sre-ov-label">{{ t('editor.tabHeaders') }}</span>
             <KeyValueTable
+              v-else
               v-model="headerOverrideModel"
               show-enable
               :key-placeholder="t('integration.kvKey')"
               :value-placeholder="t('integration.kvValue')"
-              searchable
+              :var-candidates="varCandidates"
+              :searchable="headerOverrideModel.length > 0"
             />
           </div>
         </div>
-
-        <button class="miyo-btn miyo-btn-sm" type="button" @click="emit('goto-endpoint')">
-          <Icon name="arrow-up-right" :size="12" /> {{ t('integration.stepGotoEndpoint') }}
-        </button>
       </div>
       <p v-else class="sre-ref-missing">
         <Icon name="alert-triangle" :size="13" /> {{ t('integration.endpointMissing') }}
@@ -378,10 +393,28 @@ function syncOverrides(): void {
 
 /* 引用式步骤摘要 */
 .sre-ref {
+  width: 100%;
   display: flex;
   flex-direction: column;
-  align-items: flex-start;
+  align-items: stretch;
   gap: 10px;
+}
+
+.sre-ref-card {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 8px 10px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--bg-panel);
+}
+
+.sre-ref-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
 }
 
 .sre-ref-path {
@@ -395,37 +428,39 @@ function syncOverrides(): void {
   color: var(--text-1);
 }
 
-.sre-ref-tag {
+.sre-goto-btn {
   flex: none;
-  font-size: var(--fs-2xxs);
-  padding: 1px 8px;
-  border-radius: var(--radius-pill);
-  background: var(--bg-hover);
-  color: var(--text-3);
-}
-
-.sre-ref-hint {
-  margin: 0;
-  font-size: var(--fs-xxs);
-  color: var(--text-3);
 }
 
 .sre-ref-grid {
   display: grid;
-  grid-template-columns: auto 1fr;
-  gap: 4px 12px;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 8px;
   margin: 0;
-  font-size: var(--fs-xxs);
+  padding-top: 8px;
+  border-top: 1px solid var(--border);
+}
+
+.sre-ref-stat {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
 }
 
 .sre-ref-grid dt {
+  font-size: var(--fs-2xxs);
   color: var(--text-3);
 }
 
 .sre-ref-grid dd {
   margin: 0;
   font-family: var(--font-mono);
+  font-size: var(--fs-xs);
   color: var(--text-1);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .sre-ov {
@@ -433,14 +468,14 @@ function syncOverrides(): void {
   display: flex;
   flex-direction: column;
   gap: 8px;
-  border-top: 1px dashed var(--border);
-  padding-top: 10px;
+  padding-top: 2px;
 }
 
 .sre-ov-head {
   display: flex;
+  flex-wrap: wrap;
   align-items: baseline;
-  gap: 8px;
+  gap: 4px 8px;
 }
 
 .sre-ov-title {
@@ -473,7 +508,6 @@ function syncOverrides(): void {
 .sre-ov-block {
   display: flex;
   flex-direction: column;
-  gap: 4px;
 }
 
 .sre-ref-missing {
