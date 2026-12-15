@@ -38,8 +38,8 @@ use uuid::Uuid;
 use miyo_core::model::{
     BodySpec, Endpoint, EndpointStatus, Environment, EnvironmentVariable, Folder, GlobalParam,
     GlobalParamLocation, GraphQLSpec, GrpcSpec, HttpMethod, KeyValue, MockMatchItem, MockRule,
-    Project, RequestExample, RequestSpec, Scenario, ScenarioStep, ScriptsSpec, TestCase,
-    TestCaseStatus,
+    Project, RequestExample, RequestSpec, Scenario, ScenarioFolder, ScenarioStep, ScriptsSpec,
+    TestCase, TestCaseStatus,
 };
 use miyo_core::Result;
 
@@ -1441,6 +1441,16 @@ pm.test('确实打到了改写后的地址', () => {
         RequestSpec::default(),
     );
     repo::save_endpoint(db, &chain_ep).await?;
+    let open_scen_root = scenario_folder(&open_demo, None, "开放演示链路", 0);
+    let open_scen_post_folder = scenario_folder(&open_demo, Some(&open_scen_root), "文章与作者", 0);
+    let open_scen_inline_folder = scenario_folder(&open_demo, Some(&open_scen_root), "内联请求", 1);
+    for sf in [
+        &open_scen_root,
+        &open_scen_post_folder,
+        &open_scen_inline_folder,
+    ] {
+        repo::save_scenario_folder(db, sf).await?;
+    }
     let now = Utc::now();
     let scenario = Scenario {
         setup: Vec::new(),
@@ -1489,7 +1499,7 @@ pm.test('确实打到了改写后的地址', () => {
             },
         ],
         script: None,
-        folder_id: None,
+        folder_id: Some(open_scen_post_folder.id),
         tags: Vec::new(),
         favorite: false,
         created_at: now,
@@ -1624,6 +1634,12 @@ pm.test('确实打到了改写后的地址', () => {
         repo::save_mock_rule(db, &rule).await?;
     }
 
+    let shop_scen_main_folder = scenario_folder(&shop_project, None, "核心下单链路", 0);
+    let shop_scen_flow_folder = scenario_folder(&shop_project, None, "轮询与条件分支", 1);
+    for sf in [&shop_scen_main_folder, &shop_scen_flow_folder] {
+        repo::save_scenario_folder(db, sf).await?;
+    }
+
     let shop_scenario = Scenario {
         setup: Vec::new(),
         teardown: Vec::new(),
@@ -1679,7 +1695,7 @@ pm.test('确实打到了改写后的地址', () => {
             },
         ],
         script: None,
-        folder_id: None,
+        folder_id: Some(shop_scen_main_folder.id),
         tags: Vec::new(),
         favorite: false,
         created_at: now,
@@ -1690,6 +1706,8 @@ pm.test('确实打到了改写后的地址', () => {
     // ---- 集成测试补充场景（2026-11）：覆盖鉴权传递 / 条件分支 / while 轮询 / 内联请求 ----
 
     // ---- 用户服务（Mock 驱动，需启动 Mock 服务后跑 127.0.0.1:4010）----
+    let users_scen_auth_folder = scenario_folder(&users, None, "鉴权与权限", 0);
+    repo::save_scenario_folder(db, &users_scen_auth_folder).await?;
     // 场景 A：鉴权链路 —— 登录提取 token，下一步经 Bearer {{token}} 认证。
     let now = Utc::now();
     let auth_scenario = Scenario {
@@ -1728,7 +1746,7 @@ pm.test('确实打到了改写后的地址', () => {
             },
         ],
         script: None,
-        folder_id: None,
+        folder_id: Some(users_scen_auth_folder.id),
         tags: Vec::new(),
         favorite: false,
         created_at: now,
@@ -1785,7 +1803,7 @@ pm.test('确实打到了改写后的地址', () => {
             },
         ],
         script: None,
-        folder_id: None,
+        folder_id: Some(users_scen_auth_folder.id),
         tags: Vec::new(),
         favorite: false,
         created_at: now,
@@ -1844,7 +1862,7 @@ pm.test('确实打到了改写后的地址', () => {
             },
         ],
         script: None,
-        folder_id: None,
+        folder_id: Some(open_scen_inline_folder.id),
         tags: Vec::new(),
         favorite: false,
         created_at: now,
@@ -1940,7 +1958,7 @@ pm.test('确实打到了改写后的地址', () => {
             },
         ],
         script: None,
-        folder_id: None,
+        folder_id: Some(shop_scen_flow_folder.id),
         tags: Vec::new(),
         favorite: false,
         created_at: now,
@@ -3119,6 +3137,24 @@ fn folder(project: &Project, parent: Option<&Folder>, name: &str) -> Folder {
         parent_id: parent.map(|f| f.id),
         name: name.to_string(),
         sort_order: 0,
+        created_at: now,
+        updated_at: now,
+    }
+}
+
+fn scenario_folder(
+    project: &Project,
+    parent: Option<&ScenarioFolder>,
+    name: &str,
+    sort_order: i64,
+) -> ScenarioFolder {
+    let now = Utc::now();
+    ScenarioFolder {
+        id: Uuid::new_v4(),
+        project_id: project.id,
+        parent_id: parent.map(|f| f.id),
+        name: name.to_string(),
+        sort_order,
         created_at: now,
         updated_at: now,
     }
