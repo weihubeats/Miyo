@@ -89,7 +89,7 @@ reqwest = { version = "0.12", default-features = false, features = [
     "stream",
     "cookies",
     "multipart",
-    "rustls-tls",
+    "native-tls",
 ] }
 
 webbrowser = "1"
