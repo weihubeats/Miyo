@@ -15,12 +15,12 @@
  */
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { invoke } from '@tauri-apps/api/core'
 import PageHeader from '@/components/navigation/PageHeader.vue'
 import { useLocaleStore } from '@/stores/locale'
 import { useToast } from '@/composables/useToast'
 import { usePluginManager } from '@/plugins/manager'
 import { HostRpcBridge } from '@/plugins/host/bridge'
+import { loadPluginEntry } from '@/plugins/host/entryCache'
 import type { RpcOutboundFrame } from '@/plugins/host/protocol'
 import { errorText } from '@/utils/errorText'
 
@@ -30,10 +30,42 @@ const t = useLocaleStore().t
 const toast = useToast()
 const manager = usePluginManager()
 
-const IPC_PREFIX = 'plugin:miyo|'
-
 const pluginId = computed(() => (route.meta?.pluginId as string | undefined) ?? null)
 const entry = computed(() => (pluginId.value ? manager.entries.get(pluginId.value) : undefined))
+const sidecarState = computed(() =>
+  pluginId.value ? manager.sidecarStateOf(pluginId.value) : undefined,
+)
+const sidecarLabel = computed(() => {
+  switch (sidecarState.value?.phase) {
+    case 'running':
+      return t('plugins.host.sidecarRunning')
+    case 'restarting':
+      return t('plugins.host.sidecarRestarting')
+    case 'stopped':
+      return t('plugins.host.sidecarStopped')
+    case 'error':
+      return t('plugins.host.sidecarError')
+    default:
+      return t('plugins.host.sidecarStarting')
+  }
+})
+const sidecarCanRetry = computed(
+  () => sidecarState.value?.phase === 'error' || sidecarState.value?.phase === 'stopped',
+)
+const sidecarRestarting = ref(false)
+
+async function onRestartSidecar(): Promise<void> {
+  const id = pluginId.value
+  if (!id || sidecarRestarting.value) return
+  sidecarRestarting.value = true
+  try {
+    await manager.restartSidecar(id)
+  } catch (e) {
+    toast.error(t('plugins.host.sidecarRestartFailed'), { message: errorText(e) })
+  } finally {
+    sidecarRestarting.value = false
+  }
+}
 
 const htmlUrl = ref<string | null>(null)
 const loadState = ref<'loading' | 'ready' | 'error'>('loading')
@@ -66,11 +98,7 @@ async function loadPlugin(): Promise<void> {
     // 入口文件相对 install_path：走专用收口命令 plugin_read_asset
     //（路径限制在受管目录内 / 拒 symlink / 扩展名白名单），不再经通用
     // read_text_file（任意路径读）。
-    const entryFile = view.manifest.entry ?? 'index.html'
-    const html = await invoke<string>(`${IPC_PREFIX}plugin_read_asset`, {
-      id: view.id,
-      relPath: entryFile,
-    })
+    const html = await loadPluginEntry(view)
     // 会话 nonce：本实例 RPC 桥的绑定标识。blob URL 无法携带 fragment，
     // v1 插件帧不回传（桥对「不携带 n」的帧跳过此项校验，保持兼容）；
     // v2 SDK 起强制回传（见 docs/plugin/SDK.md）。
@@ -124,6 +152,9 @@ function onIframeLoad(): void {
   window.addEventListener('message', onMessage)
 }
 
+/** 当前插件的主路由（iframe 页面对应的路由路径）。 */
+const pluginRoutePath = computed(() => route.path)
+
 watch(
   [() => pluginId.value, () => entry.value?.runtime],
   () => {
@@ -132,9 +163,6 @@ watch(
   },
   { immediate: true },
 )
-
-/** 当前插件的主路由（iframe 页面对应的路由路径）。 */
-const pluginRoutePath = computed(() => route.path)
 
 onBeforeUnmount(disposeBridge)
 </script>
@@ -156,6 +184,30 @@ onBeforeUnmount(disposeBridge)
       </template>
     </PageHeader>
     <main class="ph-body">
+      <div
+        v-if="entry?.view.kind === 'ui-sidecar' && sidecarState"
+        class="ph-sidecar"
+        :class="`phase-${sidecarState.phase}`"
+        role="status"
+      >
+        <span class="ph-sidecar-dot" aria-hidden="true"></span>
+        <span class="ph-sidecar-label">{{ sidecarLabel }}</span>
+        <span v-if="sidecarState.phase === 'running' && sidecarState.pid" class="ph-sidecar-meta">
+          {{ t('plugins.host.sidecarPid') }} {{ sidecarState.pid }}
+        </span>
+        <span v-if="sidecarState.lastError" class="ph-sidecar-error">
+          {{ sidecarState.lastError }}
+        </span>
+        <button
+          v-if="sidecarCanRetry"
+          class="miyo-btn miyo-btn-sm ph-sidecar-retry"
+          type="button"
+          :disabled="sidecarRestarting"
+          @click="onRestartSidecar"
+        >
+          {{ sidecarRestarting ? t('plugins.host.sidecarRestarting') : t('plugins.host.sidecarRetry') }}
+        </button>
+      </div>
       <div v-if="loadState === 'loading'" class="ph-state">{{ t('plugins.host.loading') }}</div>
       <div v-else-if="loadState === 'error'" class="ph-state ph-error" role="alert">
         <p>{{ t('plugins.host.loadFailed') }}</p>
@@ -201,10 +253,71 @@ onBeforeUnmount(disposeBridge)
   flex: 1;
   min-height: 0;
   display: flex;
+  flex-direction: column;
+}
+
+.ph-sidecar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 12px;
+  border-bottom: 1px solid var(--border);
+  background: var(--bg-panel);
+  color: var(--text-2);
+  font-size: var(--fs-xs);
+  min-height: 32px;
+}
+
+.ph-sidecar-dot {
+  width: 7px;
+  height: 7px;
+  flex: 0 0 auto;
+  border-radius: 50%;
+  background: var(--text-3);
+}
+
+.ph-sidecar-label {
+  display: flex;
+  white-space: nowrap;
+  color: var(--text-1);
+}
+
+.ph-sidecar-meta {
+  display: flex;
+  white-space: nowrap;
+  color: var(--text-3);
+}
+
+.ph-sidecar-error {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--danger);
+}
+
+.ph-sidecar-retry {
+  margin-left: auto;
+  flex: 0 0 auto;
+}
+
+.ph-sidecar.phase-running .ph-sidecar-dot {
+  background: var(--success);
+}
+
+.ph-sidecar.phase-starting .ph-sidecar-dot,
+.ph-sidecar.phase-restarting .ph-sidecar-dot {
+  background: var(--warning);
+}
+
+.ph-sidecar.phase-error .ph-sidecar-dot {
+  background: var(--danger);
 }
 
 .ph-frame {
   flex: 1;
+  min-height: 0;
   border: none;
   background: var(--bg-panel);
 }

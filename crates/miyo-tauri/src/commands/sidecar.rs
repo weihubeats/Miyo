@@ -13,7 +13,7 @@
 
 use std::sync::Arc;
 
-use tauri::State;
+use tauri::{Emitter, Manager, State};
 
 use miyo_plugin::manifest::PluginKind;
 use miyo_sidecar::{RestartPolicy, SidecarSpec, SidecarStatus, Supervisor};
@@ -46,7 +46,7 @@ async fn ensure_sidecar_permission(
 }
 
 /// 从 manifest.sidecar 构造启动规格（含平台声明校验 + 可执行文件校验）。
-fn build_spec(row: &repo::PluginRow) -> CommandResult<SidecarSpec> {
+pub(crate) fn build_spec(row: &repo::PluginRow) -> CommandResult<SidecarSpec> {
     let manifest = row
         .manifest()
         .map_err(|e| CommandError::with_code(CommandErrorCode::Internal, e.user_message()))?;
@@ -57,6 +57,13 @@ fn build_spec(row: &repo::PluginRow) -> CommandResult<SidecarSpec> {
         .sidecar
         .as_ref()
         .ok_or_else(|| CommandError::validation("manifest 缺少 sidecar 配置"))?;
+    if sidecar.protocol != miyo_sidecar::SIDECAR_PROTOCOL_VERSION {
+        return Err(CommandError::validation(format!(
+            "sidecar 协议版本不匹配（manifest={}，宿主={}）",
+            sidecar.protocol,
+            miyo_sidecar::SIDECAR_PROTOCOL_VERSION
+        )));
+    }
     // 平台声明校验（未声明 = 全平台）
     if let Some(platforms) = &manifest.platforms {
         let current = if cfg!(target_os = "windows") {
@@ -105,9 +112,29 @@ fn build_spec(row: &repo::PluginRow) -> CommandResult<SidecarSpec> {
         args: vec![],
         working_dir: Some(std::path::PathBuf::from(install_path)),
         max_memory_mb: sidecar.max_memory_mb,
-        extra_env: Vec::new(),
+        extra_env: sidecar_extra_env(&row.id),
         restart_policy: RestartPolicy::parse(sidecar.restart_policy.as_deref().unwrap_or("off")),
     })
+}
+
+/// 向 sidecar 注入宿主数据目录与插件私有数据目录：
+/// - `MIYO_DATA_DIR`：让 sidecar 通过 `miyo-secret` 复用同一把 `master.key`，
+///   加密凭据不与宿主其他秘密分裂；
+/// - `MIYO_PLUGIN_DATA_DIR`：连接配置等插件文件落在插件数据根 `data/` 下，
+///   随插件卸载（keepData=false）一并清理。
+fn sidecar_extra_env(plugin_id: &str) -> Vec<(String, String)> {
+    let data_dir = miyo_storage::db::data_dir();
+    let plugin_data_dir = data_dir.join("plugin-data").join(plugin_id).join("data");
+    vec![
+        (
+            "MIYO_DATA_DIR".to_string(),
+            data_dir.to_string_lossy().into_owned(),
+        ),
+        (
+            "MIYO_PLUGIN_DATA_DIR".to_string(),
+            plugin_data_dir.to_string_lossy().into_owned(),
+        ),
+    ]
 }
 
 /// 启动插件 sidecar（幂等替换；需 runtime.process.start 权限）。
@@ -213,7 +240,9 @@ pub fn build_supervisor(db: sqlx::SqlitePool) -> Arc<Supervisor> {
             });
         }
         fn event(&self, plugin_id: &str, event: &str, payload: serde_json::Value) {
-            // 事件总线前端转发为路线图（tauri emit 注入）；当前如实落日志
+            // 业务事件由 Supervisor 广播，经 spawn_host_event_forwarder 转发到
+            // WebView（miyo:plugin-sidecar-event）；这里不落库，避免消息内容
+            // 进入插件日志。
             tracing::debug!("sidecar 事件（{plugin_id}）：{event} {}", payload);
         }
     }
@@ -226,4 +255,69 @@ pub fn build_supervisor(db: sqlx::SqlitePool) -> Arc<Supervisor> {
         Box::pin(async move { matches!(repo::is_plugin_enabled(&pool, &id).await, Ok(true)) })
     }));
     supervisor
+}
+
+/// 将 Supervisor 生命周期事件与 sidecar evt 业务事件转发到 WebView。
+///
+/// 前端只监听两个通用 Tauri 事件，再按 plugin_id 路由到对应插件的 SDK
+/// 事件总线。转发任务随应用运行时退出；无事件时阻塞在广播接收上。
+pub fn spawn_host_event_forwarder(app: tauri::AppHandle) {
+    let sidecar = app.state::<AppState>().sidecar.clone();
+
+    let lifecycle_app = app.clone();
+    let lifecycle_sidecar = sidecar.clone();
+    tauri::async_runtime::spawn(async move {
+        let mut rx = lifecycle_sidecar.subscribe_lifecycle();
+        loop {
+            match rx.recv().await {
+                Ok(event) => {
+                    let _ = lifecycle_app.emit("miyo:sidecar-lifecycle", &event);
+                }
+                Err(tokio::sync::broadcast::error::RecvError::Lagged(skipped)) => {
+                    tracing::warn!("sidecar 生命周期事件滞后，跳过 {skipped} 条");
+                }
+                Err(tokio::sync::broadcast::error::RecvError::Closed) => break,
+            }
+        }
+    });
+
+    tauri::async_runtime::spawn(async move {
+        let mut rx = sidecar.subscribe_events();
+        loop {
+            match rx.recv().await {
+                Ok(event) => {
+                    let _ = app.emit("miyo:plugin-sidecar-event", &event);
+                }
+                Err(tokio::sync::broadcast::error::RecvError::Lagged(skipped)) => {
+                    tracing::warn!("sidecar 业务事件滞后，跳过 {skipped} 条");
+                }
+                Err(tokio::sync::broadcast::error::RecvError::Closed) => break,
+            }
+        }
+    });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn sidecar_env_injects_data_and_plugin_data_dir() {
+        let env = sidecar_extra_env("com.miyo.kafka");
+        let get = |key: &str| {
+            env.iter()
+                .find(|(k, _)| k == key)
+                .map(|(_, v)| v.clone())
+                .unwrap_or_else(|| panic!("missing env {key}"))
+        };
+        let data_dir = std::path::PathBuf::from(get("MIYO_DATA_DIR"));
+        let plugin_dir = std::path::PathBuf::from(get("MIYO_PLUGIN_DATA_DIR"));
+        assert_eq!(
+            plugin_dir,
+            data_dir
+                .join("plugin-data")
+                .join("com.miyo.kafka")
+                .join("data")
+        );
+    }
 }

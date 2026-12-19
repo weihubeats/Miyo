@@ -70,3 +70,35 @@ stdio 传输：**4 字节小端长度前缀 + UTF-8 JSON 帧**，单帧上限 8 
 
 SDK 侧：`ctx.commands.invoke('plugin_sidecar_start')` → RPC host → 后端门禁
 （granted 快照逐调用查）→ Supervisor。
+
+启动前 `build_spec` 校验 `manifest.sidecar.protocol` 与宿主协议一致，不一致返回校验错误，不拉起进程。
+
+## 长任务与事件模型
+
+`req` 适合短 RPC；长任务（Kafka 消费等）必须是「启动 → 立即返回 task_id → 事件推进 → 独立取消」：
+
+1. `consume_start`（或等价方法）启动后台任务后立即返回 `task_id`，不在请求里等待结束；
+2. 进度 / 批次 / 终止通过 sidecar `evt` 帧推送（如 `task.started` / `consume.batch` / `task.cancelled`）；
+3. `consume_stop` / `task_cancel` 是独立短 RPC，协作式通知任务退出并等待回收，超时强制 abort；
+4. 断连（`disconnect`）按连接取消名下任务；宿主停止 / 停用 / 卸载进程时终止进程组，所有连接与任务随之释放。
+
+Kafka Sidecar 将业务错误放在 `res.ok=true` 的 `res.result` 信封中（`success:false, error:{code,message,retryable}`），
+避免 Supervisor 把协议错误码压平成文本；`res.ok=false` 只用于传输 / 协议级异常。
+
+## 生命周期与业务事件转发
+
+Supervisor 额外维护两个广播通道（`subscribe_lifecycle` / `subscribe_events`），Tauri 装配后经
+`spawn_host_event_forwarder` 转发到 WebView：
+
+| Tauri 事件 | 载荷 | 用途 |
+|---|---|---|
+| `miyo:sidecar-lifecycle` | `started / stopped / crashed / restarting / restart_failed / restart_blocked / abandoned` | 前端展示进程状态、重启退避与放弃恢复错误 |
+| `miyo:plugin-sidecar-event` | `{ plugin_id, event, payload }` | 转发 sidecar `evt` 业务事件到插件事件总线 |
+
+前端 `PluginManager` 监听这两个事件，维护 `sidecarStates` 并在插件 iframe 宿主页 / 管理中心展示；
+同时把业务事件路由到 `${pluginId}:sidecar.event`，插件通过 SDK `events.subscribe('sidecar.event')` 订阅。
+主动停止的 `Stopped` 事件带 pid；`started` 换代后旧进程迟到的 `stopped/crashed` 会被前端按 pid 丢弃，
+不会覆盖新进程状态。
+
+`ui-sidecar` 激活顺序：先 `plugin_sidecar_start`，成功后再注册导航与 iframe；失败则进入 `error` 并回收半激活资源。
+停用 / 卸载时前端先调用 `plugin_sidecar_stop`，后端停用 / 卸载命令再次兜底停止，重启门禁阻止已停用插件被崩溃重启复活。

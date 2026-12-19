@@ -235,6 +235,53 @@ jobs:
         working-directory: frontend/src-tauri
         run: cargo check --release
 
+
+  # Kafka 插件（独立 Cargo workspace + 独立 UI）：三平台单测、Sidecar 协议、
+  # 真实打包冒烟（未签名本地包），防止只在一个平台可构建。
+  kafka-plugin:
+    name: Kafka plugin (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: kafka-${{ matrix.os }}
+          workspaces: plugins/kafka/sidecar
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: plugins/kafka/ui/package-lock.json
+      - name: Install UI dependencies
+        working-directory: plugins/kafka/ui
+        run: npm ci
+      - name: Typecheck, build and check UI
+        working-directory: plugins/kafka/ui
+        run: |
+          npm run typecheck
+          npm run build
+          npm run check
+      - name: Format check (Kafka sidecar)
+        run: cargo fmt --manifest-path plugins/kafka/sidecar/Cargo.toml --check
+      - name: Clippy (Kafka sidecar)
+        run: cargo clippy --manifest-path plugins/kafka/sidecar/Cargo.toml --all-targets -- -D warnings
+      - name: Test (Kafka sidecar, real Kafka tests skip without env)
+        run: cargo test --manifest-path plugins/kafka/sidecar/Cargo.toml
+      - name: Build release sidecar
+        run: cargo build --release --manifest-path plugins/kafka/sidecar/Cargo.toml --bin kafka-sidecar
+      - name: Package smoke (unsigned, native platform)
+        shell: bash
+        run: |
+          rm -rf plugins/kafka/packages
+          bash plugins/kafka/scripts/package.sh --skip-build
+
   issue-no-response:
     name: Issue no-response rules
     runs-on: ubuntu-latest

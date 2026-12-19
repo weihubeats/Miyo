@@ -354,6 +354,81 @@ pub async fn list_plugin_keys(db: &SqlitePool, plugin_id: &str) -> Result<Vec<St
 }
 
 // ---------------------------------------------------------------------------
+// 卸载数据归档（0044_plugin_data_archive）
+// ---------------------------------------------------------------------------
+
+/// 卸载前归档插件私有 KV。
+///
+/// `plugin_data` 会随 `plugins` 行级联删除；卸载勾选「保留插件数据」时，先把
+/// 当前 KV 复制到无外键的 `plugin_data_archive`，重新安装后再还原。同一插件
+/// 重复归档以最后一次为准。
+pub async fn archive_plugin_data(db: &SqlitePool, plugin_id: &str) -> Result<()> {
+    let archived_at = now();
+    let mut tx = db.begin().await.map_err(db_err)?;
+    sqlx::query("DELETE FROM plugin_data_archive WHERE plugin_id = ?")
+        .bind(plugin_id)
+        .execute(&mut *tx)
+        .await
+        .map_err(db_err)?;
+    sqlx::query(
+        "INSERT INTO plugin_data_archive (plugin_id, key, value_json, updated_at, archived_at) \
+         SELECT plugin_id, key, value_json, updated_at, ? \
+         FROM plugin_data WHERE plugin_id = ?",
+    )
+    .bind(&archived_at)
+    .bind(plugin_id)
+    .execute(&mut *tx)
+    .await
+    .map_err(db_err)?;
+    tx.commit().await.map_err(db_err)?;
+    Ok(())
+}
+
+/// 安装后还原归档的插件私有 KV；没有归档时返回 `false`。
+///
+/// 还原使用 `DO NOTHING`，避免覆盖安装流程中可能已经写入的新数据。
+pub async fn restore_archived_plugin_data(db: &SqlitePool, plugin_id: &str) -> Result<bool> {
+    let mut tx = db.begin().await.map_err(db_err)?;
+    let (count,): (i64,) =
+        sqlx::query_as("SELECT COUNT(*) FROM plugin_data_archive WHERE plugin_id = ?")
+            .bind(plugin_id)
+            .fetch_one(&mut *tx)
+            .await
+            .map_err(db_err)?;
+    if count == 0 {
+        tx.commit().await.map_err(db_err)?;
+        return Ok(false);
+    }
+    sqlx::query(
+        "INSERT INTO plugin_data (plugin_id, key, value_json, updated_at) \
+         SELECT plugin_id, key, value_json, updated_at FROM plugin_data_archive \
+         WHERE plugin_id = ? \
+         ON CONFLICT(plugin_id, key) DO NOTHING",
+    )
+    .bind(plugin_id)
+    .execute(&mut *tx)
+    .await
+    .map_err(db_err)?;
+    sqlx::query("DELETE FROM plugin_data_archive WHERE plugin_id = ?")
+        .bind(plugin_id)
+        .execute(&mut *tx)
+        .await
+        .map_err(db_err)?;
+    tx.commit().await.map_err(db_err)?;
+    Ok(true)
+}
+
+/// 清除某插件的归档 KV（卸载「不保留数据」时调用）。
+pub async fn delete_plugin_data_archive(db: &SqlitePool, plugin_id: &str) -> Result<()> {
+    sqlx::query("DELETE FROM plugin_data_archive WHERE plugin_id = ?")
+        .bind(plugin_id)
+        .execute(db)
+        .await
+        .map_err(db_err)?;
+    Ok(())
+}
+
+// ---------------------------------------------------------------------------
 // 插件日志（plugin_logs）
 // ---------------------------------------------------------------------------
 
@@ -811,6 +886,82 @@ mod tests {
         delete_plugin(&db, &a.id).await.unwrap();
         // 级联清理：A 的数据随卸载消失。
         assert!(get_plugin_data(&db, &a.id, "favorite").await.is_err());
+    }
+
+    #[tokio::test]
+    async fn plugin_data_archive_survives_uninstall_and_restores() {
+        let db = test_pool().await;
+        let m = demo_manifest();
+        insert_plugin(&db, &m.id, &m, "local", None, false, &[], None)
+            .await
+            .unwrap();
+        set_plugin_data(&db, &m.id, "theme", r#""light""#)
+            .await
+            .unwrap();
+        set_plugin_data(&db, &m.id, "maxMessages", "2000")
+            .await
+            .unwrap();
+
+        archive_plugin_data(&db, &m.id).await.unwrap();
+        assert_eq!(
+            get_plugin_data(&db, &m.id, "theme")
+                .await
+                .unwrap()
+                .as_deref(),
+            Some(r#""light""#)
+        );
+        // 模拟卸载：插件行与 plugin_data 一并删除，归档不受影响。
+        delete_plugin(&db, &m.id).await.unwrap();
+        assert!(get_plugin_data(&db, &m.id, "theme").await.is_err());
+        let (archived,): (i64,) =
+            sqlx::query_as("SELECT COUNT(*) FROM plugin_data_archive WHERE plugin_id = ?")
+                .bind(&m.id)
+                .fetch_one(&db)
+                .await
+                .unwrap();
+        assert_eq!(archived, 2);
+
+        // 重新安装同一插件后还原。
+        insert_plugin(&db, &m.id, &m, "local", None, false, &[], None)
+            .await
+            .unwrap();
+        assert!(restore_archived_plugin_data(&db, &m.id).await.unwrap());
+        assert_eq!(
+            get_plugin_data(&db, &m.id, "theme")
+                .await
+                .unwrap()
+                .as_deref(),
+            Some(r#""light""#)
+        );
+        assert_eq!(
+            get_plugin_data(&db, &m.id, "maxMessages")
+                .await
+                .unwrap()
+                .as_deref(),
+            Some("2000")
+        );
+        // 归档在还原后消费掉，不会在下一次安装时再次覆盖新数据。
+        assert!(!restore_archived_plugin_data(&db, &m.id).await.unwrap());
+    }
+
+    #[tokio::test]
+    async fn plugin_data_archive_can_be_discarded() {
+        let db = test_pool().await;
+        let m = demo_manifest();
+        insert_plugin(&db, &m.id, &m, "local", None, false, &[], None)
+            .await
+            .unwrap();
+        set_plugin_data(&db, &m.id, "k", "1").await.unwrap();
+        archive_plugin_data(&db, &m.id).await.unwrap();
+        delete_plugin(&db, &m.id).await.unwrap();
+
+        // 卸载「不保留数据」时清除归档。
+        delete_plugin_data_archive(&db, &m.id).await.unwrap();
+        insert_plugin(&db, &m.id, &m, "local", None, false, &[], None)
+            .await
+            .unwrap();
+        assert!(!restore_archived_plugin_data(&db, &m.id).await.unwrap());
+        assert_eq!(get_plugin_data(&db, &m.id, "k").await.unwrap(), None);
     }
 
     #[tokio::test]

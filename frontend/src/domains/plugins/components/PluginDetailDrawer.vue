@@ -89,6 +89,23 @@ interface SidecarStatusView {
   restarts_last_hour: number
 }
 const sidecarStatus = ref<SidecarStatusView | null>(null)
+const sidecarRuntime = computed(() =>
+  props.pluginId ? manager.sidecarStateOf(props.pluginId) : undefined,
+)
+const sidecarPhaseLabel = computed(() => {
+  switch (sidecarRuntime.value?.phase) {
+    case 'running':
+      return t('plugins.host.sidecarRunning')
+    case 'restarting':
+      return t('plugins.host.sidecarRestarting')
+    case 'stopped':
+      return t('plugins.host.sidecarStopped')
+    case 'error':
+      return t('plugins.host.sidecarError')
+    default:
+      return t('plugins.host.sidecarStarting')
+  }
+})
 
 interface PluginVersionRow {
   version: string
@@ -414,6 +431,10 @@ function navRouteOf(item: PluginNavItem): string {
         <!-- Sidecar 运行状态（ui-sidecar 形态） -->
         <template v-if="view.kind === 'ui-sidecar'">
           <div class="pd-sub">{{ t('plugins.sidecarSection') }}</div>
+          <p v-if="sidecarRuntime" class="pd-sidecar-state" :class="`phase-${sidecarRuntime.phase}`">
+            {{ sidecarPhaseLabel }}
+            <span v-if="sidecarRuntime.lastError"> · {{ sidecarRuntime.lastError }}</span>
+          </p>
           <dl v-if="sidecarStatus" class="pd-kv">
             <dt>{{ t('plugins.sidecarPid') }}</dt>
             <dd class="pd-mono">{{ sidecarStatus.pid }}</dd>
@@ -739,5 +760,19 @@ function navRouteOf(item: PluginNavItem): string {
   font-size: var(--fs-xs);
   color: var(--text-3);
   padding: 4px 0;
+}
+
+.pd-sidecar-state {
+  margin: 0 0 8px;
+  font-size: var(--fs-xs);
+  color: var(--text-2);
+}
+
+.pd-sidecar-state.phase-running {
+  color: var(--success);
+}
+
+.pd-sidecar-state.phase-error {
+  color: var(--danger);
 }
 </style>

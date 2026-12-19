@@ -397,6 +397,20 @@ pub(crate) async fn install_package_bytes(
     .await
 }
 
+/// 安装落库后恢复上次卸载保留的 KV。
+///
+/// 还原失败时撤销刚插入的安装记录，避免出现「命令失败但插件已装」的半状态。
+async fn restore_plugin_data_after_install(
+    db: &sqlx::SqlitePool,
+    plugin_id: &str,
+) -> CommandResult<()> {
+    if let Err(err) = repo::restore_archived_plugin_data(db, plugin_id).await {
+        let _ = repo::delete_plugin(db, plugin_id).await;
+        return Err(command_err(err));
+    }
+    Ok(())
+}
+
 /// 安装收尾（共享）：已装检查 / 落库 / 全文件校验结果 / 审计。
 async fn install_final(
     db: &sqlx::SqlitePool,
@@ -437,6 +451,7 @@ async fn install_final(
         install_path.as_deref(),
     )
     .await?;
+    restore_plugin_data_after_install(db, &info.manifest.id).await?;
     if info.files_verified.is_some() {
         repo::set_files_verified(db, &info.manifest.id, true).await?;
     }
@@ -482,6 +497,7 @@ pub async fn plugin_install_builtin(
         None,
     )
     .await?;
+    restore_plugin_data_after_install(&state.db, &manifest.id).await?;
     audit(
         &state.db,
         &manifest.id,
@@ -662,18 +678,34 @@ pub(crate) async fn update_impl(
         sidecar.stop(&row.id).await?;
     }
 
-    // 原子换入：旧目录 → 备份；staging → dest；任何一步失败整体回位
+    // 原子换入：旧目录 → 备份；staging → dest；任何一步失败整体回位。
+    // 连续升级时上一轮的 `.rollback-<id>` 已存在，必须先移开，否则
+    // rename(dest → backup) 在 Unix 返回 ENOTEMPTY、在 Windows 直接失败。
+    let discarded_backup = root.join(format!(".discard-{}", uuid::Uuid::new_v4().simple()));
     let swap = || -> CommandResult<()> {
-        if dest.exists() {
-            std::fs::rename(&dest, &backup)
+        let had_previous_backup = backup.exists();
+        if had_previous_backup {
+            std::fs::rename(&backup, &discarded_backup)
                 .map_err(|e| CommandError::with_code(CommandErrorCode::Io, e.to_string()))?;
+        }
+        if dest.exists() {
+            if let Err(e) = std::fs::rename(&dest, &backup) {
+                if had_previous_backup && !backup.exists() {
+                    let _ = std::fs::rename(&discarded_backup, &backup);
+                }
+                return Err(CommandError::with_code(CommandErrorCode::Io, e.to_string()));
+            }
         }
         if let Err(e) = std::fs::rename(&staging, &dest) {
             if backup.exists() {
                 let _ = std::fs::rename(&backup, &dest);
             }
+            if had_previous_backup && discarded_backup.exists() {
+                let _ = std::fs::rename(&discarded_backup, &backup);
+            }
             return Err(CommandError::with_code(CommandErrorCode::Io, e.to_string()));
         }
+        let _ = std::fs::remove_dir_all(&discarded_backup);
         Ok(())
     };
     if let Err(e) = swap() {
@@ -868,7 +900,8 @@ fn cleanup_stale_staging_with_age(root: &std::path::Path, max_age: std::time::Du
     if let Ok(entries) = std::fs::read_dir(root) {
         for entry in entries.flatten() {
             let name = entry.file_name();
-            if !name.to_string_lossy().starts_with(".staging-") {
+            let name = name.to_string_lossy();
+            if !(name.starts_with(".staging-") || name.starts_with(".discard-")) {
                 continue;
             }
             let stale = entry
@@ -883,10 +916,29 @@ fn cleanup_stale_staging_with_age(root: &std::path::Path, max_age: std::time::Du
     }
 }
 
+/// 卸载前处理插件私有 KV：保留则归档，不保留则清除旧归档。
+async fn prepare_plugin_uninstall_data(
+    db: &sqlx::SqlitePool,
+    id: &str,
+    keep_data: bool,
+) -> CommandResult<()> {
+    if keep_data {
+        repo::archive_plugin_data(db, id)
+            .await
+            .map_err(command_err)?;
+    } else {
+        repo::delete_plugin_data_archive(db, id)
+            .await
+            .map_err(command_err)?;
+    }
+    Ok(())
+}
+
+/// 卸载插件（删除 plugins 行、级联清理 plugin_data；本地包目录一并删除；会话吊销）。
 ///
 /// `keep_data`：true（缺省）= 保留插件用户数据（plugin-data 目录 / java 项目
-/// 与历史 / 组件 jar）；false = 连同用户数据一并清除（确认弹窗勾选控制）。
-/// 卸载插件（级联清理私有存储；本地包目录一并删除；会话吊销）。
+/// 与历史 / 组件 jar / 私有 KV 归档）；false = 连同用户数据一并清除
+/// （确认弹窗勾选控制）。
 #[tauri::command(rename_all = "camelCase")]
 pub async fn plugin_uninstall(
     state: State<'_, AppState>,
@@ -903,16 +955,13 @@ pub async fn plugin_uninstall(
     if row.state == STATE_ENABLED {
         repo::set_plugin_state(&state.db, &id, STATE_INSTALLED, None).await?;
     }
+    // 私有 KV 随 plugins 行级联删除：先归档再删行。归档失败时中止卸载，
+    // 此时状态已回 installed，插件目录与存储仍在，可重试。
+    prepare_plugin_uninstall_data(&state.db, &id, keep_data).await?;
     audit(&state.db, &id, &format!("uninstall v{}", row.version)).await;
-    // 删除本地包目录：仅允许删除受管目录内的内容（install_path 可能指向开发目录）。
-    if let Some(path) = &row.install_path {
-        let root = plugins_root();
-        if let Ok(p) = std::path::PathBuf::from(path).canonicalize() {
-            if p.starts_with(&root) {
-                let _ = std::fs::remove_dir_all(p);
-            }
-        }
-    }
+    // 删除本地包目录与更新留下的回滚备份：仅允许删除受管目录内的内容
+    //（install_path 可能指向开发目录；符号链接解析后越界则跳过）。
+    remove_plugin_managed_dirs(&plugins_root(), &row.id, row.install_path.as_deref());
     repo::delete_plugin(&state.db, &id).await?;
     // 数据清理：版本历史（审计与插件日志按既有口径保留）+ 全部在途会话
     let _ = repo::delete_plugin_versions(&state.db, &id).await;
@@ -923,6 +972,29 @@ pub async fn plugin_uninstall(
     }
     let _ = app; // 预留：卸载后 emit 事件
     Ok(())
+}
+
+/// 删除某个插件的受管安装目录与更新回滚备份。
+///
+/// 只删除 `plugins_root` 内、解析符号链接后仍位于受管根下的目录；卸载
+/// 必须清掉 `.rollback-<id>`，否则升级过的插件卸载后仍残留旧版本文件与
+/// Sidecar 二进制。`keep_data` 决定的是用户数据，不影响这里的运行时文件。
+fn remove_plugin_managed_dirs(root: &std::path::Path, id: &str, install_path: Option<&str>) {
+    let Ok(root_canon) = root.canonicalize() else {
+        return;
+    };
+    let mut candidates = vec![root.join(id), root.join(format!(".rollback-{id}"))];
+    if let Some(path) = install_path {
+        candidates.push(std::path::PathBuf::from(path));
+    }
+    for path in candidates {
+        let Ok(canon) = path.canonicalize() else {
+            continue;
+        };
+        if canon != root_canon && canon.starts_with(&root_canon) && canon.is_dir() {
+            let _ = std::fs::remove_dir_all(canon);
+        }
+    }
 }
 
 /// per-plugin 文件数据根：`{data_dir}/plugin-data/<id>/{data,cache,tmp}`。
@@ -1775,9 +1847,111 @@ mod tests {
         assert_eq!(state_name("other"), "unknown");
     }
 
+    #[tokio::test]
+    async fn uninstall_keep_data_archives_kv_and_restores_on_install() {
+        let (_dir, db) = test_db().await;
+        let m = PluginManifest::parse(
+            r#"{"id":"com.e2e.keepdata","name":"Keep","description":"数据保留测试",
+                "version":"0.1.0","authors":["t"],"kind":"ui","entry":"index.html",
+                "min_app_version":"0.0.60","sdk_version":1,"permissions":["std.storage"]}"#
+                .as_bytes(),
+        )
+        .unwrap();
+        let granted = vec!["std.storage".to_string()];
+        repo::insert_plugin(&db, &m.id, &m, "local", None, false, &granted, None)
+            .await
+            .unwrap();
+        repo::set_plugin_data(&db, &m.id, "kafka.settings.v1", r#"{"theme":"dark"}"#)
+            .await
+            .unwrap();
+
+        // 保留数据卸载：行级联删除 KV，但归档在重新安装后恢复。
+        prepare_plugin_uninstall_data(&db, &m.id, true)
+            .await
+            .unwrap();
+        repo::delete_plugin(&db, &m.id).await.unwrap();
+        repo::insert_plugin(&db, &m.id, &m, "local", None, false, &granted, None)
+            .await
+            .unwrap();
+        restore_plugin_data_after_install(&db, &m.id).await.unwrap();
+        assert_eq!(
+            repo::get_plugin_data(&db, &m.id, "kafka.settings.v1")
+                .await
+                .unwrap()
+                .as_deref(),
+            Some(r#"{"theme":"dark"}"#)
+        );
+
+        // 不保留数据卸载：旧归档被清除，重新安装不会带回 KV。
+        prepare_plugin_uninstall_data(&db, &m.id, false)
+            .await
+            .unwrap();
+        repo::delete_plugin(&db, &m.id).await.unwrap();
+        repo::insert_plugin(&db, &m.id, &m, "local", None, false, &granted, None)
+            .await
+            .unwrap();
+        restore_plugin_data_after_install(&db, &m.id).await.unwrap();
+        assert_eq!(
+            repo::get_plugin_data(&db, &m.id, "kafka.settings.v1")
+                .await
+                .unwrap(),
+            None
+        );
+    }
+
+    #[tokio::test]
+    async fn kafka_ui_sidecar_package_installs_and_toggles() {
+        let (_dir, db) = test_db().await;
+        let id = "com.e2e.kafka.sidecar";
+        let manifest =
+            include_str!("../../../../plugins/kafka/manifest.json").replace("com.miyo.kafka", id);
+        let entry = include_bytes!("../../../../plugins/kafka/index.html");
+        // 复用真实打包形态（条目带 ./ 前缀），验证内置检视路径能接受它。
+        // sidecar 二进制在单测中只验证打包/安装布局，不启动。
+        let package = build_tar_gz(&[
+            ("./manifest.json", manifest.as_bytes()),
+            ("./index.html", entry),
+            ("./bin/kafka-sidecar", b"fake-sidecar"),
+        ]);
+
+        let dest = plugins_root().join(id);
+        let _ = std::fs::remove_dir_all(&dest);
+        let view = install_package_bytes(&db, &package, true, "0.0.85", "local")
+            .await
+            .unwrap();
+        assert_eq!(view.id, id);
+        assert_eq!(view.kind, "ui-sidecar");
+        assert_eq!(view.state, "installed");
+        assert!(dest.join("index.html").exists());
+        assert!(dest.join("manifest.json").exists());
+        assert!(dest.join("bin/kafka-sidecar").exists());
+
+        // 启用/禁用只改变生命周期状态；sidecar 启停由 Supervisor 命令覆盖，
+        // 本用例不拉起真实进程。
+        repo::set_plugin_state(&db, id, STATE_ENABLED, None)
+            .await
+            .unwrap();
+        assert_eq!(
+            repo::require_plugin(&db, id).await.unwrap().state,
+            STATE_ENABLED
+        );
+        repo::set_plugin_state(&db, id, STATE_INSTALLED, None)
+            .await
+            .unwrap();
+        assert_eq!(
+            repo::require_plugin(&db, id).await.unwrap().state,
+            STATE_INSTALLED
+        );
+
+        repo::delete_plugin(&db, id).await.unwrap();
+        let _ = std::fs::remove_dir_all(&dest);
+    }
+
     // ---------------- 更新 / 回滚 E2E（真实 .miyo 包，非 mock） ----------------
 
     use crate::sessions::PluginSessions;
+    use miyo_sidecar::RestartPolicy;
+    use std::sync::Arc;
 
     /// 构造内存 tar.gz（与 miyo-plugin package.rs 测试同法）。
     fn build_tar_gz(entries: &[(&str, &[u8])]) -> Vec<u8> {
@@ -1916,6 +2090,210 @@ mod tests {
         let _ = std::fs::remove_dir_all(plugins_root().join("com.e2e.upd"));
     }
 
+    #[tokio::test]
+    async fn repeated_updates_keep_latest_previous_version_for_rollback() {
+        let (_dir, db) = test_db().await;
+        let sessions = PluginSessions::new();
+        let sidecar = miyo_sidecar::Supervisor::new(std::sync::Arc::new(miyo_sidecar::NoopSink));
+        let pkg_dir = tempfile::tempdir().unwrap();
+        // 独立插件 ID：测试并行时避免与其他 update/rollback 用例共享目录。
+        let id = "com.e2e.repeat";
+
+        let v1 = build_package_for(id, "1.0.0", b"<html>v1</html>");
+        let p1 = pkg_dir.path().join("v1.miyo");
+        std::fs::write(&p1, &v1).unwrap();
+        install_impl(&db, &sessions, &p1, true, "0.0.60")
+            .await
+            .unwrap();
+
+        for (version, html) in [
+            ("2.0.0", b"<html>v2</html>".as_slice()),
+            ("3.0.0", b"<html>v3</html>".as_slice()),
+        ] {
+            let package = build_package_for(id, version, html);
+            let path = pkg_dir.path().join(format!("v{version}.miyo"));
+            std::fs::write(&path, &package).unwrap();
+            let view = update_impl(&db, &sessions, &sidecar, &path, true, "0.0.60")
+                .await
+                .unwrap();
+            assert_eq!(view.version, version);
+        }
+        // 连续升级后备份是上一版 v2（而不是因旧备份存在而更新失败）。
+        let backup = plugins_root().join(format!(".rollback-{id}"));
+        assert!(backup.is_dir());
+        assert_eq!(
+            std::fs::read(backup.join("index.html")).unwrap(),
+            b"<html>v2</html>"
+        );
+        let no_discard = std::fs::read_dir(plugins_root())
+            .unwrap()
+            .flatten()
+            .all(|entry| !entry.file_name().to_string_lossy().starts_with(".discard-"));
+        assert!(no_discard, "升级成功后的临时旧备份应被清理");
+        let view = rollback_impl(&db, &sessions, &sidecar, id).await.unwrap();
+        assert_eq!(view.version, "2.0.0");
+        assert_eq!(
+            std::fs::read(plugins_root().join(format!("{id}/index.html"))).unwrap(),
+            b"<html>v2</html>"
+        );
+        let _ = std::fs::remove_dir_all(plugins_root().join(id));
+    }
+
+    #[test]
+    fn uninstall_cleanup_removes_install_and_rollback_only_inside_root() {
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path().join("plugins");
+        let outside = tmp.path().join("outside");
+        let id = "com.e2e.cleanup";
+        std::fs::create_dir_all(root.join(id).join("bin")).unwrap();
+        std::fs::create_dir_all(root.join(format!(".rollback-{id}")).join("bin")).unwrap();
+        std::fs::create_dir_all(root.join("com.e2e.other")).unwrap();
+        std::fs::create_dir_all(&outside).unwrap();
+        std::fs::write(root.join(id).join("bin/kafka-sidecar"), b"old").unwrap();
+        std::fs::write(outside.join("keep.txt"), b"keep").unwrap();
+
+        remove_plugin_managed_dirs(&root, id, None);
+        assert!(!root.join(id).exists());
+        assert!(!root.join(format!(".rollback-{id}")).exists());
+        assert!(
+            root.join("com.e2e.other").exists(),
+            "其他插件目录不得被误删"
+        );
+        assert!(outside.join("keep.txt").exists());
+
+        // 符号链接指向受管根之外时，卸载不得跟随删除外部目录。
+        #[cfg(unix)]
+        {
+            std::os::unix::fs::symlink(&outside, root.join("com.e2e.link")).unwrap();
+            remove_plugin_managed_dirs(&root, "com.e2e.link", None);
+            assert!(outside.join("keep.txt").exists());
+        }
+    }
+
+    /// 真实发布包（`MIYO_KAFKA_REAL_PACKAGE` 指向 `.miyo`）的宿主级生命周期验收：
+    /// 走真实 install_impl 校验 / 解包 / 落库，用真实 `build_spec` 启动包内 Sidecar，
+    /// 完成协议握手、`health` 查询与主动停止。测试进程需把 `MIYO_DATA_DIR` 指向
+    /// 隔离目录，避免触碰开发数据目录。
+    #[tokio::test]
+    async fn kafka_real_package_sidecar_handshakes_and_reports_health() {
+        let Ok(package) = std::env::var("MIYO_KAFKA_REAL_PACKAGE") else {
+            eprintln!("跳过真实 Kafka 包 Sidecar 启动验收：未设置 MIYO_KAFKA_REAL_PACKAGE");
+            return;
+        };
+        let (_dir, db) = test_db().await;
+        let sessions = PluginSessions::new();
+        let view = install_impl(
+            &db,
+            &sessions,
+            std::path::Path::new(&package),
+            true,
+            "0.0.85",
+        )
+        .await
+        .unwrap();
+        assert_eq!(view.id, "com.miyo.kafka");
+        let row = repo::require_plugin(&db, "com.miyo.kafka").await.unwrap();
+        let spec = crate::commands::sidecar::build_spec(&row).unwrap();
+        assert_eq!(spec.plugin_id, "com.miyo.kafka");
+        assert!(
+            spec.executable.is_file(),
+            "包内 Sidecar 应存在：{:?}",
+            spec.executable
+        );
+        assert_eq!(spec.restart_policy, RestartPolicy::OnCrash);
+
+        let supervisor = Arc::new(miyo_sidecar::Supervisor::new(Arc::new(
+            miyo_sidecar::NoopSink,
+        )));
+        supervisor.start(spec).await.unwrap();
+        let health = supervisor
+            .request(
+                "com.miyo.kafka",
+                "health",
+                serde_json::json!({}),
+                std::time::Duration::from_secs(10),
+            )
+            .await
+            .unwrap();
+        assert_eq!(health["success"], true, "{health}");
+        assert_eq!(health["data"]["protocol_version"], 1);
+        assert_eq!(health["data"]["backend"], "rdkafka");
+        assert_eq!(health["data"]["real_kafka"], true);
+        assert!(health["data"]["config_store_error"].is_null());
+
+        supervisor.stop("com.miyo.kafka").await.unwrap();
+        assert!(supervisor.status().await.is_empty());
+        let _ = std::fs::remove_dir_all(plugins_root().join("com.miyo.kafka"));
+    }
+
+    #[tokio::test]
+    async fn kafka_sidecar_package_update_and_rollback_replace_binary() {
+        let (_dir, db) = test_db().await;
+        let sessions = PluginSessions::new();
+        let sidecar = miyo_sidecar::Supervisor::new(std::sync::Arc::new(miyo_sidecar::NoopSink));
+        let pkg_dir = tempfile::tempdir().unwrap();
+        let id = "com.e2e.kafka.update";
+        let base_manifest = include_str!("../../../../plugins/kafka/manifest.json");
+        let entry = include_bytes!("../../../../plugins/kafka/index.html");
+
+        let build_kafka_package = |version: &str, sidecar_bytes: &[u8]| -> Vec<u8> {
+            let mut manifest: serde_json::Value =
+                serde_json::from_str(base_manifest).expect("plugin manifest JSON");
+            manifest["id"] = serde_json::Value::String(id.to_string());
+            manifest["version"] = serde_json::Value::String(version.to_string());
+            let manifest = serde_json::to_vec_pretty(&manifest).expect("serialize manifest");
+            build_tar_gz(&[
+                ("./manifest.json", manifest.as_slice()),
+                ("./index.html", entry),
+                ("./bin/kafka-sidecar", sidecar_bytes),
+            ])
+        };
+
+        let v1 = build_kafka_package("0.1.0", b"sidecar-v1");
+        let view = install_package_bytes(&db, &v1, true, "0.0.85", "local")
+            .await
+            .unwrap();
+        assert_eq!(view.version, "0.1.0");
+        assert_eq!(view.kind, "ui-sidecar");
+        let dest = plugins_root().join(id);
+        assert_eq!(
+            std::fs::read(dest.join("bin/kafka-sidecar")).unwrap(),
+            b"sidecar-v1"
+        );
+
+        // 两次连续升级：Sidecar 二进制与版本号一起替换，且每次保留最近旧版本。
+        for (version, bytes) in [
+            ("0.1.1", b"sidecar-v2".as_slice()),
+            ("0.1.2", b"sidecar-v3".as_slice()),
+        ] {
+            let package = build_kafka_package(version, bytes);
+            let path = pkg_dir.path().join(format!("kafka-{version}.miyo"));
+            std::fs::write(&path, &package).unwrap();
+            let updated = update_impl(&db, &sessions, &sidecar, &path, true, "0.0.85")
+                .await
+                .unwrap();
+            assert_eq!(updated.version, version);
+            assert_eq!(
+                std::fs::read(dest.join("bin/kafka-sidecar")).unwrap(),
+                bytes
+            );
+        }
+        assert_eq!(
+            std::fs::read(dest.join("bin/kafka-sidecar")).unwrap(),
+            b"sidecar-v3"
+        );
+
+        // 回滚后 Sidecar 二进制回到上一版 v2，而不是仅改数据库版本号。
+        let rolled = rollback_impl(&db, &sessions, &sidecar, id).await.unwrap();
+        assert_eq!(rolled.version, "0.1.1");
+        assert_eq!(
+            std::fs::read(dest.join("bin/kafka-sidecar")).unwrap(),
+            b"sidecar-v2"
+        );
+        assert!(!plugins_root().join(format!(".rollback-{id}")).exists());
+        let _ = std::fs::remove_dir_all(dest);
+    }
+
     // ---------------- 远程安装：下载 / 校验 / 缓存 ----------------
 
     #[test]
@@ -1946,14 +2324,17 @@ mod tests {
         let tmp = tempfile::tempdir().unwrap();
         let fresh = tmp.path().join(".staging-fresh");
         let stale = tmp.path().join(".staging-stale");
+        let stale_discard = tmp.path().join(".discard-stale");
         let unrelated = tmp.path().join("unrelated");
         std::fs::create_dir_all(&fresh).unwrap();
         std::fs::create_dir_all(&stale).unwrap();
+        std::fs::create_dir_all(&stale_discard).unwrap();
         std::fs::create_dir_all(&unrelated).unwrap();
         std::fs::write(stale.join("x"), b" leftover").unwrap();
         // 全部「过期」（max_age = 0）：staging 删，非 staging 保留
         cleanup_stale_staging_with_age(tmp.path(), std::time::Duration::ZERO);
         assert!(!stale.exists());
+        assert!(!stale_discard.exists());
         assert!(unrelated.exists());
         // 新生目录 + max_age 1h：保留（豁免并发安装在途的 staging）
         let fresh = tmp.path().join(".staging-fresh2");

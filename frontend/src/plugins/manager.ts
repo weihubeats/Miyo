@@ -18,14 +18,23 @@
 import { computed, ref } from 'vue'
 import { defineStore } from 'pinia'
 import { invoke } from '@tauri-apps/api/core'
+import { listen } from '@tauri-apps/api/event'
 import { pluginEventBus } from '@/plugins/events'
 import { tFallback, useLocaleStore } from '@/stores/locale'
 import router from '@/router'
 import { version as APP_VERSION } from '../../package.json'
 import { builtinModules } from './builtinModules'
 import { createPluginSession, type PluginHostBridge } from './sdk'
+import { preloadPluginEntry } from './host/entryCache'
 import { isCompatible, isSdkSupported } from './compatibility'
 import { lookupPermission } from './permissions'
+import {
+  initialSidecarState,
+  reduceSidecarLifecycle,
+  runningSidecarState,
+  type SidecarLifecycleEvent,
+  type SidecarRuntimeState,
+} from './sidecarState'
 import type {
   PluginCatalogView,
   PluginEntry,
@@ -33,6 +42,13 @@ import type {
   PluginNavItem,
   PluginView,
 } from './types'
+
+interface SidecarStartStatus {
+  pid: number
+  sidecar_version: string
+  restarts_last_hour: number
+  last_error?: string | null
+}
 
 const IPC_PREFIX = 'plugin:miyo|'
 
@@ -70,6 +86,9 @@ export const usePluginManager = defineStore('pluginManager', () => {
   const booted = ref(false)
   /** 启动激活中的插件数（首屏不阻塞，仅指示）。 */
   const activatingCount = ref(0)
+  /** ui-sidecar 插件的宿主侧进程状态（生命周期事件驱动）。 */
+  const sidecarStates = ref(new Map<PluginId, SidecarRuntimeState>())
+  let sidecarListenersStarted = false
 
   /** 插件注册的导航项（pluginId → navItemId → item），宿主桥写入。 */
   const navRegistry = ref(new Map<PluginId, Map<string, PluginNavItem>>())
@@ -202,6 +221,67 @@ export const usePluginManager = defineStore('pluginManager', () => {
     entries.value.delete(id)
     navRegistry.value.delete(id)
     routeRegistry.value.delete(id)
+    if (sidecarStates.value.delete(id)) {
+      sidecarStates.value = new Map(sidecarStates.value)
+    }
+  }
+
+  /** ui-sidecar 运行态（未启动时返回 undefined；不伪造状态）。 */
+  function sidecarStateOf(id: PluginId): SidecarRuntimeState | undefined {
+    return sidecarStates.value.get(id)
+  }
+
+  function applySidecarState(id: PluginId, state: SidecarRuntimeState): void {
+    const next = new Map(sidecarStates.value)
+    next.set(id, state)
+    sidecarStates.value = next
+    pluginEventBus.emit(`${id}:sidecar.status`, state)
+  }
+
+  /** 监听宿主转发的 Sidecar 生命周期与 evt 业务事件，路由到插件总线。 */
+  async function initSidecarHostEvents(): Promise<void> {
+    if (sidecarListenersStarted) return
+    sidecarListenersStarted = true
+    try {
+      await listen<SidecarLifecycleEvent>('miyo:sidecar-lifecycle', (event) => {
+        const payload = event.payload
+        if (!payload?.plugin_id) return
+        const current = sidecarStates.value.get(payload.plugin_id)
+        applySidecarState(
+          payload.plugin_id,
+          reduceSidecarLifecycle(current, payload),
+        )
+      })
+      await listen<{ plugin_id: string; event: string; payload: unknown }>(
+        'miyo:plugin-sidecar-event',
+        (event) => {
+          const payload = event.payload
+          if (!payload?.plugin_id) return
+          pluginEventBus.emit(`${payload.plugin_id}:sidecar.event`, {
+            event: payload.event,
+            payload: payload.payload,
+          })
+        },
+      )
+    } catch {
+      // 非 Tauri 环境（浏览器预览 / 单测）无事件桥，保持降级运行。
+    }
+  }
+
+  /** 重启/启动插件 sidecar（宿主兜底入口：崩溃放弃恢复后手动拉起）。 */
+  async function restartSidecar(id: PluginId): Promise<void> {
+    applySidecarState(id, initialSidecarState())
+    try {
+      const status = await callIpc<SidecarStartStatus>('plugin_sidecar_start', { id })
+      applySidecarState(id, runningSidecarState(status))
+    } catch (err) {
+      applySidecarState(id, {
+        ...initialSidecarState(),
+        phase: 'error',
+        lastError: err instanceof Error ? err.message : String(err),
+      })
+      throw err
+    }
   }
 
   // ---------- 激活 / 停用 ----------
@@ -230,9 +310,21 @@ export const usePluginManager = defineStore('pluginManager', () => {
         const instance = await mod.default(session.context)
         activeSessions.set(id, { session, instance })
         markActive()
-      } else if (entry.view.kind === 'ui' && entry.view.manifest.entry) {
+      } else if (
+        (entry.view.kind === 'ui' || entry.view.kind === 'ui-sidecar') &&
+        entry.view.manifest.entry
+      ) {
         // 第三方 UI 插件：沙箱 iframe 宿主（host/，opaque origin + postMessage
         // RPC）；模块代码永远不进主 WebView，会话由宿主组件经 sessionOf 取用。
+        // 入口 HTML 与宿主组件在激活开始即后台预热（与 Sidecar 握手并行），
+        // 避免首次点击导航时才经 Tauri IPC 读取整包单文件入口并等待路由 chunk。
+        void import('@/plugins/host/PluginIframeHost.vue').catch(() => undefined)
+        preloadPluginEntry(entry.view)
+        // ui-sidecar 先启动受监督进程，再注册 UI——启动失败则插件进入 error，
+        // 不留下可导航但无后端的半激活状态。
+        if (entry.view.kind === 'ui-sidecar') {
+          await restartSidecar(id)
+        }
         const session = createPluginSession(entry.view, hostBridge)
         activeSessions.set(id, { session, instance: null })
         for (const item of entry.view.manifest.nav ?? []) {
@@ -254,6 +346,25 @@ export const usePluginManager = defineStore('pluginManager', () => {
       entry.runtime = 'error'
       const message = err instanceof Error ? err.message : String(err)
       console.error(`[plugin:${id}] activate failed:`, err)
+      // 半激活回收：已创建的会话 / 导航 / 已启动的 sidecar 不得残留。
+      const active = activeSessions.get(id)
+      if (active) {
+        activeSessions.delete(id)
+        try {
+          await active.instance?.deactivate?.()
+        } catch {
+          // 回收阶段忽略实例钩子错误
+        }
+        active.session.dispose()
+      }
+      if (entry.view.kind === 'ui-sidecar') {
+        await callIpc('plugin_sidecar_stop', { id }).catch(() => undefined)
+        applySidecarState(id, {
+          ...initialSidecarState(),
+          phase: 'error',
+          lastError: message,
+        })
+      }
       await reportError(id, message).catch(() => {})
       // 激活失败的插件不得残留半注册状态：回收导航 / 路由。
       unregisterAllUi(id)
@@ -262,13 +373,28 @@ export const usePluginManager = defineStore('pluginManager', () => {
     }
   }
 
-  /** 停用运行时（导航 / 路由回收 + 实例钩子 + SDK dispose）。 */
+  /** 停用运行时（导航 / 路由回收 + 实例钩子 + SDK dispose + sidecar 停止）。 */
   async function deactivate(id: PluginId): Promise<void> {
     const active = activeSessions.get(id)
+    const entry = entries.value.get(id)
     unregisterAllUi(id)
     activeSessions.delete(id)
-    const entry = entries.value.get(id)
     if (entry) entry.runtime = 'inactive'
+    // sidecar 进程内的 Kafka 连接 / 消费任务必须随停用一起释放。后端停用
+    // 命令也会兜底 stop；这里提前停可避免「前端停用成功、后端落库期间」
+    // 仍在执行的窗口。未运行 / 权限已收权时忽略（后端仍按自身口径清理）。
+    if (entry?.view.kind === 'ui-sidecar') {
+      try {
+        await callIpc('plugin_sidecar_stop', { id })
+        applySidecarState(id, {
+          ...initialSidecarState(),
+          phase: 'stopped',
+        })
+      } catch {
+        // 后端停用 / 卸载命令会兜底停止并发布 Stopped 生命周期事件；
+        // 此处失败不乐观改写状态，避免把仍存活的进程显示为已停止。
+      }
+    }
     if (!active) return
     try {
       await active.instance?.deactivate?.()
@@ -337,6 +463,8 @@ export const usePluginManager = defineStore('pluginManager', () => {
   async function boot(): Promise<void> {
     if (booted.value) return
     booted.value = true
+    // Sidecar 生命周期 / 业务事件先于插件激活接线，避免漏掉首个 Started。
+    void initSidecarHostEvents()
     // 路由守卫（注册一次）：插件路由仅在所属插件激活时可导航——停用 / 卸载
     // 竞态窗口内直接访问插件路由时给出可解释的重定向，而不是白屏。
     router.beforeEach((to) => {
@@ -509,6 +637,7 @@ export const usePluginManager = defineStore('pluginManager', () => {
     entries,
     booted,
     activatingCount,
+    sidecarStates,
     activeNavItems,
     activeCommandItems,
     executePluginCommand,
@@ -526,6 +655,8 @@ export const usePluginManager = defineStore('pluginManager', () => {
     reportError,
     isActive,
     sessionOf,
+    sidecarStateOf,
+    restartSidecar,
     permissionMeta,
   }
 })

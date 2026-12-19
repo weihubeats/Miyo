@@ -53,6 +53,16 @@ node scripts/sign_plugin.mjs verify <插件目录>
 - 未签名包需用户勾选「信任此未签名插件」；
 - `runtime_deps` 只做声明与 UI 提示（如 Java ≥ 11），连通性由插件自行探测。
 
+### 本地 dev 保留已安装插件
+
+`npm run tauri dev` 的 debug 构建默认会在启动前清空开发数据库（`reset_dev_database()`），连同已安装的外部插件记录一起删除。开发插件时，在完成一次本地 `.miyo` 安装后使用：
+
+```bash
+MIYO_DEV_KEEP_DB=1 npm --prefix frontend run tauri dev
+```
+
+跳过 dev 清库，插件记录、插件数据与 Dev 数据在重启后保留。去掉该环境变量即可恢复默认的干净种子数据启动；release 构建不走该逻辑。
+
 ## 5. 权限申请
 
 按需声明（目录见 PERMISSIONS.md）；High 风险项（java.method.invoke /

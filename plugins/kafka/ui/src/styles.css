@@ -1,0 +1,221 @@
+/*
+ * Kafka 插件工作台样式。
+ *
+ * iframe 运行在 opaque origin，无法继承 Miyo 的 CSS 变量；这里的值对齐
+ * Miyo 的深/浅主题 token，由 iframe 自己维护。主题模式只影响当前工作台。
+ */
+:root {
+  --bg-app: #101014;
+  --bg-panel: #16161c;
+  --bg-hover: rgba(255, 255, 255, 0.06);
+  --border: #34343f;
+  --border-strong: #474755;
+  --text-1: #e9eaf4;
+  --text-2: #a9abc2;
+  --text-3: #8a8ea6;
+  --accent: #9a97f6;
+  --accent-tint: rgba(154, 151, 246, 0.17);
+  --danger: #ef4444;
+  --danger-fg: #f6a6a6;
+  --success: #22c55e;
+  --success-fg: #86efac;
+  --warning: #f59e0b;
+  --danger-border: rgba(239, 68, 68, 0.35);
+  --danger-tint: rgba(239, 68, 68, 0.12);
+  --radius-sm: 4px;
+  --radius: 6px;
+  --radius-md: 8px;
+  --radius-lg: 10px;
+  --radius-pill: 999px;
+  color-scheme: dark;
+  font-family:
+    -apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Hiragino Sans GB',
+    'Microsoft YaHei', sans-serif;
+  font-size: 14px;
+  line-height: 1.5;
+  -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
+}
+
+@media (prefers-color-scheme: light) {
+  :root:not([data-theme='dark']) {
+    --bg-app: #f3f4f9;
+    --bg-panel: #ffffff;
+    --bg-hover: rgba(0, 0, 0, 0.045);
+    --border: #e2e4ee;
+    --border-strong: #cbd0de;
+    --text-1: #1f2233;
+    --text-2: #5d6178;
+    --text-3: #7e8299;
+    --accent: #5b57d1;
+    --accent-tint: rgba(91, 87, 209, 0.11);
+    --danger: #dc2626;
+    --danger-fg: #b42323;
+    --success: #16a34a;
+    --success-fg: #15803d;
+    --warning: #d97706;
+    --danger-border: rgba(220, 38, 38, 0.3);
+    --danger-tint: rgba(220, 38, 38, 0.08);
+    color-scheme: light;
+  }
+}
+
+:root[data-theme='light'] {
+  --bg-app: #f3f4f9;
+  --bg-panel: #ffffff;
+  --bg-hover: rgba(0, 0, 0, 0.045);
+  --border: #e2e4ee;
+  --border-strong: #cbd0de;
+  --text-1: #1f2233;
+  --text-2: #5d6178;
+  --text-3: #7e8299;
+  --accent: #5b57d1;
+  --accent-tint: rgba(91, 87, 209, 0.11);
+  --danger: #dc2626;
+  --danger-fg: #b42323;
+  --success: #16a34a;
+  --success-fg: #15803d;
+  --warning: #d97706;
+  --danger-border: rgba(220, 38, 38, 0.3);
+  --danger-tint: rgba(220, 38, 38, 0.08);
+  color-scheme: light;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body,
+#app {
+  height: 100%;
+  margin: 0;
+}
+
+body {
+  overflow: hidden;
+  background: var(--bg-app);
+  color: var(--text-1);
+}
+
+button,
+input,
+select {
+  font: inherit;
+}
+
+button:focus-visible,
+input:focus-visible,
+select:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+
+.btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 7px 14px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-md);
+  color: var(--text-1);
+  background: var(--bg-panel);
+  font-size: 12.5px;
+  cursor: pointer;
+}
+
+.btn:hover:not(:disabled) {
+  border-color: var(--accent);
+  background: var(--bg-hover);
+}
+
+.btn.primary {
+  border-color: color-mix(in srgb, var(--accent) 55%, transparent);
+  color: #ffffff;
+  background: var(--accent);
+}
+
+.btn.primary:hover:not(:disabled) {
+  filter: brightness(1.06);
+}
+
+.btn.danger {
+  border-color: var(--danger-border);
+  color: var(--danger-fg);
+  background: var(--danger-tint);
+}
+
+.btn.danger:hover:not(:disabled) {
+  border-color: var(--danger-fg);
+  background: color-mix(in srgb, var(--danger-fg) 14%, transparent);
+}
+
+.btn:disabled {
+  opacity: 0.48;
+  cursor: not-allowed;
+}
+
+.state-panel {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: 220px;
+  padding: 28px 20px;
+  border: 1px dashed var(--border);
+  border-radius: var(--radius-lg);
+  color: var(--text-2);
+  background: color-mix(in srgb, var(--bg-panel) 72%, transparent);
+  text-align: center;
+}
+
+.state-panel.error {
+  border-color: var(--danger-border);
+  background: color-mix(in srgb, var(--danger-tint) 40%, var(--bg-panel));
+}
+
+.state-panel h3 {
+  margin: 0;
+  color: var(--text-1);
+  font-size: 14px;
+  font-weight: 650;
+}
+
+.state-panel p {
+  max-width: 540px;
+  margin: 0;
+  color: var(--text-2);
+  font-size: 12.5px;
+  line-height: 1.65;
+  overflow-wrap: anywhere;
+}
+
+.state-spinner {
+  width: 22px;
+  height: 22px;
+  border: 2px solid var(--border);
+  border-top-color: var(--accent);
+  border-radius: 50%;
+  animation: kafka-spin 0.8s linear infinite;
+}
+
+@keyframes kafka-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.error-inline {
+  overflow-wrap: anywhere;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
+  }
+}

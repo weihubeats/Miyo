@@ -50,6 +50,48 @@ interface PluginContext {
 未知帧 / 未知方法 / 非本宿主窗口的帧一律丢弃；权限拒绝统一
 `PERMISSION_DENIED`。
 
+## Sidecar 通信示例（ui-sidecar）
+
+第三方 iframe 通过 RPC `commands.invoke` 调用自己的 Sidecar；宿主先校验
+`runtime.process.start` / `runtime.process.stop`，再走 Supervisor 的 30s 请求通道。
+Sidecar 业务结果使用 `success / data / error{code,message,retryable}` 信封，
+错误码不会因 Supervisor 的文本错误模型丢失：
+
+```ts
+const env = await callHost('commands.invoke', {
+  command: 'plugin_sidecar_request',
+  args: { id: 'com.miyo.kafka', method: 'health', params: {} },
+})
+// env = { success: true, data: { protocol_version: 1, real_kafka: false, ... } }
+
+// 长任务：立即返回 task_id，进度/批次通过 evt 事件推进
+const started = await callHost('commands.invoke', {
+  command: 'plugin_sidecar_request',
+  args: {
+    id: 'com.miyo.kafka',
+    method: 'consume_start',
+    params: { connection_id: 'conn-1', topics: ['orders'] },
+  },
+})
+await callHost('events.subscribe', { event: 'sidecar.event' })
+await callHost('events.subscribe', { event: 'sidecar.status' })
+// 取消是独立短 RPC，不在 consume_start 请求里等待
+await callHost('commands.invoke', {
+  command: 'plugin_sidecar_request',
+  args: {
+    id: 'com.miyo.kafka',
+    method: 'task_cancel',
+    params: { task_id: started.data.task_id },
+  },
+})
+```
+
+内置模块 SDK 等价写法：`ctx.commands.invoke('plugin_sidecar_request', …)` +
+`ctx.events.on('sidecar.event', …)`。`plugin_sidecar_status` 是宿主管理中心视图，
+不经 SDK 暴露；插件只能 start / stop / request 自己的进程。宿主会把 Supervisor
+生命周期事件（异常退出、重启退避、放弃恢复）同步到 `sidecar.status`，插件应在
+UI 中展示而不是静默吞掉。
+
 ## 版本协商
 
 - manifest.sdk_version ↔ SUPPORTED_SDK_VERSION 严格相等（启用前置 + 后端强制）；

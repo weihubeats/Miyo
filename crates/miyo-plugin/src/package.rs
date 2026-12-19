@@ -556,11 +556,15 @@ fn extract_manifest_bytes(bytes: &[u8]) -> Result<Vec<u8>, AppError> {
         if et != tar::EntryType::Regular && et != tar::EntryType::Directory {
             continue;
         }
-        let path = entry
+        let raw_path = entry
             .header()
             .path()
             .map_err(|e| AppError::Validation(format!("条目路径非法：{e}")))?
-            .to_path_buf();
+            .into_owned();
+        // scripts/pack_plugin.sh 用 `tar -C <dir> .` 打包，条目会带 `./` 前缀。
+        // 用与解包一致的规范化路径匹配 manifest，避免目录直装可以通过、
+        // 但同一目录打出的 .miyo 包在检视期被误报缺少 manifest.json。
+        let path = sanitize_entry_path(&raw_path.to_string_lossy())?;
         if path == Path::new("manifest.json") {
             let mut buf = Vec::new();
             entry
@@ -740,7 +744,7 @@ mod tests {
         builder
             .append_data(
                 &mut manifest_header,
-                "manifest.json",
+                "./manifest.json",
                 std::io::Cursor::new(DEMO_MANIFEST.as_bytes()),
             )
             .unwrap();
@@ -769,6 +773,9 @@ mod tests {
         std::io::Write::write_all(&mut gz, &tar_bytes).unwrap();
         let pkg_with_dir = gz.finish().unwrap();
         let tmp = tempfile::tempdir().unwrap();
+        // 检视（未落盘）与解包必须接受同一种 ./ 前缀形态。
+        let inspected = inspect_package_bytes(&pkg_with_dir).unwrap();
+        assert_eq!(inspected.manifest.id, "com.example.demo");
         let info = extract_package_to_dir(&pkg_with_dir, tmp.path()).unwrap();
         assert_eq!(info.manifest.id, "com.example.demo");
         assert!(tmp.path().join("index.html").exists());

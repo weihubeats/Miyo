@@ -1,0 +1,6 @@
+packages/
+*.miyo
+ui/dist/
+sidecar/target/
+# 打包脚本的构建/暂存产物（sidecar 二进制由 package.sh 现编现打）
+bin/

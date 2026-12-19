@@ -98,4 +98,5 @@ Rust 无法运行时加载原生代码。第三方插件的原生能力只能以
 12 阶段状态机与数据隔离规范见 [LIFECYCLE.md](./LIFECYCLE.md)（唯一对照表）：
 卸载确认弹窗提供「保留插件数据」勾选（keepData），深度清理覆盖 per-plugin
 文件目录（`{data_dir}/plugin-data/<id>`）、Java 用户数据表、attach 会话、
-组件 jar 与 manifest `storage_keys` 声明的 localStorage 前缀。
+组件 jar 与 manifest `storage_keys` 声明的 localStorage 前缀；插件私有 KV 在
+keepData=true 时归档到 `plugin_data_archive`，重新安装同一插件时还原。

@@ -1,0 +1,40 @@
+[package]
+name = "miyo-kafka-sidecar"
+version = "0.1.1"
+edition = "2021"
+license = "Apache-2.0"
+description = "Miyo Kafka plugin sidecar (stdio protocol; real Kafka backend pending)"
+publish = false
+
+# 独立于 Miyo 根工作区：Kafka 客户端与插件二进制不进入 Miyo Core 依赖。
+[workspace]
+
+[[bin]]
+name = "kafka-sidecar"
+path = "src/main.rs"
+
+[dependencies]
+miyo-secret = { path = "../../../crates/miyo-secret" }
+miyo-sidecar = { path = "../../../crates/miyo-sidecar" }
+rdkafka = { version = "0.40", features = ["cmake-build", "ssl-vendored"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+thiserror = "2"
+tokio = { version = "1", features = [
+    "io-std",
+    "io-util",
+    "macros",
+    "rt-multi-thread",
+    "sync",
+    "time",
+] }
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter", "fmt"] }
+uuid = { version = "1", features = ["v4"] }
+
+[profile.release]
+strip = true
+lto = "thin"
+codegen-units = 1
+panic = "abort"
+opt-level = "s"

@@ -1,0 +1,33 @@
+{
+  "id": "com.miyo.kafka",
+  "name": "Kafka 调试",
+  "description": "Kafka 集群、Topic、消息生产与消费调试工作台。当前版本提供顶部集群切换、左侧集群/Topic/Consumer Group 列表与右侧独立工作区，支持多 Topic 标签、消息生产与消费独立 Tab、真实 Kafka 连接与 Topic 管理、调试消息消费（跨 Tab 保持运行状态）、Consumer Group 只读观察、Topic 消费者与消息检索（支持业务 messageId 与 Partition/Offset 定位及消费进度推断）、深浅主题、统一确认弹窗与键盘快捷键。",
+  "version": "0.1.1",
+  "authors": ["Miyo"],
+  "icon": "server",
+  "kind": "ui-sidecar",
+  "entry": "index.html",
+  "min_app_version": "0.0.85",
+  "sdk_version": 1,
+  "sidecar": {
+    "executable": "bin/kafka-sidecar",
+    "protocol": 1,
+    "max_memory_mb": 256,
+    "restart_policy": "on-crash"
+  },
+  "nav": [
+    {
+      "id": "main",
+      "label": "Kafka 调试",
+      "icon": "server",
+      "route": "/p/com-miyo-kafka",
+      "order": 45
+    }
+  ],
+  "permissions": [
+    "std.storage",
+    "std.events",
+    "runtime.process.start",
+    "runtime.process.stop"
+  ]
+}

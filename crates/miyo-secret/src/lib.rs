@@ -122,17 +122,33 @@ fn load_or_create_key() -> Result<MasterKey> {
         return Ok(key);
     }
 
+    create_and_write_key(&path)
+}
+
+/// 显式数据目录版本（用于独立进程 / 测试，不依赖环境变量读取路径）。
+///
+/// 不迁移旧品牌路径；生产调用仍走 [`ensure_master_key`]（保留历史迁移与
+/// 进程内缓存）。
+pub fn ensure_master_key_at(dir: &std::path::Path) -> Result<MasterKey> {
+    let path = dir.join("master.key");
+    if path.exists() {
+        return read_key_file(&path);
+    }
+    create_and_write_key(&path)
+}
+
+fn create_and_write_key(path: &PathBuf) -> Result<MasterKey> {
     let mut key = [0u8; 32];
     rand::rng().fill_bytes(&mut key);
     let encoded = base64::engine::general_purpose::STANDARD.encode(key);
     if let Some(parent) = path.parent() {
         std::fs::create_dir_all(parent).map_err(SecretError::IoError)?;
     }
-    std::fs::write(&path, encoded).map_err(SecretError::IoError)?;
+    std::fs::write(path, encoded).map_err(SecretError::IoError)?;
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt;
-        let _ = std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o600));
+        let _ = std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o600));
     }
     Ok(MasterKey(key))
 }

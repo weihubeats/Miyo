@@ -57,6 +57,13 @@ pub fn reset_dev_database() {
     if !cfg!(debug_assertions) {
         return;
     }
+    // 本地调试外部插件（.miyo 安装到 dev 数据目录）时，默认清库会连同
+    // plugins / plugin_data 一起删除，导致每次重启都要重装插件。设置
+    // MIYO_DEV_KEEP_DB=1 可跳过本次清库，保留已安装插件与 Dev 数据。
+    if std::env::var("MIYO_DEV_KEEP_DB").ok().as_deref() == Some("1") {
+        tracing::info!("MIYO_DEV_KEEP_DB=1：跳过 dev 数据库重置");
+        return;
+    }
     reset_database_files(&database_path());
 }
 

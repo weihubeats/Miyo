@@ -18,10 +18,16 @@ if [[ ! -f "$dir/manifest.json" ]]; then
   exit 1
 fi
 
-# 签名（可选）：生成 files 清单 + Ed25519 签名写回 manifest.json
+# 签名（可选）：生成 files 清单 + Ed25519 签名写回 manifest.json。
+# 发布流水线设置 MIYO_REQUIRE_SIGNATURE=1，未配置私钥时直接失败，避免
+# 官方插件产物静默退化为未签名包。
 if [[ -n "${MIYO_PLUGIN_SIGNING_SEED:-}" ]]; then
   node "$ROOT/scripts/sign_plugin.mjs" sign "$dir"
 else
+  if [[ "${MIYO_REQUIRE_SIGNATURE:-0}" == "1" ]]; then
+    echo "错误：MIYO_REQUIRE_SIGNATURE=1 但未设置 MIYO_PLUGIN_SIGNING_SEED，拒绝生成未签名发布包" >&2
+    exit 1
+  fi
   echo "（未设置 MIYO_PLUGIN_SIGNING_SEED，跳过签名——产物为未签名包）"
 fi
 

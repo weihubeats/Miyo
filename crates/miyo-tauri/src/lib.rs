@@ -391,6 +391,7 @@ pub mod plugin {
                     });
                     let _ = tauri::async_runtime::block_on(state.restore_active());
                     app.manage(state);
+                    crate::commands::sidecar::spawn_host_event_forwarder(app.clone());
                     // 电商业务 Demo API 随 dev 应用自动启动（127.0.0.1:4050 起
                     // 探测；幂等，失败仅记日志不阻断启动）。仅开发构建编译。
                     #[cfg(debug_assertions)]

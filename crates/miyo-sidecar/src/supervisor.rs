@@ -28,7 +28,7 @@ use std::time::{Duration, Instant};
 
 use serde::Serialize;
 use tokio::io::BufReader;
-use tokio::sync::{mpsc, oneshot, Mutex};
+use tokio::sync::{broadcast, mpsc, oneshot, Mutex};
 use tokio::task::JoinHandle;
 
 use miyo_core::AppError;
@@ -132,6 +132,59 @@ pub struct SidecarStatus {
     pub last_error: Option<String>,
 }
 
+/// 宿主侧 Sidecar 生命周期事件（供 Tauri 转发到前端）。
+///
+/// 与 `Status` 的区别：生命周期事件包含“已退出 / 正在重启 / 放弃恢复”等
+/// 瞬时状态；status 只描述当前存活会话。前端据此展示异常退出与恢复进度。
+#[derive(Debug, Clone, Serialize)]
+#[serde(tag = "type", rename_all = "snake_case")]
+pub enum SidecarLifecycle {
+    Started {
+        plugin_id: String,
+        pid: u32,
+        sidecar_version: String,
+        restarts: u32,
+    },
+    Stopped {
+        plugin_id: String,
+        /// 被停止的进程 pid（前端据此忽略换代后的迟到 Stopped）。
+        pid: u32,
+        reason: String,
+    },
+    Crashed {
+        plugin_id: String,
+        pid: u32,
+        code: Option<i32>,
+        reason: String,
+        will_restart: bool,
+    },
+    Restarting {
+        plugin_id: String,
+        attempt: u32,
+        backoff_ms: u64,
+    },
+    RestartFailed {
+        plugin_id: String,
+        message: String,
+    },
+    RestartBlocked {
+        plugin_id: String,
+        message: String,
+    },
+    Abandoned {
+        plugin_id: String,
+        message: String,
+    },
+}
+
+/// sidecar 通过 `evt` 帧上送的业务事件（与生命周期事件分开发布）。
+#[derive(Debug, Clone, Serialize)]
+pub struct SidecarPluginEvent {
+    pub plugin_id: String,
+    pub event: String,
+    pub payload: serde_json::Value,
+}
+
 /// 挂起请求表（id → 回执）。
 type PendingMap = Arc<Mutex<HashMap<String, oneshot::Sender<Result<serde_json::Value, String>>>>>;
 
@@ -143,6 +196,8 @@ pub type RestartGate =
 
 /// 退出信息（wait / 心跳任务 → 监督任务）。
 struct ExitInfo {
+    /// 退出进程 pid（生命周期事件用于丢弃旧代际的迟到事件）。
+    pid: u32,
     /// 进程退出码（None = 信号终止 / 判死 kill）。
     code: Option<i32>,
     /// 是否为主动 stop（非崩溃）。
@@ -233,10 +288,16 @@ pub struct Supervisor {
     sessions: Mutex<HashMap<String, Arc<SidecarSession>>>,
     /// 每插件崩溃重启时间戳（1 小时窗口计数，防启动循环）。
     restart_log: Mutex<HashMap<String, Vec<Instant>>>,
+    /// 每插件最近一次异常信息（存活会话的 status 一并返回）。
+    last_errors: Mutex<HashMap<String, String>>,
     sink: Arc<dyn SidecarSink>,
     timing: SupervisorTiming,
     /// 崩溃重启门禁（宿主装配时接线一次；OnceLock 保证 Arc<&self> 下可设）。
     restart_gate: std::sync::OnceLock<RestartGate>,
+    /// 生命周期事件广播（无接收者时 send 失败但无害）。
+    lifecycle_tx: broadcast::Sender<SidecarLifecycle>,
+    /// sidecar `evt` 业务事件广播。
+    event_tx: broadcast::Sender<SidecarPluginEvent>,
 }
 
 impl Supervisor {
@@ -245,13 +306,35 @@ impl Supervisor {
     }
 
     pub fn with_timing(sink: Arc<dyn SidecarSink>, timing: SupervisorTiming) -> Self {
+        let (lifecycle_tx, _) = broadcast::channel(256);
+        let (event_tx, _) = broadcast::channel(256);
         Supervisor {
             sessions: Mutex::new(HashMap::new()),
             restart_log: Mutex::new(HashMap::new()),
+            last_errors: Mutex::new(HashMap::new()),
             sink,
             timing,
             restart_gate: std::sync::OnceLock::new(),
+            lifecycle_tx,
+            event_tx,
         }
+    }
+
+    /// 订阅进程生命周期事件（Tauri 层转发前端）。
+    pub fn subscribe_lifecycle(&self) -> broadcast::Receiver<SidecarLifecycle> {
+        self.lifecycle_tx.subscribe()
+    }
+
+    /// 订阅 sidecar `evt` 业务事件（任务进度、消费批次等）。
+    pub fn subscribe_events(&self) -> broadcast::Receiver<SidecarPluginEvent> {
+        self.event_tx.subscribe()
+    }
+
+    /// 主动停止（手动 / 禁用 / 卸载）时统一发布 Stopped；其余退出路径
+    /// 由 supervision 任务发布 Crashed / Abandoned。
+    fn emit_lifecycle(&self, event: SidecarLifecycle) {
+        // 没有订阅者时 send 返回 Err——生命周期事件不参与正确性，忽略即可。
+        let _ = self.lifecycle_tx.send(event);
     }
 
     /// 接线崩溃重启门禁（宿主装配时调用；重复设置以首次为准）。
@@ -261,6 +344,7 @@ impl Supervisor {
 
     /// 全部会话快照（管理中心 / sidecar 状态展示）。
     pub async fn status(&self) -> Vec<SidecarStatus> {
+        let errors = self.last_errors.lock().await;
         self.sessions
             .lock()
             .await
@@ -271,7 +355,7 @@ impl Supervisor {
                 sidecar_version: s.sidecar_version.clone(),
                 started_at_ms: s.started_at_ms,
                 restarts_last_hour: s.restarts_last_hour.load(Ordering::Relaxed),
-                last_error: None,
+                last_error: errors.get(&s.spec.plugin_id).cloned(),
             })
             .collect()
     }
@@ -290,10 +374,25 @@ impl Supervisor {
         }
         let (session, exit_rx) = self.spawn_session(spec.clone()).await?;
         let session = Arc::new(session);
+        self.last_errors.lock().await.remove(&spec.plugin_id);
+        let info = SidecarStatus {
+            plugin_id: spec.plugin_id.clone(),
+            pid: session.pid,
+            sidecar_version: session.sidecar_version.clone(),
+            started_at_ms: session.started_at_ms,
+            restarts_last_hour: 0,
+            last_error: None,
+        };
         sessions.insert(spec.plugin_id.clone(), Arc::clone(&session));
         drop(sessions);
         // 监督任务：持有本代退出通道，崩溃 → 按策略重启（换代续监）
         self.spawn_supervision(spec, exit_rx);
+        self.emit_lifecycle(SidecarLifecycle::Started {
+            plugin_id: info.plugin_id,
+            pid: info.pid,
+            sidecar_version: info.sidecar_version,
+            restarts: 0,
+        });
         Ok(())
     }
 
@@ -446,6 +545,7 @@ impl Supervisor {
         let (exit_tx, exit_rx) = mpsc::unbounded_channel();
         let stdin = Arc::new(Mutex::new(stdin));
         let last_pong = Arc::new(Mutex::new(Instant::now()));
+        let intentional_exit = Arc::new(AtomicBool::new(false));
 
         spawn_reader_task(
             reader,
@@ -453,6 +553,7 @@ impl Supervisor {
             Arc::clone(&last_pong),
             spec.plugin_id.clone(),
             Arc::clone(&self.sink),
+            self.event_tx.clone(),
         );
         spawn_stderr_task(stderr, spec.plugin_id.clone(), Arc::clone(&self.sink));
         let heartbeat = spawn_heartbeat_task(
@@ -464,8 +565,10 @@ impl Supervisor {
             exit_tx.clone(),
             self.timing,
         );
-        // 退出检测：wait() 归还退出码（内核回收——防僵尸）
-        spawn_wait_task(child, exit_tx.clone());
+        // 退出检测：wait() 归还退出码（内核回收——防僵尸）。共享主动停止
+        // 标记：stop() 置位后 wait 任务必须上报 intentional，否则 on-crash
+        // 监督任务会把主动停止误判成崩溃并重启。
+        spawn_wait_task(child, pid, exit_tx.clone(), Arc::clone(&intentional_exit));
 
         let session = SidecarSession {
             spec,
@@ -474,7 +577,7 @@ impl Supervisor {
             started_at_ms: unix_ms(),
             pending,
             stdin,
-            intentional_exit: Arc::new(AtomicBool::new(false)),
+            intentional_exit,
             _guard: guard,
             heartbeat,
             restarts_last_hour: Arc::new(AtomicU32::new(0)),
@@ -501,6 +604,11 @@ impl Supervisor {
                         "info",
                         &format!("sidecar 已停止（{}）", info.reason),
                     );
+                    supervisor.emit_lifecycle(SidecarLifecycle::Stopped {
+                        plugin_id: spec.plugin_id.clone(),
+                        pid: info.pid,
+                        reason: info.reason,
+                    });
                     break;
                 }
                 // 非主动退出 = 崩溃
@@ -509,13 +617,29 @@ impl Supervisor {
                     "warn",
                     &format!("sidecar 崩溃：{}（code={:?}）", info.reason, info.code),
                 );
+                supervisor.last_errors.lock().await.insert(
+                    spec.plugin_id.clone(),
+                    format!("{}（code={:?}）", info.reason, info.code),
+                );
+                supervisor.emit_lifecycle(SidecarLifecycle::Crashed {
+                    plugin_id: spec.plugin_id.clone(),
+                    pid: info.pid,
+                    code: info.code,
+                    reason: info.reason.clone(),
+                    will_restart: spec.restart_policy == RestartPolicy::OnCrash,
+                });
                 if spec.restart_policy != RestartPolicy::OnCrash {
                     supervisor.sessions.lock().await.remove(&spec.plugin_id);
-                    supervisor.sink.log(
-                        &spec.plugin_id,
-                        "error",
-                        "sidecar 已退出（restart_policy=off，不自动恢复）",
+                    let message = "sidecar 已退出（restart_policy=off，不自动恢复）".to_string();
+                    supervisor.last_errors.lock().await.insert(
+                        spec.plugin_id.clone(),
+                        format!("{}；{message}", info.reason),
                     );
+                    supervisor.sink.log(&spec.plugin_id, "error", &message);
+                    supervisor.emit_lifecycle(SidecarLifecycle::Abandoned {
+                        plugin_id: spec.plugin_id.clone(),
+                        message,
+                    });
                     break;
                 }
                 // 重启窗口计数（1 小时内超 MAX_RESTARTS_PER_HOUR → 放弃）
@@ -529,14 +653,19 @@ impl Supervisor {
                 };
                 if attempts > MAX_RESTARTS_PER_HOUR {
                     supervisor.sessions.lock().await.remove(&spec.plugin_id);
-                    supervisor.sink.log(
-                        &spec.plugin_id,
-                        "error",
-                        &format!(
-                            "sidecar 重启次数超限（1 小时内 {MAX_RESTARTS_PER_HOUR} 次），\
-                             停止自动恢复；请检查插件日志后手动重启"
-                        ),
+                    let message = format!(
+                        "sidecar 重启次数超限（1 小时内 {MAX_RESTARTS_PER_HOUR} 次），\
+                         停止自动恢复；请检查插件日志后手动重启"
                     );
+                    supervisor.last_errors.lock().await.insert(
+                        spec.plugin_id.clone(),
+                        format!("{}；{message}", info.reason),
+                    );
+                    supervisor.sink.log(&spec.plugin_id, "error", &message);
+                    supervisor.emit_lifecycle(SidecarLifecycle::Abandoned {
+                        plugin_id: spec.plugin_id.clone(),
+                        message,
+                    });
                     break;
                 }
                 let shift = (attempts - 1).min(4);
@@ -546,6 +675,11 @@ impl Supervisor {
                     "info",
                     &format!("sidecar 将在 {backoff:?} 后重启（第 {attempts} 次）"),
                 );
+                supervisor.emit_lifecycle(SidecarLifecycle::Restarting {
+                    plugin_id: spec.plugin_id.clone(),
+                    attempt: attempts,
+                    backoff_ms: backoff.as_millis() as u64,
+                });
                 tokio::time::sleep(backoff).await;
                 // 门禁复查（换代前一刻）：插件可能在崩溃窗口内被停用 / 卸载
                 //（生命周期动作不等重启窗口）。false = 终止重启链并移除会话
@@ -553,11 +687,17 @@ impl Supervisor {
                 if let Some(gate) = supervisor.restart_gate.get() {
                     if !gate(&spec.plugin_id).await {
                         supervisor.sessions.lock().await.remove(&spec.plugin_id);
-                        supervisor.sink.log(
-                            &spec.plugin_id,
-                            "warn",
-                            "插件已停用或卸载：sidecar 不再自动重启",
-                        );
+                        let message = "插件已停用或卸载：sidecar 不再自动重启".to_string();
+                        supervisor.sink.log(&spec.plugin_id, "warn", &message);
+                        supervisor
+                            .last_errors
+                            .lock()
+                            .await
+                            .insert(spec.plugin_id.clone(), message.clone());
+                        supervisor.emit_lifecycle(SidecarLifecycle::RestartBlocked {
+                            plugin_id: spec.plugin_id.clone(),
+                            message,
+                        });
                         break;
                     }
                 }
@@ -566,21 +706,37 @@ impl Supervisor {
                     Ok((session, new_rx)) => {
                         let restarts = session.restarts_last_hour.clone();
                         restarts.store(attempts, Ordering::Relaxed);
+                        let pid = session.pid;
+                        let version = session.sidecar_version.clone();
                         supervisor
                             .sessions
                             .lock()
                             .await
                             .insert(spec.plugin_id.clone(), Arc::new(session));
+                        supervisor.last_errors.lock().await.remove(&spec.plugin_id);
+                        supervisor.emit_lifecycle(SidecarLifecycle::Started {
+                            plugin_id: spec.plugin_id.clone(),
+                            pid,
+                            sidecar_version: version,
+                            restarts: attempts,
+                        });
                         exit_rx = new_rx;
                         continue;
                     }
                     Err(e) => {
                         supervisor.sessions.lock().await.remove(&spec.plugin_id);
-                        supervisor.sink.log(
-                            &spec.plugin_id,
-                            "error",
-                            &format!("sidecar 重启失败，停止自动恢复：{}", e.user_message()),
-                        );
+                        let message =
+                            format!("sidecar 重启失败，停止自动恢复：{}", e.user_message());
+                        supervisor.sink.log(&spec.plugin_id, "error", &message);
+                        supervisor
+                            .last_errors
+                            .lock()
+                            .await
+                            .insert(spec.plugin_id.clone(), message.clone());
+                        supervisor.emit_lifecycle(SidecarLifecycle::RestartFailed {
+                            plugin_id: spec.plugin_id.clone(),
+                            message,
+                        });
                         break;
                     }
                 }
@@ -610,6 +766,7 @@ fn spawn_reader_task(
     last_pong: Arc<Mutex<Instant>>,
     plugin_id: String,
     sink: Arc<dyn SidecarSink>,
+    event_tx: broadcast::Sender<SidecarPluginEvent>,
 ) {
     tokio::spawn(async move {
         loop {
@@ -643,6 +800,11 @@ fn spawn_reader_task(
                 "evt" => {
                     let event = frame.event.unwrap_or_default();
                     let payload = frame.payload.unwrap_or(serde_json::Value::Null);
+                    let _ = event_tx.send(SidecarPluginEvent {
+                        plugin_id: plugin_id.clone(),
+                        event: event.clone(),
+                        payload: payload.clone(),
+                    });
                     sink.event(&plugin_id, &event, payload);
                 }
                 _ => {
@@ -707,7 +869,7 @@ fn spawn_heartbeat_task(
             let stale = { last_pong.lock().await.elapsed() > timing.heartbeat_timeout };
             if stale {
                 if pending.lock().await.is_empty() {
-                    sink_dead(&plugin_id, &exit_tx);
+                    sink_dead(&plugin_id, pid, &exit_tx);
                     kill_process_group(pid);
                     break;
                 }
@@ -730,8 +892,9 @@ fn spawn_heartbeat_task(
     })
 }
 
-fn sink_dead(plugin_id: &str, exit_tx: &mpsc::UnboundedSender<ExitInfo>) {
+fn sink_dead(plugin_id: &str, pid: u32, exit_tx: &mpsc::UnboundedSender<ExitInfo>) {
     let _ = exit_tx.send(ExitInfo {
+        pid,
         code: None,
         intentional: false,
         reason: "心跳判死（pong 超时）".into(),
@@ -740,13 +903,19 @@ fn sink_dead(plugin_id: &str, exit_tx: &mpsc::UnboundedSender<ExitInfo>) {
 }
 
 /// wait 任务：waitpid 回收（防僵尸）+ 退出码上报（崩溃恢复决策输入）。
-fn spawn_wait_task(mut child: tokio::process::Child, exit_tx: mpsc::UnboundedSender<ExitInfo>) {
+fn spawn_wait_task(
+    mut child: tokio::process::Child,
+    pid: u32,
+    exit_tx: mpsc::UnboundedSender<ExitInfo>,
+    intentional_exit: Arc<AtomicBool>,
+) {
     tokio::spawn(async move {
         let status = child.wait().await;
         let code = status.ok().and_then(|s| s.code());
         let _ = exit_tx.send(ExitInfo {
+            pid,
             code,
-            intentional: false,
+            intentional: intentional_exit.load(Ordering::Relaxed),
             reason: "进程退出".into(),
         });
     });

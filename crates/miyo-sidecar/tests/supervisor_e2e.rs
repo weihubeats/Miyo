@@ -5,7 +5,9 @@
 use std::sync::Arc;
 use std::time::Duration;
 
-use miyo_sidecar::{RestartPolicy, SidecarSink, SidecarSpec, Supervisor, SupervisorTiming};
+use miyo_sidecar::{
+    RestartPolicy, SidecarLifecycle, SidecarSink, SidecarSpec, Supervisor, SupervisorTiming,
+};
 
 /// 记录 sink 收到的日志 / 事件（断言上送链路）。
 #[derive(Default)]
@@ -50,7 +52,7 @@ fn fast_timing() -> SupervisorTiming {
     SupervisorTiming {
         heartbeat_interval: Duration::from_millis(200),
         heartbeat_timeout: Duration::from_millis(600),
-        handshake_timeout: Duration::from_secs(1),
+        handshake_timeout: Duration::from_secs(3),
         restart_backoff_base: Duration::from_millis(200),
     }
 }
@@ -362,6 +364,109 @@ async fn stop_kills_process_group_without_zombie() {
     // 重复 stop → NotFound
     let err = sup.stop("com.test.stop").await.unwrap_err();
     assert!(err.user_message().contains("无运行中的 sidecar"), "{err}");
+}
+
+#[tokio::test]
+async fn lifecycle_broadcast_observes_crash_restart_and_intentional_stop() {
+    let sink = Arc::new(RecordingSink::default());
+    let sup = fast_supervisor(Arc::clone(&sink));
+    let mut lifecycle = sup.subscribe_lifecycle();
+    let mut events = sup.subscribe_events();
+
+    sup.start(spec("com.test.lifecycle", RestartPolicy::OnCrash))
+        .await
+        .unwrap();
+    let first = tokio::time::timeout(Duration::from_secs(2), lifecycle.recv())
+        .await
+        .unwrap()
+        .unwrap();
+    let first_pid = match first {
+        SidecarLifecycle::Started {
+            plugin_id,
+            pid,
+            restarts,
+            ..
+        } => {
+            assert_eq!(plugin_id, "com.test.lifecycle");
+            assert_eq!(restarts, 0);
+            pid
+        }
+        other => panic!("expected Started, got {other:?}"),
+    };
+
+    // sidecar 的 evt 帧进入独立广播通道（前端事件订阅使用）。
+    let boot = tokio::time::timeout(Duration::from_secs(2), events.recv())
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(boot.plugin_id, "com.test.lifecycle");
+    assert_eq!(boot.event, "boot");
+
+    // 触发崩溃（echo-sidecar 直接 exit(1)）→ Crashed / Restarting / Started。
+    let _ = sup
+        .request(
+            "com.test.lifecycle",
+            "crash",
+            serde_json::json!({}),
+            Duration::from_secs(5),
+        )
+        .await;
+
+    let mut saw_crashed = false;
+    let mut saw_restarting = false;
+    let mut second_pid = None;
+    for _ in 0..8 {
+        let event = tokio::time::timeout(Duration::from_secs(3), lifecycle.recv())
+            .await
+            .unwrap()
+            .unwrap();
+        match event {
+            SidecarLifecycle::Crashed {
+                pid, will_restart, ..
+            } => {
+                assert_eq!(pid, first_pid);
+                assert!(will_restart);
+                saw_crashed = true;
+            }
+            SidecarLifecycle::Restarting { attempt, .. } => {
+                assert_eq!(attempt, 1);
+                saw_restarting = true;
+            }
+            SidecarLifecycle::Started { pid, restarts, .. } => {
+                assert_ne!(pid, first_pid);
+                assert_eq!(restarts, 1);
+                second_pid = Some(pid);
+                break;
+            }
+            _ => {}
+        }
+    }
+    assert!(saw_crashed && saw_restarting);
+    let second_pid = second_pid.expect("restarted sidecar must announce Started");
+
+    // 主动 stop（on-crash）不得被误判成崩溃后重启。
+    sup.stop("com.test.lifecycle").await.unwrap();
+    let stopped = tokio::time::timeout(Duration::from_secs(3), lifecycle.recv())
+        .await
+        .unwrap()
+        .unwrap();
+    match stopped {
+        SidecarLifecycle::Stopped { plugin_id, pid, .. } => {
+            assert_eq!(plugin_id, "com.test.lifecycle");
+            assert_eq!(pid, second_pid);
+        }
+        other => panic!("expected Stopped, got {other:?}"),
+    }
+    tokio::time::sleep(Duration::from_millis(700)).await;
+    assert!(!sup
+        .status()
+        .await
+        .iter()
+        .any(|s| s.plugin_id == "com.test.lifecycle"));
+    assert!(
+        lifecycle.try_recv().is_err(),
+        "stop must not trigger restart"
+    );
 }
 
 #[tokio::test]

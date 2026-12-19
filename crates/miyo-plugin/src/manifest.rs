@@ -24,7 +24,7 @@ pub const MAX_MANIFEST_BYTES: usize = 64 * 1024;
 pub enum PluginKind {
     /// 纯前端页面插件。
     Ui,
-    /// 页面 + 独立进程（sidecar 协议预留，v1 未启用；校验层直接拒绝）。
+    /// 页面 + 独立进程（sidecar 协议 v1；需完整 sidecar 配置与 runtime 权限）。
     UiSidecar,
 }
 
