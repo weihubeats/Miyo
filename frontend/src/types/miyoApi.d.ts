@@ -1673,6 +1673,10 @@ export interface JavaParamInfo {
   type_name: string
   generic_type: string
   required: boolean
+  /** 参数名是否为推断名（arg0…；编译未带 -parameters）。 */
+  inferred_name?: boolean
+  /** 参数注解全限定名（参数说明 / 必填推断来源；旧版 agent 可能缺失）。 */
+  annotations?: string[]
 }
 
 /** 白名单方法（method_id 为调用唯一依据，重载消歧）。 */
@@ -1688,6 +1692,8 @@ export interface JavaMethodInfo {
   visibility: string
   overloaded: boolean
   declaring_class: string
+  /** 方法注解（全限定名；旧 agent / runtime 模式可能缺失）。 */
+  annotations?: string[]
 }
 
 /** 异常详情。 */
@@ -1695,6 +1701,7 @@ export interface JavaExceptionInfo {
   exception_type: string
   message?: string | null
   stack_trace: string[]
+  stack_trace_truncated?: boolean
   cause_chain: string[]
 }
 
@@ -1717,6 +1724,21 @@ export interface JavaInvokeResponse {
   duration_ms?: number | null
   started_at?: string | null
   finished_at?: string | null
+  /** 任务六：执行元数据（Agent 反射调用时采集；旧版 agent 可能缺失）。 */
+  pid?: number
+  thread_name?: string
+  thread_id?: number
+  class_name?: string
+  method_name?: string
+  method_signature?: string
+  param_count?: number
+  return_type?: string
+  return_generic?: string
+  /** 耗时分段（毫秒）：准备阶段（实例 + 参数）/ 目标方法调用 / 总耗时。 */
+  prepare_ms?: number
+  invoke_ms?: number
+  void?: boolean
+  interrupt_sent?: boolean
 }
 
 /** 调用历史记录（大字段截断落库）。 */
@@ -1747,6 +1769,10 @@ export interface JavaProcessInfo {
   main_class: string
   display_name: string
   command_line: string
+  /** JVM 启动参数摘要（-X / -D / -XX / -- 选项，已脱敏）。 */
+  jvm_args_summary?: string
+  /** 进程工作目录（平台可取时提供）。 */
+  working_dir?: string
   java_executable: string
   java_home: string
   java_version: string
@@ -1857,6 +1883,8 @@ export interface JavaAgentHandshakeInfo {
 export interface JavaAttachSessionSnapshot {
   pid: number
   vm_start_ms: number
+  /** Agent 监听的本地回环端口（旧后端可能不返回）。 */
+  port?: number | null
   agent_version: string
   protocol: number
   handshake: JavaAgentHandshakeInfo
@@ -1873,7 +1901,16 @@ export interface JavaAgentMethodInfo {
   declaring_class: string
   method_name: string
   signature: string
-  params: { name: string; type: string; generic: string; primitive: boolean }[]
+  params: {
+    name: string
+    /** 参数名是否为推断名（arg0…；编译未带 -parameters）。 */
+    inferred_name?: boolean
+    type: string
+    generic: string
+    primitive: boolean
+    /** 参数注解全限定名（旧版 agent 不返回）。 */
+    annotations?: string[]
+  }[]
   param_types: string[]
   return_type: string
   return_generic: string
@@ -1886,6 +1923,80 @@ export interface JavaAgentMethodInfo {
   /** blocked / destructive / instance / safe。 */
   risk: string
   risk_reason?: string | null
+  /** 危险操作分类（payment / refund / mq_ack / mq_publish / db_write / file / http / destructive）。 */
+  risk_categories?: string[]
+  /** 方法注解（全限定名；旧版 agent 不返回该字段）。 */
+  annotations?: string[]
+}
+
+/** 构造器形参信息（methods.list 返回，用于构造参数编辑）。 */
+export interface JavaAgentConstructorParamInfo {
+  name: string
+  type: string
+  generic: string
+  inferred_name?: boolean
+}
+
+/** 构造器信息（attach 模式新建实例）。 */
+export interface JavaAgentConstructorInfo {
+  param_types: string[]
+  params: JavaAgentConstructorParamInfo[]
+  public: boolean
+}
+
+/** 参数适配器目录项（UI 提示可用适配方式）。 */
+export interface JavaAgentParamAdapterInfo {
+  id: string
+  title: string
+  config_hint: string
+}
+
+/** 类级实例/适配器元信息（methods.list 返回）。 */
+export interface JavaAgentClassMeta {
+  can_instantiate?: boolean
+  proxy?: boolean
+  constructors?: JavaAgentConstructorInfo[]
+  param_adapters?: JavaAgentParamAdapterInfo[]
+  is_interface?: boolean
+  is_abstract?: boolean
+  is_enum?: boolean
+}
+
+/** 类型字段结构（对象构造模式渲染 POJO 表单）。 */
+export interface JavaTypeFieldInfo {
+  name: string
+  type: string
+  generic: string
+  primitive: boolean
+  annotations?: string[]
+}
+
+/** 类型结构 schema（class.detail 返回；复杂参数分类与对象构造依据）。 */
+export interface JavaTypeSchema {
+  name: string
+  simple_name: string
+  package_name: string
+  /** scalar / date / enum / array / collection / map / pojo / interface / abstract / framework / unknown。 */
+  kind: string
+  third_party: boolean
+  runtime_context: boolean
+  constructible: boolean
+  has_no_arg_ctor: boolean
+  fields: JavaTypeFieldInfo[]
+  enum_constants: string[]
+  constructors: JavaAgentConstructorInfo[]
+  /** 支持该类型的参数适配器 id（Kafka / Servlet / Spring / 接口 Mock）。 */
+  adapter_ids: string[]
+  /** 无法自动构造时的可操作说明。 */
+  reason: string
+}
+
+/** 参数适配器执行报告（Mock / 真实上下文 / 响应捕获等）。 */
+export interface JavaAgentAdapterReport {
+  adapter: string
+  mock?: boolean
+  note?: string
+  [key: string]: unknown
 }
 
 /** attach 调用响应（v1 形状 + attach 附加字段）。 */
@@ -1896,6 +2007,10 @@ export interface JavaAgentInvokeResponse extends JavaInvokeResponse {
   void?: boolean
   interrupt_sent?: boolean
   terminated?: boolean
+  /** 参数适配器执行后报告（acknowledge 调用 / Mock 调用记录 / Servlet 响应捕获）。 */
+  adapter_reports?: JavaAgentAdapterReport[]
+  /** 参数转换告警（未知 DTO 键等）。 */
+  warnings?: string[]
 }
 
 /** Spring 上下文状态（策略梯子 + 分级支持）。 */

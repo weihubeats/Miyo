@@ -454,9 +454,11 @@ public final class ClassInspector
             params.append(types[i].getName());
             Map<String, Object> info = new LinkedHashMap<String, Object>();
             info.put("name", paramNames[i]);
+            info.put("inferred_name", !isParamNamePresent(m, i));
             info.put("type", types[i].getName());
             info.put("generic", genericType(genericTypes[i]));
             info.put("primitive", types[i].isPrimitive());
+            info.put("annotations", parameterAnnotations(m, i));
             paramInfos.add(info);
         }
         String methodId = owner.getName() + "#" + m.getName()
@@ -480,9 +482,45 @@ public final class ClassInspector
         out.put("bridge", m.isBridge());
         out.put("varargs", m.isVarArgs());
         out.put("overloaded", overloaded);
+        List<String> annotations = new ArrayList<String>();
+        try {
+            for (java.lang.annotation.Annotation annotation : m.getDeclaredAnnotations()) {
+                annotations.add(annotation.annotationType().getName());
+            }
+        } catch (Throwable ignored) {
+            // 注解元信息不可读（个别类反射受限）：返回空列表，不影响方法枚举
+        }
+        out.put("annotations", annotations);
         out.put("risk", RiskPolicy.riskLevel(owner, m));
         out.put("risk_reason", RiskPolicy.riskReason(owner, m));
+        out.put("risk_categories", RiskPolicy.riskCategories(owner, m));
         return out;
+    }
+
+    /** 形参注解全限定名列表（参数说明/必填推断来源；反射不可读时返回空列表）。 */
+    private static List<String> parameterAnnotations(Method m, int index) {
+        List<String> out = new ArrayList<String>();
+        try {
+            java.lang.reflect.Parameter[] parameters = m.getParameters();
+            if (index >= parameters.length) {
+                return out;
+            }
+            for (java.lang.annotation.Annotation annotation : parameters[index].getDeclaredAnnotations()) {
+                out.add(annotation.annotationType().getName());
+            }
+        } catch (Throwable ignored) {
+            // 注解元信息不可读：返回空列表，不影响方法枚举
+        }
+        return out;
+    }
+
+    private static boolean isParamNamePresent(Method m, int index) {
+        try {
+            java.lang.reflect.Parameter[] parameters = m.getParameters();
+            return index < parameters.length && parameters[index].isNamePresent();
+        } catch (Throwable ignored) {
+            return false;
+        }
     }
 
     private static String[] parameterNames(Method m) {

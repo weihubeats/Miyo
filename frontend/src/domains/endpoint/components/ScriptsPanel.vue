@@ -65,8 +65,11 @@ const postResponse = computed({
 
 <style scoped>
 .scripts-panel {
-  display: flex;
-  flex-direction: column;
+  display: grid;
+  /* 两段脚本各自保底一行编辑区（标题 + 6px 间距 + 120px 编辑器）。
+   * 不再用 flex 平分后让子项压缩：textarea 的 min-height 会撑破被压扁的
+   * section，导致第一段代码盖到第二段标题上。空间不够时由本容器整体滚动。 */
+  grid-template-rows: minmax(140px, 1fr) minmax(140px, 1fr) auto;
   gap: 10px;
   height: 100%;
   min-height: 0;
@@ -79,7 +82,6 @@ const postResponse = computed({
   flex-direction: column;
   gap: 6px;
   min-height: 0;
-  flex: 1;
 }
 
 .script-title {
@@ -91,7 +93,8 @@ const postResponse = computed({
 
 .script-editor {
   flex: 1;
-  min-height: 120px;
+  /* 高度由外层 grid 行兜底，子项自身不再设最小高度，避免撑破父盒重叠。 */
+  min-height: 0;
   resize: vertical;
   padding: 8px 10px;
   border: 1px solid var(--border);

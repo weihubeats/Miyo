@@ -224,6 +224,7 @@ impl AttachManager {
         Ok(AttachSessionSnapshot {
             pid: session.pid,
             vm_start_ms: session.vm_start_ms,
+            port: session.port,
             agent_version: session.handshake.agent_version.clone(),
             protocol: session.handshake.protocol,
             handshake: session.handshake.clone(),
@@ -540,6 +541,7 @@ fn session_to_snapshot(session: &AttachSession, reattached: bool) -> AttachSessi
     AttachSessionSnapshot {
         pid: session.pid,
         vm_start_ms: session.vm_start_ms,
+        port: session.port,
         agent_version: session.handshake.agent_version.clone(),
         protocol: session.handshake.protocol,
         handshake: session.handshake.clone(),

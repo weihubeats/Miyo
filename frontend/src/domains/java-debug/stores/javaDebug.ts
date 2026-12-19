@@ -6,6 +6,8 @@
 import { computed, ref, watch } from 'vue'
 import { defineStore } from 'pinia'
 import { useMiyoApi } from '@/composables/useMiyoApi'
+import { errorText } from '@/utils/errorText'
+import { createPollingTask } from '@/domains/java-debug/utils/polling'
 import type {
   JavaClassInfo,
   JavaDebugProject,
@@ -61,13 +63,15 @@ export const useJavaDebugStore = defineStore('javaDebug', () => {
   /** 参数 JSON 文本（可视化表单与原始 JSON 双向同步）。 */
   const argsJson = ref('[]')
   /** 表单模式 / JSON 模式。 */
-  const editMode = ref<'form' | 'json'>('form')
+  const editMode = ref<'form' | 'json' | 'object'>('form')
   /** 超时覆盖（空 = 项目默认）。 */
   const timeoutOverride = ref<number | null>(null)
 
   // ---------- 执行 ----------
   const invoking = ref(false)
   const lastResponse = ref<JavaInvokeResponse | null>(null)
+  /** 链路层调用错误（参数错误 / 连接断开等；结果面板据此归类七状态）。 */
+  const lastInvokeError = ref<string | null>(null)
   /** 执行开始时刻（本地时钟，展示执行信息用）。 */
   const lastStartedAt = ref<number | null>(null)
 
@@ -218,21 +222,12 @@ export const useJavaDebugStore = defineStore('javaDebug', () => {
   }
 
   // ---------- 心跳（连接期间 30s 探活，Runtime 关停即时感知） ----------
-  const HEARTBEAT_MS = 30_000
-  let heartbeatTimer: ReturnType<typeof setInterval> | null = null
-
-  function stopHeartbeat(): void {
-    if (heartbeatTimer !== null) {
-      clearInterval(heartbeatTimer)
-      heartbeatTimer = null
-    }
-  }
-
-  function startHeartbeat(): void {
-    stopHeartbeat()
-    heartbeatTimer = setInterval(async () => {
+  // 任务七：单飞 + 页面隐藏暂停 + 可见补刷。慢探针不会与下一拍重叠；
+  // store 常驻 pinia，心跳只由 connection.state 驱动，断开 / 切项目即停。
+  const heartbeat = createPollingTask(
+    async () => {
       if (connection.value.state !== 'ok' || !activeProject.value) {
-        stopHeartbeat()
+        heartbeat.stop()
         return
       }
       try {
@@ -241,13 +236,20 @@ export const useJavaDebugStore = defineStore('javaDebug', () => {
       } catch (e) {
         // 心跳失败即标记断开（HTTP 客户端无长连接，探测失败 = 端点不可达）。
         connection.value = { state: 'fail', message: errorText(e), info: null }
-        stopHeartbeat()
+        heartbeat.stop()
       }
-    }, HEARTBEAT_MS)
+    },
+    30_000,
+  )
+
+  function stopHeartbeat(): void {
+    heartbeat.stop()
   }
 
-  // store 常驻 pinia（无组件作用域），onScopeDispose 不触发——
-  // 心跳只在 connected 期间运行，断开 / 切项目即停，无泄漏路径。
+  function startHeartbeat(): void {
+    heartbeat.start()
+  }
+
   watch(
     () => connection.value.state,
     (state) => {
@@ -262,6 +264,8 @@ export const useJavaDebugStore = defineStore('javaDebug', () => {
     methods.value = []
     activeClassName.value = null
     activeMethodId.value = null
+    argsDrafts.clear()
+    lastInvokeError.value = null
   }
 
   /**
@@ -273,6 +277,7 @@ export const useJavaDebugStore = defineStore('javaDebug', () => {
     disconnect()
     invoking.value = false
     lastResponse.value = null
+    lastInvokeError.value = null
     lastStartedAt.value = null
     history.value = []
     recentMethods.value = []
@@ -301,22 +306,39 @@ export const useJavaDebugStore = defineStore('javaDebug', () => {
     }
   }
 
+  /** 未执行参数草稿（project + method_id → argsJson）：切换方法不丢失输入。 */
+  const argsDrafts = new Map<string, string>()
+
+  function draftKey(methodId: string): string {
+    return `${activeProjectId.value ?? ''}|${methodId}`
+  }
+
   function selectMethod(method: JavaMethodInfo | null): void {
-    activeMethodId.value = method?.method_id ?? null
-    if (method) {
-      // 参数默认值：优先用已存模板，否则按形参生成 JSON 骨架（基本类型零值，引用类型 null）。
-      const template = readArgsTemplate(method.method_id)
-      argsJson.value =
-        template ??
-        JSON.stringify(
-          method.params.map((p) => defaultFor(p.type_name)),
-          null,
-          2,
-        )
-      argsTemplate.value = template
-      timeoutOverride.value = null
-      pushRecent(method)
+    if (!method) {
+      const current = activeMethod.value
+      if (current) argsDrafts.set(draftKey(current.method_id), argsJson.value)
+      activeMethodId.value = null
+      return
     }
+    if (activeMethodId.value === method.method_id) return
+    const current = activeMethod.value
+    if (current) argsDrafts.set(draftKey(current.method_id), argsJson.value)
+    activeMethodId.value = method.method_id
+    // 参数默认值：优先用未执行草稿，其次已存模板，否则按形参生成 JSON 骨架
+    //（基本类型零值，引用类型 null）。
+    const template = readArgsTemplate(method.method_id)
+    const draft = argsDrafts.get(draftKey(method.method_id))
+    argsJson.value =
+      draft ??
+      template ??
+      JSON.stringify(
+        method.params.map((p) => defaultFor(p.type_name)),
+        null,
+        2,
+      )
+    argsTemplate.value = template
+    timeoutOverride.value = null
+    pushRecent(method)
   }
 
   function defaultFor(typeName: string): unknown {
@@ -353,8 +375,11 @@ export const useJavaDebugStore = defineStore('javaDebug', () => {
 
   async function invoke(): Promise<JavaInvokeResponse | null> {
     if (!activeProject.value || !activeMethod.value) return null
+    // 双击 / 快捷键重复触发时不并发执行同一方法；UI 按钮禁用之外再兜一层。
+    if (invoking.value) return null
     invoking.value = true
     lastStartedAt.value = Date.now()
+    lastInvokeError.value = null
     try {
       const response = await api.javaInvoke(activeProject.value.id, {
         methodId: activeMethod.value.method_id,
@@ -365,6 +390,9 @@ export const useJavaDebugStore = defineStore('javaDebug', () => {
       lastResponse.value = response
       void loadHistory()
       return response
+    } catch (e) {
+      lastInvokeError.value = errorText(e)
+      throw e
     } finally {
       invoking.value = false
     }
@@ -387,6 +415,10 @@ export const useJavaDebugStore = defineStore('javaDebug', () => {
 
   /** 从历史回填（重新执行 / 复制参数）。 */
   function applyFromRecord(record: JavaInvocationRecord): void {
+    const current = activeMethod.value
+    if (current && current.method_id !== record.method_id) {
+      argsDrafts.set(draftKey(current.method_id), argsJson.value)
+    }
     const method = methods.value.find((m) => m.method_id === record.method_id)
     if (method) {
       activeMethodId.value = method.method_id
@@ -394,6 +426,7 @@ export const useJavaDebugStore = defineStore('javaDebug', () => {
     argsJson.value = JSON.stringify(record.arguments ?? [], null, 2)
     editMode.value = 'json'
     lastResponse.value = null
+    lastInvokeError.value = null
   }
 
   // 项目切换：清空发现与结果，重载历史。
@@ -405,6 +438,7 @@ export const useJavaDebugStore = defineStore('javaDebug', () => {
       activeClassName.value = null
       activeMethodId.value = null
       lastResponse.value = null
+      lastInvokeError.value = null
       history.value = []
       void loadHistory()
     }
@@ -433,6 +467,7 @@ export const useJavaDebugStore = defineStore('javaDebug', () => {
     // 执行
     invoking,
     lastResponse,
+    lastInvokeError,
     lastStartedAt,
     // 历史 / 收藏
     history,
@@ -463,11 +498,3 @@ export const useJavaDebugStore = defineStore('javaDebug', () => {
     isFavorite,
   }
 })
-
-function errorText(e: unknown): string {
-  if (e instanceof Error && e.message) return e.message
-  if (typeof e === 'object' && e !== null && 'message' in e) {
-    return String((e as { message: unknown }).message)
-  }
-  return String(e)
-}

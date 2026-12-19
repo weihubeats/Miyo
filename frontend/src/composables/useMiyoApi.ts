@@ -32,8 +32,11 @@ import type {
   AgentStatusInfo,
   JavaClassListResponse,
   JavaClassStats,
+  JavaAgentConstructorInfo,
   JavaAgentInvokeResponse,
   JavaAgentMethodInfo,
+  JavaAgentParamAdapterInfo,
+  JavaTypeSchema,
   JavaAttachSessionSnapshot,
   JavaBeanInfo,
   JavaClassInfo,
@@ -1492,9 +1495,15 @@ export function useMiyoApi() {
   ): Promise<{ refresh: Record<string, number>; stats: JavaClassStats }> {
     return quiet('java_agent_classes_reindex', { pid, businessPackages })
   },
-  /** 类详情。 */
-  javaAgentClassDetail(pid: number, className: string): Promise<Record<string, unknown>> {
-    return quiet<Record<string, unknown>>('java_agent_class_detail', { pid, class: className })
+  /** 类详情（含类型结构 schema：字段 / 枚举常量 / 构造器 / 适配器）。 */
+  javaAgentClassDetail(
+    pid: number,
+    className: string,
+  ): Promise<{ schema?: JavaTypeSchema } & Record<string, unknown>> {
+    return quiet<{ schema?: JavaTypeSchema } & Record<string, unknown>>(
+      'java_agent_class_detail',
+      { pid, class: className },
+    )
   },
   /** 类方法清单（风险分级 + 实例解析提示）。 */
   javaAgentMethods(
@@ -1505,6 +1514,11 @@ export function useMiyoApi() {
     methods: JavaAgentMethodInfo[]
     can_instantiate: boolean
     proxy: boolean
+    constructors?: JavaAgentConstructorInfo[]
+    param_adapters?: JavaAgentParamAdapterInfo[]
+    is_interface?: boolean
+    is_abstract?: boolean
+    is_enum?: boolean
   }> {
     return quiet('java_agent_methods', { pid, class: className })
   },
@@ -1535,7 +1549,15 @@ export function useMiyoApi() {
       method: string
       paramTypes?: string[]
       arguments: unknown
-      instance?: { kind: 'static' | 'bean' | 'new'; beanName?: string; bean_name?: string; consent?: boolean }
+      instance?: {
+        kind: 'static' | 'bean' | 'new'
+        beanName?: string
+        bean_name?: string
+        consent?: boolean
+        /** 新建实例的构造参数（JSON 数组）与精确构造器形参类型表。 */
+        constructor_args?: unknown[]
+        constructor_param_types?: string[]
+      }
       timeoutMs?: number
       methodSignature?: string
     },

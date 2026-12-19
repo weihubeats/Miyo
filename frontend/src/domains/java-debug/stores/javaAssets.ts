@@ -9,6 +9,7 @@
 import { computed, ref } from 'vue'
 import { defineStore } from 'pinia'
 import { useMiyoApi } from '@/composables/useMiyoApi'
+import { errorText } from '@/utils/errorText'
 import { defaultArgFor, mergeArgs } from '@/domains/java-debug/utils/argsSkeleton'
 import { planCrossGroupMove, planSameGroupMove, wouldCreateCycle } from '@/stores/treeOps'
 import type {
@@ -113,6 +114,43 @@ export const useJavaAssetsStore = defineStore('javaAssets', () => {
     return false
   })
 
+  /** 未保存草稿表（methodId → 草稿快照）：切换已保存方法时不丢失编辑内容。 */
+  interface MethodDraft {
+    name: string
+    description: string
+    folderId: string | null
+    argsJson: string
+    editMode: 'form' | 'json'
+    instanceKind: 'auto' | 'static' | 'bean' | 'new'
+    newConsent: boolean
+    timeoutOverride: number | null
+  }
+  const drafts = new Map<string, MethodDraft>()
+
+  function takeDraftSnapshot(): MethodDraft {
+    return {
+      name: draftName.value,
+      description: draftDescription.value,
+      folderId: draftFolderId.value,
+      argsJson: draftArgsJson.value,
+      editMode: draftEditMode.value,
+      instanceKind: draftInstanceKind.value,
+      newConsent: draftNewConsent.value,
+      timeoutOverride: draftTimeoutOverride.value,
+    }
+  }
+
+  function applyDraftSnapshot(d: MethodDraft): void {
+    draftName.value = d.name
+    draftDescription.value = d.description
+    draftFolderId.value = d.folderId
+    draftArgsJson.value = d.argsJson
+    draftEditMode.value = d.editMode
+    draftInstanceKind.value = d.instanceKind
+    draftNewConsent.value = d.newConsent
+    draftTimeoutOverride.value = d.timeoutOverride
+  }
+
   function syncDraftFromActive(): void {
     const m = activeMethod.value
     if (!m) {
@@ -120,6 +158,7 @@ export const useJavaAssetsStore = defineStore('javaAssets', () => {
       draftDescription.value = ''
       draftFolderId.value = null
       draftArgsJson.value = '[]'
+      draftEditMode.value = 'form'
       draftInstanceKind.value = 'auto'
       draftNewConsent.value = false
       draftTimeoutOverride.value = null
@@ -132,6 +171,7 @@ export const useJavaAssetsStore = defineStore('javaAssets', () => {
     const prev = Array.isArray(m.default_args) ? m.default_args : null
     const merged = mergeArgs(prev, skeleton)
     draftArgsJson.value = JSON.stringify(merged, null, 2)
+    draftEditMode.value = 'form'
     draftInstanceKind.value = m.instance_kind ?? 'auto'
     draftNewConsent.value = false
     draftTimeoutOverride.value = m.timeout_ms ?? null
@@ -140,6 +180,8 @@ export const useJavaAssetsStore = defineStore('javaAssets', () => {
   // ---------- 执行与方法历史 ----------
   const invoking = ref(false)
   const lastResponse = ref<JavaInvokeResponse | null>(null)
+  /** 链路层调用错误（参数错误 / 连接断开等；结果面板据此归类七状态）。 */
+  const lastInvokeError = ref<string | null>(null)
   const lastStartedAt = ref<number | null>(null)
   const history = ref<JavaInvocationRecord[]>([])
   const historyLoading = ref(false)
@@ -189,6 +231,7 @@ export const useJavaAssetsStore = defineStore('javaAssets', () => {
       folders.value = sortByOrder(fList)
       methods.value = sortByOrder(mList)
       if (activeMethodId.value && !mList.some((m) => m.id === activeMethodId.value)) {
+        drafts.delete(activeMethodId.value)
         activeMethodId.value = null
         syncDraftFromActive()
       }
@@ -399,9 +442,16 @@ export const useJavaAssetsStore = defineStore('javaAssets', () => {
   }
 
   function selectMethod(id: string | null): void {
+    const prevId = activeMethodId.value
+    if (prevId === id) return
+    if (prevId && dirty.value) {
+      drafts.set(prevId, takeDraftSnapshot())
+    }
     activeMethodId.value = id
     lastResponse.value = null
-    syncDraftFromActive()
+    const draft = id ? drafts.get(id) : undefined
+    if (draft) applyDraftSnapshot(draft)
+    else syncDraftFromActive()
     if (id) void loadMethodHistory(id)
     else history.value = []
   }
@@ -443,6 +493,7 @@ export const useJavaAssetsStore = defineStore('javaAssets', () => {
         updated_at: new Date().toISOString(),
       })
       methods.value = sortByOrder(methods.value.map((m) => (m.id === updated.id ? updated : m)))
+      drafts.delete(updated.id)
       syncDraftFromActive()
       return updated
     } finally {
@@ -521,6 +572,7 @@ export const useJavaAssetsStore = defineStore('javaAssets', () => {
   async function deleteMethod(id: string): Promise<void> {
     await api.deleteSavedJavaMethod(id)
     methods.value = methods.value.filter((m) => m.id !== id)
+    drafts.delete(id)
     if (activeMethodId.value === id) {
       activeMethodId.value = null
       lastResponse.value = null
@@ -536,6 +588,8 @@ export const useJavaAssetsStore = defineStore('javaAssets', () => {
   } = {}): Promise<JavaInvokeResponse | null> {
     const m = activeMethod.value
     if (!m) return null
+    // saved 工作台同样兜住双击 / 快捷键重复执行，避免同一保存方法并发落两条历史。
+    if (invoking.value) return null
     let argsPayload: unknown = []
     try {
       argsPayload = JSON.parse(draftArgsJson.value || '[]')
@@ -544,6 +598,7 @@ export const useJavaAssetsStore = defineStore('javaAssets', () => {
     }
     invoking.value = true
     lastStartedAt.value = Date.now()
+    lastInvokeError.value = null
     try {
       const response = await api.runSavedJavaMethod(m.id, {
         pid: opts.pid ?? null,
@@ -563,6 +618,9 @@ export const useJavaAssetsStore = defineStore('javaAssets', () => {
       )
       void loadMethodHistory(m.id)
       return response
+    } catch (e) {
+      lastInvokeError.value = errorText(e)
+      throw e
     } finally {
       invoking.value = false
     }
@@ -594,6 +652,7 @@ export const useJavaAssetsStore = defineStore('javaAssets', () => {
     saving,
     invoking,
     lastResponse,
+    lastInvokeError,
     lastStartedAt,
     history,
     historyLoading,

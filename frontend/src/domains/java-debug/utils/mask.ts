@@ -7,7 +7,7 @@
 
 /** 敏感参数名关键词（小写不区分；password / secret / token / 凭据类）。 */
 const SENSITIVE_NAME_PATTERN =
-  /password|passwd|pwd|secret|token|credential|authorization|auth\b|api_?key|access_?key|private_?key/i
+  /password|passwd|pwd|secret|token|credential|authorization|auth\b|api_?key|access_?key|private_?key|passphrase|id_?card|bank_?card|card_?no|cvv\b|cookie|session_?id/i
 
 /** 是否敏感参数名。 */
 export function isSensitiveName(name: string): boolean {
@@ -43,4 +43,15 @@ export function maskArgs(args: unknown, paramNames?: string[]): unknown {
     })
   }
   return maskValue(args)
+}
+
+/**
+ * 文本脱敏：异常消息 / 日志里形如 `token=abc`、`password: xxx` 的明文。
+ * 只处理展示文本，不改动调用历史落库的原始值（重放需要原值）。
+ */
+export function maskText(text: string): string {
+  return text.replace(
+    /(password|passwd|pwd|secret|token|credential|authorization|api[_-]?key|access[_-]?key)\s*[:=]\s*([^\s,;"'）)]+)/gi,
+    (_match, key: string) => `${key}=${MASK}`,
+  )
 }

@@ -39,6 +39,12 @@ const DATA_TOKENS = /'?(全部|正向|负向|边界值|安全性|其他)'?/g
 /** 每文件的白名单行（正则），用于无法归入数据值语义的特例。 */
 const FILE_ALLOWLIST: Record<string, RegExp[]> = {
   'src/utils/environment.ts': [CJK], // 正则匹配用户输入的环境名，非展示文案
+  // Java Attach 错误分类：正则匹配后端 / launcher 中文错误文本（分类输入），
+  // 用户可见文案全部走 i18n key（ATTACH_ERROR_KEYS）
+  'src/domains/java-debug/utils/attachError.ts': [CJK],
+  // 调用结果状态分类：正则匹配后端 / IPC 中文错误文本（分类输入），
+  // 用户可见状态文案全部走 i18n key（STATUS_VIEWS / java6.*）
+  'src/domains/java-debug/utils/invocation.ts': [CJK],
   'src/utils/stepOverrides.ts': [CJK], // 参数覆盖校验：错误值为 i18n 键码，非展示文案
   'src/domains/workspace/components/SettingsDialog.vue': [/'简体中文'/], // 语言自称
   'src/utils/clipboard.ts': [/console\.error/], // 开发者日志，非 UI 文案

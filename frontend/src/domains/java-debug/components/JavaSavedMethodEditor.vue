@@ -1,9 +1,9 @@
 <script setup lang="ts">
 /**
  * JavaSavedMethodEditor：已保存 Java 方法的独立工作台编辑器（中栏）。
- * - 离线可看方法签名、改名称/目录/备注、编辑默认参数（表单 ↔ JSON）；
+ * - 离线可看结构化方法签名、改名称/目录/备注、编辑默认参数（表单 ↔ JSON）；
  * - 顶部状态条展示当前 Attach PID / Runtime 目标，未连接时提供快捷连接入口；
- * - 支持「保存」「执行」。
+ * - 参数区 / 实例获取方式分区清晰，底部固定执行栏（超时 + 执行 + 删除）。
  */
 import { computed, reactive, ref, watch } from 'vue'
 import EmptyState from '@/components/ui/EmptyState.vue'
@@ -15,6 +15,7 @@ import { copyText } from '@/utils/clipboard'
 import Modal from '@/components/ui/Modal.vue'
 import SegmentedControl, { type SegmentOption } from '@/components/ui/SegmentedControl.vue'
 import Spinner from '@/components/ui/Spinner.vue'
+import JavaMethodSignature from '@/domains/java-debug/components/JavaMethodSignature.vue'
 import { defaultArgFor } from '@/domains/java-debug/utils/argsSkeleton'
 import { useLocaleStore } from '@/stores/locale'
 import type { JavaFolder, JavaParamInfo, SavedJavaMethod } from '@/types/miyoApi.d'
@@ -75,6 +76,17 @@ const instanceOptions = computed<SegmentOption[]>(() => [
   { value: 'bean', label: t('java2.instanceBean') },
   { value: 'new', label: t('java2.instanceNew') },
 ])
+
+const instanceDescKeys: Record<'auto' | 'static' | 'bean' | 'new', string> = {
+  auto: 'java2.instanceDescAuto',
+  static: 'java2.instanceDescStatic',
+  bean: 'java2.instanceDescBean',
+  new: 'java2.instanceDescNew',
+}
+
+const instanceHint = computed(
+  () => t(instanceDescKeys[props.instanceKind] ?? instanceDescKeys.auto),
+)
 
 const parseError = ref('')
 const formValues = ref<unknown[]>([])
@@ -231,6 +243,13 @@ const canRun = computed(() => {
   if (!props.method.static_method && props.instanceKind === 'new' && !props.newConsent) return false
   return true
 })
+
+const paramPlaceholder = (p: JavaParamInfo): string => {
+  const tn = p.type_name.toLowerCase()
+  if (tn === 'boolean' || tn === 'java.lang.boolean') return 'true / false'
+  if (inputType(p.type_name) === 'number') return '0'
+  return p.generic_type || p.type_name
+}
 </script>
 
 <template>
@@ -260,51 +279,47 @@ const canRun = computed(() => {
         </button>
       </div>
 
-      <!-- 头部：方法名 + 操作栏 -->
-      <div class="jme-head">
-        <input
-          :value="name"
-          class="miyo-input jme-name-input"
-          :placeholder="t('java3.displayNamePlaceholder')"
-          data-testid="java-saved-name-input"
-          @input="emit('update:name', ($event.target as HTMLInputElement).value)"
-        />
-        <select
-          :value="folderId ?? ''"
-          class="miyo-input jme-folder-select"
-          @change="emit('update:folderId', ($event.target as HTMLSelectElement).value || null)"
-        >
-          <option value="">{{ t('java3.rootFolder') }}</option>
-          <option v-for="f in folders" :key="f.id" :value="f.id">{{ f.name }}</option>
-        </select>
-        <button
-          type="button"
-          class="miyo-btn"
-          :disabled="saving || !dirty"
-          data-testid="java-saved-save-btn"
-          @click="emit('save')"
-        >
-          <span v-if="dirty" class="jme-dirty-dot" :title="t('java3.unsavedDot')" />
-          <Icon name="save" :size="13" />
-          {{ t('java3.saveMethod') }}
-        </button>
-        <button
-          type="button"
-          class="miyo-btn miyo-btn-primary"
-          :disabled="!canRun"
-          data-testid="java-saved-run-btn"
-          @click="emit('run')"
-        >
-          <Spinner v-if="invoking" :size="12" />
-          <Icon v-else name="play" :size="12" />
-          {{ invoking ? t('java.invoking') : t('java.run') }}
-        </button>
-      </div>
+      <!-- 头部：方法名称 / 目录 / 保存 + 结构化签名 + 备注 -->
+      <section class="jme-head">
+        <div class="jme-title-row">
+          <input
+            :value="name"
+            class="miyo-input jme-name-input"
+            :placeholder="t('java3.displayNamePlaceholder')"
+            data-testid="java-saved-name-input"
+            @input="emit('update:name', ($event.target as HTMLInputElement).value)"
+          />
+          <select
+            :value="folderId ?? ''"
+            class="miyo-input jme-folder-select"
+            :aria-label="t('java3.folderLabel')"
+            @change="emit('update:folderId', ($event.target as HTMLSelectElement).value || null)"
+          >
+            <option value="">{{ t('java3.rootFolder') }}</option>
+            <option v-for="f in folders" :key="f.id" :value="f.id">{{ f.name }}</option>
+          </select>
+          <button
+            type="button"
+            class="miyo-btn jme-save-btn"
+            :disabled="saving || !dirty"
+            data-testid="java-saved-save-btn"
+            @click="emit('save')"
+          >
+            <span v-if="dirty" class="jme-dirty-dot" :title="t('java3.unsavedDot')" />
+            <Icon name="save" :size="13" />
+            {{ t('java3.saveMethod') }}
+          </button>
+        </div>
 
-      <!-- 签名与备注 -->
-      <div class="jme-meta">
         <div class="jme-sig-row">
-          <div class="jme-sig">{{ method.method_id }}</div>
+          <JavaMethodSignature
+            :method-name="method.method_name"
+            :params="method.params"
+            :return-type="method.return_type"
+            :return-generic="method.return_generic"
+            :static-method="method.static_method"
+            :class-name="method.class_name"
+          />
           <IconButton
             name="copy"
             :size="12"
@@ -313,18 +328,23 @@ const canRun = computed(() => {
             @click="copyMethodName"
           />
         </div>
+
         <input
           :value="description"
           class="miyo-input jme-desc-input"
           :placeholder="t('java3.descriptionPlaceholder')"
+          :aria-label="t('java3.description')"
           @input="emit('update:description', ($event.target as HTMLInputElement).value)"
         />
-      </div>
+      </section>
 
       <!-- 参数编辑 -->
-      <div class="jme-args-wrap">
+      <section class="jme-section jme-args-wrap">
         <div class="jme-args-head">
-          <span class="jme-section-title">{{ t('java.argsTitle') }}</span>
+          <div class="jme-section-head">
+            <span class="jme-section-title">{{ t('java.argsTitle') }}</span>
+            <span class="jme-section-count">{{ method.params.length }}</span>
+          </div>
           <SegmentedControl
             :model-value="editMode"
             :options="modeOptions"
@@ -339,11 +359,12 @@ const canRun = computed(() => {
             {{ t('java.noParams') }}
           </div>
           <div v-for="(p, i) in method.params" :key="p.name + i" class="jme-param">
-            <span class="jme-param-name">
-              {{ p.name }}
+            <div class="jme-param-label">
+              <span class="jme-param-index">{{ i + 1 }}</span>
+              <span class="jme-param-name">{{ p.name }}</span>
               <span class="jme-param-type">{{ p.generic_type || p.type_name }}</span>
               <span v-if="p.required" class="jme-param-req">{{ t('java.requiredBadge') }}</span>
-            </span>
+            </div>
             <div v-if="isComplexParam(p)" class="jme-param-complex">
               <input
                 class="miyo-input jme-complex-input"
@@ -354,7 +375,11 @@ const canRun = computed(() => {
                 spellcheck="false"
                 @input="onComplexInput(i, $event)"
               />
-              <button type="button" class="miyo-btn miyo-btn-sm" @click="openJsonEditor(i)">
+              <button
+                type="button"
+                class="miyo-btn miyo-btn-sm jme-expand-btn"
+                @click="openJsonEditor(i)"
+              >
                 {{ t('java.paramExpand') }}
               </button>
             </div>
@@ -363,6 +388,7 @@ const canRun = computed(() => {
                 v-if="inputType(p.type_name) !== 'checkbox'"
                 class="miyo-input"
                 :type="inputType(p.type_name)"
+                :placeholder="paramPlaceholder(p)"
                 :value="
                   typeof formValues[i] === 'string' || typeof formValues[i] === 'number'
                     ? String(formValues[i])
@@ -398,13 +424,18 @@ const canRun = computed(() => {
           />
         </div>
 
-        <p v-if="parseError" class="jme-error">{{ parseError }}</p>
-      </div>
+        <p v-if="parseError" class="jme-error">
+          <Icon name="alert-triangle" :size="12" />
+          <span>{{ parseError }}</span>
+        </p>
+      </section>
 
-      <!-- 实例策略与超时 -->
-      <div class="jme-footer">
-        <div v-if="!method.static_method" class="jme-instance">
-          <span class="jme-label">{{ t('java2.instanceKindLabel') }}</span>
+      <!-- 实例获取方式 -->
+      <section v-if="!method.static_method" class="jme-section">
+        <div class="jme-section-head">
+          <span class="jme-section-title">{{ t('java2.instanceKindLabel') }}</span>
+        </div>
+        <div class="jme-instance">
           <SegmentedControl
             :model-value="instanceKind"
             :options="instanceOptions"
@@ -412,7 +443,12 @@ const canRun = computed(() => {
             @update:model-value="(v) => emit('update:instanceKind', v as 'auto' | 'static' | 'bean' | 'new')"
           />
         </div>
-        <label v-if="!method.static_method && instanceKind === 'new'" class="jme-consent">
+        <p class="jme-instance-desc">{{ instanceHint }}</p>
+        <p v-if="instanceKind === 'new'" class="jme-instance-warn">
+          <Icon name="alert-triangle" :size="12" />
+          <span>{{ t('java2.instanceNewWarn') }}</span>
+        </p>
+        <label v-if="instanceKind === 'new'" class="jme-consent">
           <input
             type="checkbox"
             :checked="newConsent"
@@ -420,28 +456,42 @@ const canRun = computed(() => {
           />
           <span>{{ t('java2.instanceNewConsent') }}</span>
         </label>
-        <div class="jme-bottom-row">
-          <label class="jme-timeout">
-            <span>{{ t('java.timeoutOverride') }}</span>
-            <input
-              class="miyo-input"
-              type="number"
-              min="1000"
-              step="1000"
-              :placeholder="t('java.timeoutDefault')"
-              :value="timeoutOverride ?? ''"
-              @change="onTimeoutChange"
-            />
-          </label>
-          <button
-            type="button"
-            class="miyo-btn miyo-btn-sm"
-            @click="emit('delete')"
-          >
-            {{ t('java3.deleteMethod') }}
-          </button>
-        </div>
-      </div>
+      </section>
+
+      <!-- 底部执行栏 -->
+      <footer class="jme-footer">
+        <label class="jme-timeout">
+          <span>{{ t('java.timeoutOverride') }}</span>
+          <input
+            class="miyo-input jme-timeout-input"
+            type="number"
+            min="1000"
+            step="1000"
+            :placeholder="t('java.timeoutDefault')"
+            :value="timeoutOverride ?? ''"
+            @change="onTimeoutChange"
+          />
+        </label>
+        <button
+          type="button"
+          class="miyo-btn jme-delete-btn"
+          @click="emit('delete')"
+        >
+          <Icon name="trash" :size="13" />
+          {{ t('java3.deleteMethod') }}
+        </button>
+        <button
+          type="button"
+          class="miyo-btn miyo-btn-primary jme-run-btn"
+          :disabled="!canRun"
+          data-testid="java-saved-run-btn"
+          @click="emit('run')"
+        >
+          <Spinner v-if="invoking" :size="12" />
+          <Icon v-else name="play" :size="12" />
+          {{ invoking ? t('java.invoking') : t('java.run') }}
+        </button>
+      </footer>
     </template>
 
     <Modal
@@ -472,32 +522,43 @@ const canRun = computed(() => {
   flex-direction: column;
   height: 100%;
   min-height: 0;
-  padding: 12px 14px;
-  gap: 10px;
-  overflow-y: auto;
+  background: var(--bg-app);
+}
+.jme > :deep(.es) {
+  flex: 1;
 }
 .jme-target-bar {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-  padding: 6px 10px;
-  border-radius: var(--radius-md);
-  border: 1px solid var(--border);
-  background: var(--bg-hover);
+  flex-wrap: wrap;
+  padding: 7px 14px;
+  border-bottom: 1px solid var(--border);
+  background: var(--bg-panel);
   font-size: var(--fs-xs);
   color: var(--text-2);
+  flex-shrink: 0;
 }
 .jme-target-bar.ready {
-  border-color: color-mix(in srgb, var(--success) 40%, var(--border));
   color: var(--text-1);
 }
 .jme-target-text {
   display: flex;
   align-items: center;
   gap: 6px;
+  min-width: 0;
 }
 .jme-head {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px 14px;
+  border-bottom: 1px solid var(--border);
+  background: var(--bg-panel);
+  flex-shrink: 0;
+}
+.jme-title-row {
   display: flex;
   align-items: center;
   gap: 8px;
@@ -505,47 +566,48 @@ const canRun = computed(() => {
 }
 .jme-name-input {
   flex: 1;
-  min-width: 140px;
+  min-width: 160px;
   font-weight: 600;
 }
 .jme-folder-select {
   width: 150px;
 }
+.jme-save-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  flex-shrink: 0;
+}
 .jme-dirty-dot {
   width: 6px;
   height: 6px;
   border-radius: 50%;
-  background: var(--warning, #f59e0b);
-}
-.jme-meta {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
+  background: var(--warning);
 }
 .jme-sig-row {
   display: flex;
   align-items: flex-start;
-  gap: 4px;
+  gap: 6px;
+  padding: 8px 10px;
+  border-radius: var(--radius-md);
+  background: var(--bg-code);
+  border: 1px solid var(--border);
 }
-.jme-sig {
+.jme-sig-row > :first-child {
   flex: 1;
   min-width: 0;
-  font-family: var(--font-mono);
-  font-size: var(--fs-xxs);
-  color: var(--text-2);
-  padding: 6px 8px;
-  border-radius: var(--radius-sm);
-  background: var(--bg-panel);
-  border: 1px solid var(--border);
-  word-break: break-all;
 }
 .jme-desc-input {
   font-size: var(--fs-xs);
 }
-.jme-args-wrap {
+.jme-section {
   display: flex;
   flex-direction: column;
   gap: 8px;
+  padding: 12px 14px;
+  border-bottom: 1px solid var(--border);
+}
+.jme-args-wrap {
   flex: 1;
   min-height: 0;
 }
@@ -553,84 +615,134 @@ const canRun = computed(() => {
   display: flex;
   align-items: center;
   justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.jme-section-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
 }
 .jme-section-title {
-  font-size: var(--fs-xs);
+  font-size: var(--fs-xxs);
   font-weight: 600;
-  color: var(--text-1);
+  color: var(--text-3);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+.jme-section-count {
+  font-size: var(--fs-2xxs);
+  color: var(--text-3);
+  padding: 0 6px;
+  border-radius: var(--radius-pill);
+  background: var(--bg-hover);
 }
 .jme-env-hint {
   font-size: var(--fs-xxs);
   color: var(--text-3);
   margin: 0;
+  line-height: 1.5;
 }
 .jme-form {
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: 10px;
 }
 .jme-noargs {
   font-size: var(--fs-xs);
   color: var(--text-3);
-  padding: 8px 0;
+  padding: 10px;
+  border: 1px dashed var(--border);
+  border-radius: var(--radius-md);
+  text-align: center;
 }
 .jme-param {
   display: flex;
   flex-direction: column;
   gap: 4px;
 }
-.jme-param-name {
-  font-size: var(--fs-xs);
-  font-weight: 500;
-  color: var(--text-1);
+.jme-param-label {
   display: flex;
   align-items: center;
   gap: 6px;
+  min-width: 0;
+}
+.jme-param-index {
+  display: inline-grid;
+  place-items: center;
+  width: 16px;
+  height: 16px;
+  border-radius: var(--radius-sm);
+  background: var(--bg-hover);
+  color: var(--text-3);
+  font-size: var(--fs-2xxs);
+  flex-shrink: 0;
+}
+.jme-param-name {
+  font-size: var(--fs-xs);
+  font-weight: 600;
+  color: var(--text-1);
+  font-family: var(--font-mono, monospace);
+  white-space: nowrap;
 }
 .jme-param-type {
-  font-family: var(--font-mono);
+  font-family: var(--font-mono, monospace);
   font-size: var(--fs-xxs);
   color: var(--text-3);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 .jme-param-req {
-  font-size: var(--fs-xxs);
-  color: var(--warning, #f59e0b);
+  font-size: var(--fs-2xxs);
+  color: var(--accent);
+  padding: 0 5px;
+  border-radius: var(--radius-pill);
+  background: var(--accent-tint);
+  flex-shrink: 0;
 }
 .jme-param-complex {
   display: flex;
   gap: 6px;
+  align-items: center;
 }
 .jme-complex-input {
   flex: 1;
-  font-family: var(--font-mono);
+  min-width: 0;
+  font-family: var(--font-mono, monospace);
+  font-size: var(--fs-xxs);
 }
 .jme-complex-input.invalid {
-  border-color: var(--danger, #ef4444);
+  border-color: var(--danger);
+}
+.jme-expand-btn {
+  flex-shrink: 0;
+  font-size: var(--fs-xxs);
 }
 .jme-param-control {
   display: flex;
 }
 .jme-param-control > input {
   width: 100%;
+  font-family: var(--font-mono, monospace);
+  font-size: var(--fs-xs);
 }
 .jme-param-bool {
   display: flex;
   align-items: center;
+  padding: 4px 0;
 }
 .jme-json {
-  min-height: 160px;
+  min-height: 180px;
 }
 .jme-error {
-  font-size: var(--fs-xxs);
-  color: var(--danger, #ef4444);
-  margin: 0;
-}
-.jme-footer {
   display: flex;
-  flex-direction: column;
-  gap: 8px;
-  padding-top: 8px;
-  border-top: 1px solid var(--border);
+  align-items: flex-start;
+  gap: 5px;
+  font-size: var(--fs-xxs);
+  color: var(--danger);
+  margin: 0;
+  line-height: 1.5;
 }
 .jme-instance {
   display: flex;
@@ -638,22 +750,41 @@ const canRun = computed(() => {
   gap: 8px;
   flex-wrap: wrap;
 }
-.jme-label {
-  font-size: var(--fs-xs);
-  color: var(--text-2);
+.jme-instance-desc {
+  margin: 0;
+  font-size: var(--fs-xxs);
+  color: var(--text-3);
+  line-height: 1.5;
+}
+.jme-instance-warn {
+  margin: 0;
+  display: flex;
+  align-items: flex-start;
+  gap: 5px;
+  font-size: var(--fs-xxs);
+  color: var(--warning);
+  line-height: 1.55;
+  padding: 6px 8px;
+  border-radius: var(--radius-md);
+  background: var(--warning-tint);
 }
 .jme-consent {
   display: flex;
   align-items: center;
   gap: 6px;
   font-size: var(--fs-xs);
-  color: var(--warning, #f59e0b);
+  color: var(--text-2);
+  cursor: pointer;
 }
-.jme-bottom-row {
+.jme-footer {
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  gap: 8px;
+  gap: 10px;
+  flex-wrap: wrap;
+  padding: 10px 14px;
+  border-top: 1px solid var(--border);
+  background: var(--bg-panel);
+  flex-shrink: 0;
 }
 .jme-timeout {
   display: flex;
@@ -662,8 +793,23 @@ const canRun = computed(() => {
   font-size: var(--fs-xs);
   color: var(--text-2);
 }
-.jme-timeout > input {
-  width: 110px;
+.jme-timeout-input {
+  width: 104px;
+  font-family: var(--font-mono, monospace);
+}
+.jme-delete-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  margin-left: auto;
+  color: var(--danger);
+}
+.jme-run-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 88px;
+  justify-content: center;
 }
 .jme-modal-body {
   display: flex;

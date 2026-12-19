@@ -3,7 +3,7 @@
  * 展示层脱敏不改动原始值（返回新结构）。
  */
 import { describe, expect, it } from 'vitest'
-import { isSensitiveName, maskArgs, maskValue } from '@/domains/java-debug/utils/mask'
+import { isSensitiveName, maskArgs, maskText, maskValue } from '@/domains/java-debug/utils/mask'
 
 describe('isSensitiveName', () => {
   it('命中密码 / token / 凭据类关键词', () => {
@@ -53,5 +53,24 @@ describe('maskArgs', () => {
 
   it('数组且形参名缺失 → 逐项掩码', () => {
     expect(maskArgs([{ secret: 1 }])).toEqual([{ secret: '******' }])
+  })
+})
+
+describe('maskText', () => {
+  it('掩码异常文本中的明文凭据（等号 / 冒号）', () => {
+    const text = 'token=abc123 password: p@ss, api_key: k-9'
+    const masked = maskText(text)
+    expect(masked).toContain('token=******')
+    expect(masked).toContain('password=******')
+    expect(masked).toContain('api_key=******')
+    expect(masked).not.toContain('abc123')
+    expect(masked).not.toContain('p@ss')
+    expect(masked).not.toContain('k-9')
+  })
+
+  it('普通文本不误伤', () => {
+    expect(maskText('at com.example.Service.run(Service.java:12)')).toBe(
+      'at com.example.Service.run(Service.java:12)',
+    )
   })
 })

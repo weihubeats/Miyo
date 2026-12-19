@@ -21,6 +21,10 @@ pub struct JavaProcessInfo {
     pub display_name: String,
     /// 完整命令行（敏感参数已脱敏）。
     pub command_line: String,
+    /// JVM 启动参数摘要（-X / -D / -XX / -- 选项，已脱敏、截断）。
+    pub jvm_args_summary: String,
+    /// 进程工作目录（Linux /proc/<pid>/cwd；macOS lsof；取不到为空）。
+    pub working_dir: String,
     /// Java 可执行文件路径。
     pub java_executable: String,
     /// 推断的 JAVA_HOME（`<jdk>/Contents/Home` 或 `<jdk>`；解析不出为空）。
@@ -53,6 +57,8 @@ impl Default for JavaProcessInfo {
             main_class: String::new(),
             display_name: String::new(),
             command_line: String::new(),
+            jvm_args_summary: String::new(),
+            working_dir: String::new(),
             java_executable: String::new(),
             java_home: String::new(),
             java_version: String::new(),
@@ -126,6 +132,9 @@ impl Default for AgentHandshakeInfo {
 pub struct AttachSessionSnapshot {
     pub pid: i64,
     pub vm_start_ms: i64,
+    /// Agent 监听的本地回环端口；前端连接条 / 进程列表展示。
+    /// 旧前端 / 旧快照缺字段时由 serde(default) 补 0，不破坏线协议。
+    pub port: u16,
     pub agent_version: String,
     pub protocol: u32,
     /// 目标 JVM 信息（握手回传快照）。
@@ -262,6 +271,7 @@ mod tests {
         let snap = AttachSessionSnapshot {
             pid: 7,
             vm_start_ms: 100,
+            port: 49_152,
             agent_version: "2.0.0".into(),
             protocol: 2,
             launcher_java_home: "/jdk".into(),
@@ -272,6 +282,7 @@ mod tests {
         let v = serde_json::to_value(&snap).unwrap();
         assert!(v.get("vm_start_ms").is_some(), "got keys: {v}");
         assert!(v.get("vmStartMs").is_none(), "不得再发 camelCase: {v}");
+        assert_eq!(v.get("port").and_then(|p| p.as_u64()), Some(49_152));
         assert!(v.get("agent_version").is_some());
         assert!(v.get("launcher_java_home").is_some());
     }

@@ -13,9 +13,11 @@ import java.util.concurrent.atomic.AtomicLong;
 
 import io.miyo.agent.AgentState;
 import io.miyo.agent.inspect.ClassInspector;
+import io.miyo.agent.invoke.adapter.AdapterSession;
 import io.miyo.agent.ipc.Frames;
 import io.miyo.agent.ipc.IpcException;
 import io.miyo.agent.ipc.Protocol;
+import io.miyo.agent.spring.ContextDiscovery;
 import io.miyo.agent.util.Json;
 
 /**
@@ -54,6 +56,8 @@ public final class InvocationEngine {
     private final Semaphore semaphore;
     private final ClassInspector inspector;
     private final InstanceResolver resolver;
+    /** Spring 上下文发现（供 ApplicationContext 参数适配器使用；可空）。 */
+    private final ContextDiscovery discovery;
     private final AtomicLong cancelledCount = new AtomicLong();
     private final AtomicLong timeoutCount = new AtomicLong();
     private final AtomicLong successCount = new AtomicLong();
@@ -61,8 +65,14 @@ public final class InvocationEngine {
 
     public InvocationEngine(ClassInspector inspector, InstanceResolver resolver,
                             AgentState state) {
+        this(inspector, resolver, state, null);
+    }
+
+    public InvocationEngine(ClassInspector inspector, InstanceResolver resolver,
+                            AgentState state, ContextDiscovery discovery) {
         this.inspector = inspector;
         this.resolver = resolver;
+        this.discovery = discovery;
         this.semaphore = new Semaphore(state.maxConcurrent());
     }
 
@@ -127,6 +137,7 @@ public final class InvocationEngine {
                     ? InstanceResolver.KIND_STATIC : InstanceResolver.KIND_BEAN;
         }
         boolean consent = Boolean.TRUE.equals(instanceSpec.get("consent"));
+        InstanceResolver.ConstructorPlan plan = constructorPlan(instanceSpec);
 
         boolean acquired = false;
         try {
@@ -138,7 +149,7 @@ public final class InvocationEngine {
             state.incrementRequests();
             return execute(invocationId, targetClass, method, kind,
                     Frames.asText(instanceSpec.get("bean_name")), consent,
-                    args, timeoutMs);
+                    plan, args, timeoutMs);
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
             throw new IpcException(Protocol.ERR_RATE_LIMITED, "等待并发额度时被中断");
@@ -149,9 +160,51 @@ public final class InvocationEngine {
         }
     }
 
+    /**
+     * 解析构造参数计划：instance.constructor_args / instance.constructor_param_types。
+     * 两者都未提供时返回 null（沿用无参构造路径）。
+     */
+    private static InstanceResolver.ConstructorPlan constructorPlan(Map<String, Object> instanceSpec) {
+        boolean hasArgs = instanceSpec.containsKey("constructor_args")
+                || instanceSpec.containsKey("constructorArgs");
+        boolean hasTypes = instanceSpec.containsKey("constructor_param_types")
+                || instanceSpec.containsKey("constructorParamTypes");
+        if (!hasArgs && !hasTypes) {
+            return null;
+        }
+        Object rawArgs = instanceSpec.containsKey("constructor_args")
+                ? instanceSpec.get("constructor_args") : instanceSpec.get("constructorArgs");
+        Object rawTypes = instanceSpec.containsKey("constructor_param_types")
+                ? instanceSpec.get("constructor_param_types")
+                : instanceSpec.get("constructorParamTypes");
+        List<Object> args = null;
+        if (rawArgs != null) {
+            if (!(rawArgs instanceof List)) {
+                throw new IpcException(Protocol.ERR_BAD_ARGUMENTS,
+                        "instance.constructor_args 必须是 JSON 数组");
+            }
+            @SuppressWarnings("unchecked")
+            List<Object> list = (List<Object>) rawArgs;
+            args = list;
+        }
+        List<String> types = null;
+        if (rawTypes != null) {
+            if (!(rawTypes instanceof List)) {
+                throw new IpcException(Protocol.ERR_BAD_ARGUMENTS,
+                        "instance.constructor_param_types 必须是字符串数组");
+            }
+            types = asStringList(rawTypes);
+        }
+        if (args == null) {
+            args = new ArrayList<Object>();
+        }
+        return new InstanceResolver.ConstructorPlan(types, args);
+    }
+
     private Map<String, Object> execute(String invocationId, Class<?> targetClass,
                                         Method method, String kind, String beanName,
-                                        boolean consent, List<Object> args, long timeoutMs) {
+                                        boolean consent, InstanceResolver.ConstructorPlan plan,
+                                        List<Object> args, long timeoutMs) {
         Thread worker = Thread.currentThread();
         Control control = new Control(worker);
         activeCalls.put(invocationId, control);
@@ -161,21 +214,30 @@ public final class InvocationEngine {
         out.put("invocation_id", invocationId);
         out.put("method_id", targetClass.getName() + "#" + method.getName()
                 + paramTypesSuffix(method));
+        // 执行元数据（结果面板「耗时 / 执行信息」依据；所有返回路径统一带上）
+        putExecutionMeta(out, targetClass, method, worker);
+        // 每次调用独立的参数适配器会话（Kafka / Servlet / Spring 上下文 / 接口 Mock）
+        AdapterSession session = new AdapterSession(discovery);
         java.util.Timer timer = null;
         try {
             InstanceResolver.Resolved resolved =
-                    resolver.resolve(kind, targetClass, beanName, consent);
+                    resolver.resolve(kind, targetClass, beanName, consent, plan, session);
             method.setAccessible(true);
-            Object[] javaArgs = convertArgs(method, args);
+            Object[] javaArgs = convertArgs(method, args, session, out);
+            long prepareMs = (System.nanoTime() - startNanos) / 1_000_000L;
+            out.put("prepare_ms", prepareMs);
             // 超时 watchdog：到点打标 + 中断（协作式）
             timer = scheduleWatchdog(control, timeoutMs);
+            long invokeStart = startNanos;
             try {
-                long invokeStart = System.nanoTime();
+                invokeStart = System.nanoTime();
                 Object result = method.invoke(resolved.instance, javaArgs);
-                long durationMs = (System.nanoTime() - invokeStart) / 1_000_000L;
+                long invokeMs = (System.nanoTime() - invokeStart) / 1_000_000L;
+                long totalMs = (System.nanoTime() - startNanos) / 1_000_000L;
                 successCount.incrementAndGet();
                 out.put("status", "success");
-                out.put("duration_ms", durationMs);
+                out.put("invoke_ms", invokeMs);
+                out.put("duration_ms", totalMs);
                 out.put("started_at", startedAt);
                 out.put("finished_at", java.time.Instant.now().toString());
                 out.put("instance_kind", resolved.kind);
@@ -186,12 +248,14 @@ public final class InvocationEngine {
                 out.put("terminated", false);
                 serializeResult(out, result, method);
             } catch (InvocationTargetException e) {
-                long durationMs = (System.nanoTime() - startNanos) / 1_000_000L;
+                long totalMs = (System.nanoTime() - startNanos) / 1_000_000L;
+                long invokeMs = (System.nanoTime() - invokeStart) / 1_000_000L;
                 failedCount.incrementAndGet();
                 // 业务异常 vs 中断（取消 / 超时把阻塞中的方法打断成
                 // InvocationTargetException(InterruptedException)）：按标记分型
                 out.put("status", statusOf(control));
-                out.put("duration_ms", durationMs);
+                out.put("invoke_ms", invokeMs);
+                out.put("duration_ms", totalMs);
                 out.put("started_at", startedAt);
                 out.put("finished_at", java.time.Instant.now().toString());
                 out.put("instance_kind", resolved.kind);
@@ -209,28 +273,61 @@ public final class InvocationEngine {
                     timer.cancel();
                 }
             }
+        } catch (InstanceResolver.ConstructorInvocationException e) {
+            // 构造器抛异常：业务失败（非链路错误），保留真实异常
+            failedCount.incrementAndGet();
+            out.put("status", "failed");
+            long totalMs = (System.nanoTime() - startNanos) / 1_000_000L;
+            out.put("prepare_ms", totalMs);
+            out.put("invoke_ms", 0L);
+            out.put("duration_ms", totalMs);
+            out.put("started_at", startedAt);
+            out.put("finished_at", java.time.Instant.now().toString());
+            out.put("instance_kind", InstanceResolver.KIND_NEW);
+            out.put("exception", exceptionInfo(e.target()));
+            out.put("terminated", false);
+            out.put("interrupt_sent", false);
         } catch (IpcException e) {
-            throw e; // 链路级错误（实例解析失败 / 方法定位失败等）：dispatcher 归一
+            throw e; // 链路级错误（实例解析失败 / 参数适配失败等）：dispatcher 归一
         } catch (IllegalAccessException e) {
             failedCount.incrementAndGet();
             throw new IpcException(Protocol.ERR_NOT_ALLOWED,
                     "方法不可访问（反射访问被拒绝）：" + e.getMessage());
         } catch (Throwable t) {
             // resolve / convertArgs / 序列化等准备阶段的意外错误
+            boolean interrupted = t instanceof InterruptedException || isInterrupt(t);
             failedCount.incrementAndGet();
-            if (t instanceof InterruptedException || isInterrupt(t)) {
+            if (interrupted) {
                 timeoutCount.incrementAndGet();
-                out.put("status", "timeout");
-            } else {
-                out.put("status", "failed");
             }
-            out.put("duration_ms", (System.nanoTime() - startNanos) / 1_000_000L);
+            out.put("status", interrupted ? "timeout" : "failed");
+            long totalMs = (System.nanoTime() - startNanos) / 1_000_000L;
+            out.put("prepare_ms", totalMs);
+            out.put("invoke_ms", 0L);
+            out.put("duration_ms", totalMs);
             out.put("started_at", startedAt);
             out.put("finished_at", java.time.Instant.now().toString());
             out.put("exception", exceptionInfo(t));
             out.put("terminated", false);
             out.put("interrupt_sent", control.timeoutTriggered || control.cancelRequested);
         } finally {
+            // 适配器执行后结果收集（acknowledge 次数 / 响应内容 / Mock 调用记录），
+            // 无论成功失败只要进入了执行阶段都回传；随后统一清理资源。
+            if (out.containsKey("status")) {
+                try {
+                    List<Map<String, Object>> reports = session.collectReports();
+                    if (!reports.isEmpty()) {
+                        out.put("adapter_reports", reports);
+                    }
+                } catch (Throwable ignored) {
+                    // 报告收集失败不影响调用结果
+                }
+            }
+            try {
+                session.cleanup();
+            } catch (Throwable ignored) {
+                // 清理失败不影响调用结果
+            }
             activeCalls.remove(invocationId);
             if (timer != null) {
                 timer.cancel();
@@ -297,8 +394,9 @@ public final class InvocationEngine {
         return timer;
     }
 
-    /** 按形参类型转换 JSON 参数（泛型感知）。 */
-    private Object[] convertArgs(Method method, List<Object> args) {
+    /** 按形参类型转换 JSON 参数（泛型感知 + 参数适配器）。 */
+    private Object[] convertArgs(Method method, List<Object> args, AdapterSession session,
+                                 Map<String, Object> out) {
         Class<?>[] types = method.getParameterTypes();
         if (args.size() != types.length) {
             throw new IpcException(Protocol.ERR_BAD_ARGUMENTS,
@@ -306,18 +404,21 @@ public final class InvocationEngine {
                             + "（method: " + method.getName() + "）");
         }
         java.lang.reflect.Type[] generics = method.getGenericParameterTypes();
-        ArgsConverter converter = new ArgsConverter();
-        Object[] out = new Object[types.length];
+        ArgsConverter converter = new ArgsConverter(session);
+        Object[] converted = new Object[types.length];
         for (int i = 0; i < types.length; i++) {
             try {
-                out[i] = converter.convert(args.get(i), types[i],
+                converted[i] = converter.convert(args.get(i), types[i],
                         generics.length == types.length ? generics[i] : null);
             } catch (IllegalArgumentException e) {
                 throw new IpcException(Protocol.ERR_BAD_ARGUMENTS,
                         "第 " + (i + 1) + " 个参数转换失败：" + e.getMessage());
             }
         }
-        return out;
+        if (!converter.warnings().isEmpty()) {
+            out.put("warnings", new ArrayList<Object>(converter.warnings()));
+        }
+        return converted;
     }
 
     /** 结果序列化（策略深度 + 字符上限；void 方法返回 null）。 */
@@ -400,6 +501,57 @@ public final class InvocationEngine {
             out.add(Frames.asText(item));
         }
         return out;
+    }
+
+    /**
+     * 统一执行元数据：结果面板据此展示执行线程 / 目标 JVM / 方法签名 /
+     * 参数数量 / 返回值类型，避免前端从 method_id 反推（重载会误判）。
+     */
+    private static void putExecutionMeta(Map<String, Object> out, Class<?> target,
+                                         Method method, Thread worker) {
+        out.put("pid", pidOf());
+        out.put("thread_name", worker.getName());
+        out.put("thread_id", worker.getId());
+        out.put("class_name", target.getName());
+        out.put("method_name", method.getName());
+        out.put("method_signature", describeSignature(method));
+        out.put("param_count", method.getParameterTypes().length);
+        out.put("return_type", method.getReturnType().getName());
+        out.put("return_generic", method.getGenericReturnType().getTypeName());
+    }
+
+    /** 目标 JVM pid（Java 8 兼容：RuntimeMXBean name = pid@host）。 */
+    private static long pidOf() {
+        try {
+            String name = java.lang.management.ManagementFactory.getRuntimeMXBean().getName();
+            int at = name.indexOf('@');
+            if (at > 0) {
+                return Long.parseLong(name.substring(0, at));
+            }
+        } catch (Exception ignored) {
+            // 平台未暴露 pid 时返回 -1，UI 明确显示未知
+        }
+        return -1L;
+    }
+
+    /** 人类可读签名（含修饰符 / 泛型返回值 / 泛型形参）。 */
+    private static String describeSignature(Method m) {
+        StringBuilder sb = new StringBuilder();
+        String mods = java.lang.reflect.Modifier.toString(m.getModifiers());
+        if (!mods.isEmpty()) {
+            sb.append(mods).append(' ');
+        }
+        sb.append(m.getGenericReturnType().getTypeName()).append(' ');
+        sb.append(m.getDeclaringClass().getName()).append('#').append(m.getName());
+        sb.append('(');
+        java.lang.reflect.Type[] types = m.getGenericParameterTypes();
+        for (int i = 0; i < types.length; i++) {
+            if (i > 0) {
+                sb.append(", ");
+            }
+            sb.append(types[i].getTypeName());
+        }
+        return sb.append(')').toString();
     }
 
     private static String paramTypesSuffix(Method m) {

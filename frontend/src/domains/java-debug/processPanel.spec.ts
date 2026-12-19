@@ -100,3 +100,96 @@ describe('JavaProcessPanel 已连接状态', () => {
     expect(wrapper.find('[data-testid="java-attach-btn"]').exists()).toBe(true)
   })
 })
+
+describe('JavaProcessPanel 进程发现信息展示', () => {
+  it('展示进程名 / PID / Java 版本 / JVM 参数摘要 / 主类 / 工作目录 / 启动时间 / Attach 支持', () => {
+    const wrapper = mountPanel({
+      processes: [
+        proc({
+          jvm_args_summary: '-Xmx512m -Dspring.profiles.active=dev',
+          working_dir: '/srv/order-service',
+          started_at: 'Tue Dec 15 10:00:00 2026',
+        }),
+      ],
+    })
+    const text = wrapper.text()
+    expect(text).toContain('com.redotpay.PayApplication')
+    expect(wrapper.get('[data-testid="java-process-pid"]').text()).toContain('70513')
+    expect(wrapper.get('[data-testid="java-process-java"]').text()).toContain('17.0.16')
+    expect(wrapper.get('[data-testid="java-process-jvm-args"]').text()).toContain(
+      '-Xmx512m -Dspring.profiles.active=dev',
+    )
+    expect(wrapper.get('[data-testid="java-process-main-class"]').text()).toContain(
+      'com.redotpay.PayApplication',
+    )
+    expect(wrapper.get('[data-testid="java-process-workdir"]').text()).toContain(
+      '/srv/order-service',
+    )
+    expect(wrapper.get('[data-testid="java-process-started"]').text()).toContain(
+      'Tue Dec 15 10:00:00 2026',
+    )
+    expect(text).toContain('支持 Attach')
+  })
+
+  it('旧后端缺 jvm_args_summary / working_dir 时：参数从命令行派生，工作目录显示未获取', () => {
+    const wrapper = mountPanel({
+      processes: [
+        proc({
+          jvm_args_summary: undefined,
+          working_dir: undefined,
+          command_line: '/jdk/bin/java -Xms64m -jar /opt/app.jar',
+        }),
+      ],
+    })
+    expect(wrapper.get('[data-testid="java-process-jvm-args"]').text()).toContain('-Xms64m')
+    expect(wrapper.get('[data-testid="java-process-workdir"]').text()).toContain('未获取')
+  })
+
+  it('标注可能属于当前项目的进程与最近连接进程', () => {
+    const wrapper = mountPanel({
+      processes: [proc({ pid: 111 }), proc({ pid: 222, display_name: 'Other' })],
+      likelyProjectPids: [111],
+      recentPid: 222,
+    })
+    expect(wrapper.get('[data-testid="java-process-111"]').text()).toContain('可能是当前项目')
+    expect(wrapper.get('[data-testid="java-process-111"]').find('[data-testid="java-process-recent"]').exists()).toBe(false)
+    expect(wrapper.get('[data-testid="java-process-222"]').text()).toContain('最近连接')
+  })
+
+  it('不可 Attach 的进程展示分类后的明确原因（权限不足），而非通用失败', () => {
+    const wrapper = mountPanel({
+      processes: [
+        proc({
+          attachable: false,
+          attach_block_reason: '进程属于其他用户（uid 0），当前用户（uid 501）无权 attach',
+        }),
+      ],
+    })
+    const block = wrapper.get('[data-testid="java-process-block-reason"]').text()
+    expect(block).toContain('用户权限不足')
+    expect(block).toContain('当前用户无权 Attach')
+    expect(wrapper.find('[data-testid="java-attach-btn"]').exists()).toBe(false)
+  })
+
+  it('扫描失败时展示错误提示', () => {
+    const wrapper = mountPanel({ scanError: 'plugin disabled' })
+    expect(wrapper.get('[data-testid="java-process-scan-error"]').text()).toContain('plugin disabled')
+  })
+
+  it('未连接显示「端口 连接后分配」，已连接显示会话端口', () => {
+    const idle = mountPanel()
+    expect(idle.get('[data-testid="java-process-port"]').text()).toContain('连接后分配')
+
+    const attached = mountPanel({
+      attachedPids: [70513],
+      sessionPorts: { 70513: 49_152 },
+    })
+    expect(attached.get('[data-testid="java-process-port"]').text()).toContain('49152')
+  })
+
+  it('会话存在但旧后端不带端口时不显示伪端口', () => {
+    const wrapper = mountPanel({ attachedPids: [70513], sessionPorts: { 70513: null } })
+    expect(wrapper.get('[data-testid="java-process-port"]').text()).not.toContain('49152')
+    expect(wrapper.get('[data-testid="java-process-port"]').text()).toContain('已就绪')
+  })
+})

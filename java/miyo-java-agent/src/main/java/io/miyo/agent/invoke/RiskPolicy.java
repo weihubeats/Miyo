@@ -2,8 +2,10 @@ package io.miyo.agent.invoke;
 
 import java.lang.reflect.Method;
 import java.lang.reflect.Modifier;
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.HashSet;
+import java.util.List;
 import java.util.Locale;
 import java.util.Set;
 
@@ -108,6 +110,136 @@ public final class RiskPolicy {
         String lower = name.toLowerCase(Locale.ROOT);
         for (String word : DESTRUCTIVE_WORDS) {
             if (lower.contains(word)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /**
+     * 危险操作分类（任务五：执行前提醒 UI 展示具体风险，不靠方法名瞎猜）。
+     *
+     * 分类 id（稳定）：
+     * - payment：支付 / 扣款 / 转账 / 提现
+     * - refund：退款 / 冲正
+     * - mq_ack：MQ 消息确认（acknowledge / commit offset）
+     * - mq_publish：MQ 消息发送 / 发布
+     * - db_write：数据库写入（insert / update / delete / save 等，结合持久层命名或注解）
+     * - file：文件操作（上传 / 下载 / 导出 / 导入）
+     * - http：外部 HTTP 调用 / HTTP 接口方法
+     * - destructive：通用破坏性动词（删除 / 关闭 / 清理…）
+     *
+     * 仅用于提醒与二次确认，不拦截调用；无法判定的方法返回空列表。
+     */
+    public static List<String> riskCategories(Class<?> owner, Method method) {
+        List<String> out = new ArrayList<>();
+        if (method == null) {
+            return out;
+        }
+        Set<String> tokens = tokens(method.getName());
+        Set<String> annotationTokens = annotationTokens(method);
+        if (hasAny(tokens, "pay", "payment", "charge", "transfer", "withdraw",
+                "settle", "recharge", "payout", "deduct", "wallet", "deposit")) {
+            out.add("payment");
+        }
+        if (hasAny(tokens, "refund", "reversal", "chargeback")) {
+            out.add("refund");
+        }
+        if (hasAny(tokens, "acknowledge", "ack", "nack")
+                || (hasAny(tokens, "commit") && hasAny(tokens, "offset"))) {
+            out.add("mq_ack");
+        }
+        if (hasAny(tokens, "publish", "produce")
+                || (hasAny(tokens, "send") && (hasAny(tokens, "message", "msg", "event", "mq")
+                || hasAny(annotationTokens, "kafkatemplate", "rabbittemplate", "rocketmqtemplate")))) {
+            out.add("mq_publish");
+        }
+        if (isDatabaseWrite(owner, tokens, annotationTokens)) {
+            out.add("db_write");
+        }
+        if (hasAny(tokens, "upload", "download", "file", "files", "attachment", "export", "import")) {
+            out.add("file");
+        }
+        if (hasAny(tokens, "http", "https", "fetch", "webhook", "url", "uri")
+                || hasAny(annotationTokens, "getmapping", "postmapping", "putmapping",
+                "deletemapping", "patchmapping", "requestmapping", "feignclient")
+                || hasAny(tokens, "request") && hasAny(tokens, "remote", "external")) {
+            out.add("http");
+        }
+        if (isDestructiveName(method.getName())) {
+            out.add("destructive");
+        }
+        return out;
+    }
+
+    private static boolean isDatabaseWrite(Class<?> owner, Set<String> tokens,
+                                           Set<String> annotationTokens) {
+        boolean writeVerb = hasAny(tokens, "insert", "update", "delete", "remove", "save",
+                "persist", "upsert", "truncate", "drop", "modify", "merge")
+                || (hasAny(tokens, "write") && hasAny(tokens, "db", "database", "sql", "batch"));
+        if (!writeVerb) {
+            return false;
+        }
+        if (hasAny(annotationTokens, "transactional", "insert", "update", "delete",
+                "modifying", "sqlupdate", "sqlinsert", "sqldelete")) {
+            return true;
+        }
+        if (hasAny(tokens, "db", "database", "sql", "table", "row", "record", "entity")) {
+            return true;
+        }
+        if (owner != null) {
+            Set<String> ownerTokens = tokens(owner.getSimpleName());
+            if (hasAny(ownerTokens, "repository", "mapper", "dao", "entity", "service",
+                    "manager", "store", "storage", "persistence", "repo")) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static Set<String> annotationTokens(Method method) {
+        Set<String> out = new HashSet<>();
+        try {
+            for (java.lang.annotation.Annotation annotation : method.getDeclaredAnnotations()) {
+                out.add(annotation.annotationType().getSimpleName().toLowerCase(Locale.ROOT));
+            }
+        } catch (Throwable ignored) {
+            // 注解元信息不可读：按无注解处理
+        }
+        return out;
+    }
+
+    /** 驼峰 / 下划线 / 连字符切词（小写）。 */
+    static Set<String> tokens(String name) {
+        Set<String> out = new HashSet<>();
+        if (name == null) {
+            return out;
+        }
+        StringBuilder cur = new StringBuilder();
+        for (int i = 0; i < name.length(); i++) {
+            char ch = name.charAt(i);
+            if (!Character.isLetterOrDigit(ch)) {
+                if (cur.length() > 0) {
+                    out.add(cur.toString().toLowerCase(Locale.ROOT));
+                    cur.setLength(0);
+                }
+                continue;
+            }
+            if (Character.isUpperCase(ch) && cur.length() > 0) {
+                out.add(cur.toString().toLowerCase(Locale.ROOT));
+                cur.setLength(0);
+            }
+            cur.append(ch);
+        }
+        if (cur.length() > 0) {
+            out.add(cur.toString().toLowerCase(Locale.ROOT));
+        }
+        return out;
+    }
+
+    private static boolean hasAny(Set<String> tokens, String... words) {
+        for (String word : words) {
+            if (tokens.contains(word)) {
                 return true;
             }
         }

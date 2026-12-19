@@ -1,4 +1,14 @@
+import { config } from '@vue/test-utils'
 import { preloadBootLocale } from '@/stores/locale'
+
+/**
+ * 全局 UI 指令在测试里通常没有真实挂载点；用空实现避免 JsonTree 等组件
+ * 在单测中反复打印 "Failed to resolve directive" 噪声（不影响断言）。
+ */
+config.global.directives = {
+  ...config.global.directives,
+  'tooltip-overflow': {},
+}
 
 /**
  * vitest setup：修复 Node ≥24 实验性全局 localStorage 残缺问题。

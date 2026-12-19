@@ -145,6 +145,8 @@ async fn enrich(registry: &mut ToolchainRegistry, proc: RawProcess) -> JavaProce
         (String::new(), String::new(), "unknown".into())
     };
     let main_class = extract_main_class(&tokens);
+    let jvm_args_summary = summarize_jvm_args(&tokens);
+    let working_dir = probe_working_dir(proc.pid).await;
     let display = if main_class.is_empty() {
         // 取命令行最后一个有意义的 token 或截断全行
         tokens
@@ -159,6 +161,8 @@ async fn enrich(registry: &mut ToolchainRegistry, proc: RawProcess) -> JavaProce
         main_class,
         display_name: display,
         command_line: redact_command_line(&proc.command_line),
+        jvm_args_summary,
+        working_dir,
         java_executable: java_exec,
         java_home,
         java_version,
@@ -246,6 +250,81 @@ fn extract_main_class(tokens: &[&str]) -> String {
         i += 1;
     }
     String::new()
+}
+
+/// JVM 启动参数摘要（-X / -D / -XX / -- 选项；到主类或 -jar / -cp 为止）。
+///
+/// 只保留选项本身，敏感值经 [`redact_command_line`] 统一脱敏，超长截断。
+fn summarize_jvm_args(tokens: &[&str]) -> String {
+    let mut picked: Vec<&str> = Vec::new();
+    let mut i = 0;
+    while i < tokens.len() {
+        let token = tokens[i];
+        if token == "-jar" || token == "-cp" || token == "-classpath" || token == "--class-path" {
+            break;
+        }
+        if token.starts_with("-X")
+            || token.starts_with("-D")
+            || token.starts_with("--")
+            || token.starts_with("-agentlib")
+            || token.starts_with("-javaagent")
+        {
+            picked.push(token);
+            // 形如 `--add-opens java.base/java.lang=ALL-UNNAMED`：值在下一个 token
+            if token.starts_with("--") && !token.contains('=') {
+                if let Some(next) = tokens.get(i + 1) {
+                    if !next.starts_with('-') {
+                        picked.push(next);
+                        i += 1;
+                    }
+                }
+            }
+        } else if i > 0 && !token.starts_with('-') && token.contains('.') && !token.contains('/') {
+            // 主类名出现，后续为程序参数
+            break;
+        }
+        i += 1;
+    }
+    if picked.is_empty() {
+        return String::new();
+    }
+    let redacted = redact_command_line(&picked.join(" "));
+    let mut out: String = redacted.chars().take(160).collect();
+    if redacted.chars().count() > 160 {
+        out.push('…');
+    }
+    out
+}
+
+/// 进程工作目录探测（尽力而为；平台取不到返回空串，不伪造）。
+async fn probe_working_dir(pid: i64) -> String {
+    #[cfg(target_os = "linux")]
+    {
+        return tokio::fs::read_link(format!("/proc/{pid}/cwd"))
+            .await
+            .map(|p| p.to_string_lossy().to_string())
+            .unwrap_or_default();
+    }
+    #[cfg(target_os = "macos")]
+    {
+        let pid_s = pid.to_string();
+        let fut = tokio::process::Command::new("lsof")
+            .args(["-a", "-d", "cwd", "-p", &pid_s, "-Fn"])
+            .output();
+        return match tokio::time::timeout(std::time::Duration::from_millis(800), fut).await {
+            Ok(Ok(out)) => String::from_utf8_lossy(&out.stdout)
+                .lines()
+                .find_map(|line| line.strip_prefix('n'))
+                .unwrap_or("")
+                .to_string(),
+            _ => String::new(),
+        };
+    }
+    #[allow(unreachable_code)]
+    {
+        let _ = pid;
+        String::new()
+    }
 }
 
 /// 不可 attach 的原因（诚实提示）。
@@ -597,6 +676,57 @@ mod tests {
             "/usr/lib/jvm/java-21"
         );
         assert_eq!(infer_java_home("java"), "");
+    }
+
+    #[test]
+    fn jvm_args_summary_masks_and_stops_at_main_class() {
+        let tokens = vec![
+            "/usr/bin/java",
+            "-Xmx512m",
+            "-Dspring.datasource.password=pg123",
+            "-XX:+UseG1GC",
+            "-cp",
+            "build",
+            "com.example.App",
+            "--server.port=8080",
+        ];
+        let summary = summarize_jvm_args(&tokens);
+        assert!(summary.contains("-Xmx512m"), "{summary}");
+        assert!(
+            summary.contains("-Dspring.datasource.password=***"),
+            "{summary}"
+        );
+        assert!(summary.contains("-XX:+UseG1GC"), "{summary}");
+        assert!(!summary.contains("pg123"), "敏感值必须脱敏: {summary}");
+        assert!(
+            !summary.contains("--server.port"),
+            "程序参数不应混入 JVM 参数: {summary}"
+        );
+        assert!(!summary.contains("com.example.App"), "{summary}");
+    }
+
+    #[test]
+    fn jvm_args_summary_empty_when_none() {
+        assert_eq!(
+            summarize_jvm_args(&["/usr/bin/java", "com.example.App"]),
+            ""
+        );
+        assert_eq!(summarize_jvm_args(&["java", "-jar", "/opt/app.jar"]), "");
+    }
+
+    #[test]
+    fn jvm_args_summary_keeps_add_opens_value() {
+        let tokens = vec![
+            "/usr/bin/java",
+            "--add-opens",
+            "java.base/java.lang=ALL-UNNAMED",
+            "com.example.App",
+        ];
+        let summary = summarize_jvm_args(&tokens);
+        assert!(
+            summary.contains("--add-opens java.base/java.lang=ALL-UNNAMED"),
+            "{summary}"
+        );
     }
 
     #[test]

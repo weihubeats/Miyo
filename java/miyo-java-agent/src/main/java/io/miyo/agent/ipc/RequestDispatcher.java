@@ -122,7 +122,7 @@ public final class RequestDispatcher {
             case "classes.reindex":
                 return inspector.rebuildIndex(businessPackagesOf(params));
             case "class.detail":
-                return inspector.classDetail(Frames.asText(params.get("class")));
+                return classDetail(params);
             case "methods.list":
                 return methodsList(params);
             case "beans.contexts":
@@ -229,6 +229,20 @@ public final class RequestDispatcher {
         return "true".equalsIgnoreCase(text) || "1".equals(text);
     }
 
+    /** 类详情 + 类型结构 schema（参数编辑器的对象构造模式 / 复杂参数分类依据）。 */
+    private Map<String, Object> classDetail(Map<String, Object> params) throws Exception {
+        String className = Frames.asText(params.get("class"));
+        Map<String, Object> detail = inspector.classDetail(className);
+        Class<?> cls = null;
+        try {
+            cls = inspector.findLoadedClass(className);
+        } catch (Throwable ignored) {
+            // 类未加载：schema 返回 unknown 占位
+        }
+        detail.put("schema", io.miyo.agent.inspect.TypeSchema.describe(cls, discovery));
+        return detail;
+    }
+
     private Map<String, Object> methodsList(Map<String, Object> params) throws Exception {
         String className = Frames.asText(params.get("class"));
         if (className.trim().isEmpty()) {
@@ -242,11 +256,50 @@ public final class RequestDispatcher {
         boolean includePrivate = Boolean.TRUE.equals(params.get("include_private"));
         out.put("class_name", className);
         out.put("methods", inspector.listMethods(className, includePrivate));
-        // 实例解析能力提示（UI 据此决定调用前确认策略）
+        // 实例解析能力提示（UI 据此决定调用前确认策略 / 构造参数编辑）
         Class<?> cls = inspector.findLoadedClass(className);
         out.put("can_instantiate", io.miyo.agent.invoke.InstanceResolver.canInstantiate(cls));
-        out.put("proxy", io.miyo.agent.invoke.InstanceResolver.isProxy(cls));
+        out.put("proxy", cls != null && io.miyo.agent.invoke.InstanceResolver.isProxy(cls));
+        out.put("constructors", io.miyo.agent.invoke.InstanceResolver.constructorsInfo(cls));
+        out.put("is_interface", cls != null && cls.isInterface());
+        out.put("is_abstract", cls != null && java.lang.reflect.Modifier.isAbstract(cls.getModifiers()));
+        out.put("is_enum", cls != null && cls.isEnum());
+        // 支持的参数适配器清单（UI 提示复杂参数可用哪些适配方式）
+        out.put("param_adapters", paramAdapterCatalog());
         return out;
+    }
+
+    /** 参数适配器目录（id + 说明，供 UI 展示可用适配方式）。 */
+    private static java.util.List<Map<String, Object>> paramAdapterCatalog() {
+        java.util.List<Map<String, Object>> out =
+                new java.util.ArrayList<Map<String, Object>>();
+        out.add(adapterInfo("kafka_consumer_record", "Kafka ConsumerRecord",
+                "JSON: {topic, partition?, offset?, key?, value?, headers?}"));
+        out.add(adapterInfo("kafka_producer_record", "Kafka ProducerRecord",
+                "JSON: {topic, partition?, key?, value?, headers?}"));
+        out.add(adapterInfo("kafka_acknowledgment", "Kafka Acknowledgment（Mock）",
+                "JSON: {failOnAcknowledge?, failMessage?}；仅记录 acknowledge 调用，不提交位点"));
+        out.add(adapterInfo("servlet_request", "HttpServletRequest（Mock）",
+                "JSON: {method?, uri?, headers?, parameters?, attributes?, body?}"));
+        out.add(adapterInfo("servlet_response", "HttpServletResponse（Mock）",
+                "JSON: {status?, contentType?, headers?}；捕获响应内容"));
+        out.add(adapterInfo("servlet_session", "HttpSession（Mock）",
+                "JSON: {id?, attributes?}"));
+        out.add(adapterInfo("spring_application_context", "Spring ApplicationContext",
+                "注入目标 JVM 中真实运行的 Spring 上下文"));
+        out.add(adapterInfo("spring_message", "Spring Message",
+                "JSON: {payload?, headers?}"));
+        out.add(adapterInfo("interface_mock", "自定义接口 Mock",
+                "JSON: {\"__mock\": true, \"returns\": {...}, \"throws\": {...}}"));
+        return out;
+    }
+
+    private static Map<String, Object> adapterInfo(String id, String title, String configHint) {
+        Map<String, Object> item = new LinkedHashMap<String, Object>();
+        item.put("id", id);
+        item.put("title", title);
+        item.put("config_hint", configHint);
+        return item;
     }
 
     private Map<String, Object> status() {

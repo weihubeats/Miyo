@@ -110,7 +110,8 @@ public final class AgentMain {
             engine = new InvocationEngine(
                     inspector,
                     new InstanceResolver(discovery, false),
-                    AgentState.current());
+                    AgentState.current(),
+                    discovery);
             dispatcher = new RequestDispatcher(AgentState.current(), inspector, discovery, engine);
             IpcServer ipcServer = new IpcServer(dispatcher);
             int port = ipcServer.start();

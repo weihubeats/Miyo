@@ -30,12 +30,17 @@ fn normalize_arguments(value: serde_json::Value) -> Vec<serde_json::Value> {
     }
 }
 
+/// Agent 协议状态 → 历史落库状态（任务七：保留业务异常 / 参数错误语义）。
+/// 未知状态仍归为 runtime_disconnected，避免把协议扩展误记为成功。
 fn status_str(status: &str) -> &'static str {
     match status {
         "success" => "success",
         "failed" => "failed",
+        "business_exception" => "business_exception",
+        "param_error" => "param_error",
         "timeout" => "timeout",
         "cancelled" => "cancelled",
+        "disconnected" | "runtime_disconnected" => "runtime_disconnected",
         _ => "runtime_disconnected",
     }
 }
@@ -435,4 +440,22 @@ pub async fn run_saved_java_method(
     )
     .await;
     Ok(response)
+}
+
+#[cfg(test)]
+mod status_tests {
+    use super::status_str;
+
+    /// 任务七：saved 模式复用 attach 响应时，七状态不能被折叠成连接断开。
+    #[test]
+    fn status_str_keeps_business_and_param_error_semantics() {
+        assert_eq!(status_str("success"), "success");
+        assert_eq!(status_str("failed"), "failed");
+        assert_eq!(status_str("business_exception"), "business_exception");
+        assert_eq!(status_str("param_error"), "param_error");
+        assert_eq!(status_str("timeout"), "timeout");
+        assert_eq!(status_str("cancelled"), "cancelled");
+        assert_eq!(status_str("disconnected"), "runtime_disconnected");
+        assert_eq!(status_str("future_status"), "runtime_disconnected");
+    }
 }

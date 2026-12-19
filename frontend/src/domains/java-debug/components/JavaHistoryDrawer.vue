@@ -2,12 +2,12 @@
 /**
  * JavaHistoryDrawer：调用历史抽屉（时间倒序）。
  *
- * 过滤：类 / 方法名文本搜索 + 状态筛选（全部 / 成功 / 失败）。
+ * 过滤：类 / 方法名文本搜索 + 状态筛选（全部 / 任务六七类状态）。
  * 每条：状态徽标 + 方法签名 + 耗时 + 时间；操作：重新执行（回填参数）/
  * 复制参数 / 删除。展开详情的参数做敏感键脱敏展示（原始值不动）。
  * 支持清空项目历史（Popconfirm 确认）。
  */
-import { computed, ref } from 'vue'
+import { computed, ref, watch } from 'vue'
 import Drawer from '@/components/ui/Drawer.vue'
 import EmptyState from '@/components/ui/EmptyState.vue'
 import Icon from '@/components/ui/Icon.vue'
@@ -17,7 +17,14 @@ import StatusBadge, { type StatusTone } from '@/components/ui/StatusBadge.vue'
 import { useLocaleStore } from '@/stores/locale'
 import { useToast } from '@/composables/useToast'
 import { useMiyoApi } from '@/composables/useMiyoApi'
-import { maskArgs } from '@/domains/java-debug/utils/mask'
+import { maskArgs, maskText } from '@/domains/java-debug/utils/mask'
+import {
+  classifyRecord,
+  formatDuration,
+  previewText,
+  statusView,
+  type InvocationCategory,
+} from '@/domains/java-debug/utils/invocation'
 import type { JavaInvocationRecord } from '@/types/miyoApi.d'
 import { errorText } from '@/utils/errorText'
 
@@ -41,15 +48,23 @@ const api = useMiyoApi()
 /** 展开中记录 id（点击行展开完整参数 / 异常）。 */
 const expandedId = ref<string | null>(null)
 
-// ---------- 搜索与状态过滤 ----------
+// ---------- 搜索与状态过滤（任务六：七状态 + 分页展示） ----------
 const search = ref('')
-const statusFilter = ref<'all' | 'success' | 'failed'>('all')
+const statusFilter = ref<'all' | InvocationCategory>('all')
+/** 大历史不一次性渲染全部条目；按需显示更多。 */
+const PAGE_SIZE = 50
+/** 与后端 miyo-storage::JAVA_INVOCATION_KEEP 保持一致（滚动清理上限）。 */
+const HISTORY_KEEP = 200
+const displayLimit = ref(PAGE_SIZE)
+
+watch([() => props.open, () => props.records.length], () => {
+  displayLimit.value = PAGE_SIZE
+})
 
 const filteredRecords = computed(() => {
   const term = search.value.trim().toLowerCase()
   return props.records.filter((r) => {
-    if (statusFilter.value === 'success' && r.status !== 'success') return false
-    if (statusFilter.value === 'failed' && r.status === 'success') return false
+    if (statusFilter.value !== 'all' && classifyRecord(r) !== statusFilter.value) return false
     if (!term) return true
     return (
       r.class_name.toLowerCase().includes(term) ||
@@ -59,44 +74,33 @@ const filteredRecords = computed(() => {
   })
 })
 
-function statusTone(status: string): StatusTone {
-  switch (status) {
-    case 'success':
-      return 'ok'
-    case 'failed':
-      return 'fail'
-    case 'timeout':
-      return 'warn'
-    case 'cancelled':
-      return 'cancel'
-    default:
-      return 'fail'
-  }
+const visibleRecords = computed(() => filteredRecords.value.slice(0, displayLimit.value))
+
+function statusTone(record: JavaInvocationRecord): StatusTone {
+  return statusView(classifyRecord(record)).tone
 }
 
-function statusLabel(status: string): string {
-  switch (status) {
-    case 'success':
-      return t('java.statusSuccess')
-    case 'failed':
-      return t('java.statusFailed')
-    case 'timeout':
-      return t('java.statusTimeout')
-    case 'cancelled':
-      return t('java.statusCancelled')
-    default:
-      return status
-  }
+function statusLabel(record: JavaInvocationRecord): string {
+  return t(statusView(classifyRecord(record)).labelKey)
 }
 
-/** 展开详情的参数文本（对象键 / 值形状脱敏；仅展示层，复制走原文）。 */
+/** 展开详情的参数文本（对象键脱敏 + 长度上限；落库原始值不动）。 */
 function argsText(record: JavaInvocationRecord): string {
   try {
     const masked = maskArgs(record.arguments ?? [])
-    return JSON.stringify(masked, null, 2)
+    return previewText(masked).text
   } catch {
-    return String(record.arguments)
+    return maskText(String(record.arguments))
   }
+}
+
+/** 异常消息 / 堆栈中的明文凭据脱敏。 */
+function exceptionText(record: JavaInvocationRecord): string {
+  const exc = record.exception
+  if (!exc) return ''
+  const head = `${exc.exception_type}: ${exc.message ?? ''}`
+  const stack = (exc.stack_trace ?? []).join('\n')
+  return maskText(`${head}\n${stack}`)
 }
 
 async function copyArgs(record: JavaInvocationRecord): Promise<void> {
@@ -150,6 +154,9 @@ function fmtTime(record: JavaInvocationRecord): string {
         </button>
       </Popconfirm>
     </div>
+    <p class="jhd-limit" data-testid="java6-history-limit">
+      {{ t('java6.historyLimit', { keep: HISTORY_KEEP, shown: visibleRecords.length, total: records.length }) }}
+    </p>
 
     <!-- 搜索 + 状态过滤 -->
     <div v-if="records.length > 0" class="jhd-filters">
@@ -163,7 +170,12 @@ function fmtTime(record: JavaInvocationRecord): string {
       <select v-model="statusFilter" class="miyo-input jhd-status" data-testid="java-history-status">
         <option value="all">{{ t('java.historyFilterAll') }}</option>
         <option value="success">{{ t('java.historyFilterSuccess') }}</option>
-        <option value="failed">{{ t('java.historyFilterFailed') }}</option>
+        <option value="business_exception">{{ t('java6.historyFilterBusiness') }}</option>
+        <option value="timeout">{{ t('java6.historyFilterTimeout') }}</option>
+        <option value="failed">{{ t('java6.historyFilterFailed') }}</option>
+        <option value="cancelled">{{ t('java6.historyFilterCancelled') }}</option>
+        <option value="disconnected">{{ t('java6.historyFilterDisconnected') }}</option>
+        <option value="param_error">{{ t('java6.historyFilterParamError') }}</option>
       </select>
     </div>
 
@@ -181,21 +193,21 @@ function fmtTime(record: JavaInvocationRecord): string {
     />
 
     <ul class="jhd-list" data-testid="java-history-list">
-      <li v-for="r in filteredRecords" :key="r.id">
+      <li v-for="r in visibleRecords" :key="r.id">
         <article
           class="jhd-item"
           :class="{ expanded: expandedId === r.id }"
           @click="expandedId = expandedId === r.id ? null : r.id"
         >
           <div class="jhd-row">
-            <StatusBadge :tone="statusTone(r.status)" :label="statusLabel(r.status)" />
+            <StatusBadge :tone="statusTone(r)" :label="statusLabel(r)" />
             <span class="jhd-method" :title="r.method_id">{{ r.method_signature || r.method_id }}</span>
-            <span v-if="r.duration_ms != null" class="jhd-duration">{{ r.duration_ms }} ms</span>
+            <span v-if="r.duration_ms != null" class="jhd-duration">{{ formatDuration(r.duration_ms) }}</span>
           </div>
           <div class="jhd-row jhd-meta">
             <span class="jhd-time">{{ fmtTime(r) }}</span>
             <span class="jhd-actions" @click.stop>
-              <IconButton name="play" :title="t('java.historyRerun')" @click="emit('rerun', r)" />
+              <IconButton name="play" :title="t('java6.historyRestore')" @click="emit('rerun', r)" />
               <IconButton name="copy" :title="t('java.historyCopyArgs')" @click="copyArgs(r)" />
               <IconButton name="trash" tone="danger" :title="t('common.delete')" @click="remove(r)" />
             </span>
@@ -203,13 +215,20 @@ function fmtTime(record: JavaInvocationRecord): string {
           <div v-if="expandedId === r.id" class="jhd-detail">
             <pre class="jhd-json">{{ argsText(r) }}</pre>
             <template v-if="r.exception">
-              <p class="jhd-exc-type">{{ r.exception.exception_type }}: {{ r.exception.message ?? '' }}</p>
-              <pre class="jhd-json jhd-json-exc">{{ r.exception.stack_trace.join('\n') }}</pre>
+              <p class="jhd-exc-type">{{ r.exception.exception_type }}</p>
+              <pre class="jhd-json jhd-json-exc">{{ exceptionText(r) }}</pre>
             </template>
           </div>
         </article>
       </li>
     </ul>
+    <button
+      v-if="filteredRecords.length > displayLimit"
+      type="button"
+      class="miyo-btn jhd-more"
+      data-testid="java6-history-more"
+      @click="displayLimit += PAGE_SIZE"
+    >{{ t('java6.historyShowMore') }}</button>
   </Drawer>
 </template>
 
@@ -223,6 +242,16 @@ function fmtTime(record: JavaInvocationRecord): string {
 .jhd-count {
   font-size: var(--fs-xs);
   color: var(--text-3);
+}
+.jhd-limit {
+  margin: -4px 0 8px;
+  font-size: var(--fs-2xxs);
+  color: var(--text-3);
+}
+.jhd-more {
+  align-self: center;
+  font-size: var(--fs-xs);
+  margin-top: 8px;
 }
 .jhd-filters {
   display: flex;
