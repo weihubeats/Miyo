@@ -17,7 +17,7 @@
 Kafka 插件与 Miyo 主程序独立构建、独立发布、独立升级：
 
 - 插件版本只由 `plugins/kafka/manifest.json` 的 `version` 管理；
-- 发布 tag 使用 `kafka-v<version>`，由 [`.github/workflows/kafka-plugin-release.yml`](../../../.github/workflows/kafka-plugin-release.yml) 按平台构建并发布 GitHub Release；
+- 发布 tag 使用 `kafka-v<version>`，由共用 workflow [`.github/workflows/plugin-release.yml`](../../../.github/workflows/plugin-release.yml) 按平台构建并发布 GitHub Release；该 Release 不占用 GitHub latest；
 - 发布包必须由 `MIYO_PLUGIN_SIGNING_SEED` 对应的官方 Ed25519 密钥签名；流水线设置 `MIYO_REQUIRE_SIGNATURE=1`，缺少密钥会直接失败；
 - 发布产物同时提供 `SHA256SUMS.txt`，安装前可核对；
 - Kafka 客户端依赖只存在于 `plugins/kafka/sidecar/Cargo.toml` 的独立 workspace 中，不会进入 Miyo 根 workspace 或核心安装包。

@@ -4,11 +4,12 @@
 
 - 插件版本唯一来源：`plugins/kafka/manifest.json` 的 `version`；
 - 发布 tag：`kafka-v<version>`（例如 `kafka-v0.1.0`），与 Miyo 主程序的 `v*` 发布互不干扰；
+- 插件 GitHub Release 必须设置 `make_latest: false`，不得占用 `releases/latest`。Miyo 检查更新、Java 组件下载和市场示例包都走 `releases/latest/download`；
 - 发布工作流会校验 tag 与 manifest 版本一致，不一致直接失败。
 
 ## 构建矩阵
 
-[`.github/workflows/kafka-plugin-release.yml`](../../../.github/workflows/kafka-plugin-release.yml) 在以下原生 runner 上分别构建：
+共用 workflow [`.github/workflows/plugin-release.yml`](../../../.github/workflows/plugin-release.yml) 读取 [`.github/plugin-release.json`](../../../.github/plugin-release.json)，在以下原生 runner 上分别构建：
 
 | Runner | 插件平台标记 | 产物 |
 |---|---|---|
@@ -44,7 +45,7 @@ git tag kafka-v0.1.0
 git push origin kafka-v0.1.0
 ```
 
-推送 tag 后，工作流完成四平台构建、签名、上传，并由 `publish` job 创建 GitHub Release 与 `SHA256SUMS.txt`。也可在 GitHub Actions 页面手动触发并填写已推送的 tag。
+推送 tag 后，工作流完成四平台构建、签名、上传，并由 `publish` job 创建 GitHub Release 与 `SHA256SUMS.txt`。该 Release 不会成为 GitHub latest。也可在 GitHub Actions 页面手动触发并填写已推送的 tag。
 
 ## 升级与回滚验收
 

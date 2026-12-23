@@ -40,6 +40,7 @@ npm run tauri -- signer generate -w ~/.tauri/miyo-updater.key
 2. release job 汇总产物，生成 `latest.json`（版本号、各平台下载 URL、签名）
    并附到 GitHub Release；
 3. 客户端「检查更新」拉取 `releases/latest/download/latest.json` 对比版本。
+   GitHub `latest` 必须始终指向 Miyo 主程序 Release；插件独立 Release 不得占用 latest。
 
 > 注意：**未配置 `TAURI_SIGNING_PRIVATE_KEY` secret 前不要打 tag 发版**，
 > 构建签名产物时会失败。

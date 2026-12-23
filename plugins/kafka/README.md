@@ -413,7 +413,7 @@ cd plugins/kafka/ui && npm run typecheck && npm run build && npm run check
 - **大量消息与并发**：1000 条消息通过 32 并发 produce 写入 3 分区 Topic，再由单个调试 Consumer 以 `max_messages=1000` 消费，验证无丢失、无重复、任务结束后计数归零；两个安全协议连接可同时消费，断开其中一个只取消其自身的 Consumer。
 - **认证 / TLS 异常**：非法 CA PEM、错误 SASL 密码均返回 `CONNECTION_FAILED`、不泄露密码、不遗留连接；修正配置后可恢复连接。
 - **日志与协议隔离**：`RUST_LOG=trace` 下连续调用未知方法与模拟连接，stdout 协议帧仍可完整解析；Sidecar 日志不含测试密码。
-- **跨平台打包**：`.github/workflows/kafka-plugin-release.yml` 在 macOS arm64 / x64、Linux x64、Windows x64 原生 runner 构建并签名，产物按平台命名；`.github/workflows/ci.yml` 在三平台执行 Kafka Sidecar 单测、Clippy、UI 构建与未签名打包冒烟。
+- **跨平台打包**：共用 [`.github/workflows/plugin-release.yml`](../../.github/workflows/plugin-release.yml) 在 macOS arm64 / x64、Linux x64、Windows x64 原生 runner 构建并签名，产物按平台命名；`.github/workflows/ci.yml` 在三平台执行 Kafka Sidecar 单测、Clippy、UI 构建与未签名打包冒烟。
 - **依赖隔离**：Kafka Sidecar 是独立 Cargo workspace；主程序 `cargo tree` 不包含 `rdkafka`，根 `Cargo.lock` 不因插件新增 Kafka 依赖。
 - **真实包与桌面窗口**：本机 `.miyo` 包经宿主 `install_impl` 解包安装后，以包内 `bin/kafka-sidecar` 完成真实握手与 `health`；当前 dev 桌面窗口（WKWebView）加载已安装插件并拉起 Sidecar，退出 Miyo 后 Sidecar 回收；`MIYO_DEV_KEEP_DB=1` 保留 dev 插件记录并支持重启复现。
 - **本地 dev 注意**：debug 构建默认启动前清库，普通 `npm run tauri dev` 会删除已安装外部插件记录；调试插件请使用 `MIYO_DEV_KEEP_DB=1 npm --prefix frontend run tauri dev`。

@@ -82,6 +82,6 @@
 - [x] Kafka UI `typecheck` / `build` / `check` 通过（v0.1.1，单文件 index.html 364.0 KiB）
 - [x] Topic 消费者 / 消息查询 / 消息消费状态：mock host + Chrome CDP 走查（深浅主题、1440/1024/390 宽度，8 张截图，无横向溢出）
 - [x] 插件签名工具 `selftest` 通过
-- [ ] GitHub Actions 首次 `kafka-plugin-release` 四平台全绿
+- [x] GitHub Actions 首次插件发布四平台全绿（`kafka-v0.1.1`）
 - [ ] 发布 tag 与 `manifest.version` 一致，`SHA256SUMS.txt` 已生成
 - [ ] Release Notes / CHANGELOG 与正式版本一致

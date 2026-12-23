@@ -36,6 +36,8 @@ jobs:
         run: cargo test -p miyo-core --features ts export_bindings
       - name: Check TS bindings drift (miyo-core)
         run: git diff --exit-code -- frontend/src/types/generated
+      - name: Plugin release resolver tests
+        run: node --test scripts/plugin_release.test.mjs
 
   # 桌面壳（frontend/src-tauri）是独立 workspace，且 Windows 专属代码在
   # macOS/Linux 上整片跳过编译（`#[cfg(target_os = "windows")]`）。v0.0.65/v0.0.67

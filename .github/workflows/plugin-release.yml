@@ -1,0 +1,173 @@
+name: Plugin Release
+
+# 官方插件独立发布：与 Miyo 主程序版本解耦。
+# 新插件只需登记 .github/plugin-release.json，并提供自己的 package.sh，
+# 不必再复制一份 workflow。插件 Release 不得占用 GitHub latest。
+on:
+  push:
+    tags:
+      - "*-v*"
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "已推送的插件 tag（如 kafka-v0.1.1）"
+        required: true
+        type: string
+
+permissions:
+  contents: write
+
+concurrency:
+  group: plugin-release-${{ github.ref_name || inputs.tag }}
+  cancel-in-progress: false
+
+env:
+  PLUGIN_TAG: ${{ github.ref_type == 'tag' && github.ref_name || inputs.tag }}
+  CARGO_TERM_COLOR: always
+
+jobs:
+  resolve:
+    name: Resolve plugin tag
+    runs-on: ubuntu-latest
+    outputs:
+      plugin_id: ${{ steps.resolve.outputs.plugin_id }}
+      plugin_dir: ${{ steps.resolve.outputs.plugin_dir }}
+      release_name: ${{ steps.resolve.outputs.release_name }}
+      version: ${{ steps.resolve.outputs.version }}
+      ui_dir: ${{ steps.resolve.outputs.ui_dir }}
+      ui_lockfile: ${{ steps.resolve.outputs.ui_lockfile }}
+      sidecar_manifest: ${{ steps.resolve.outputs.sidecar_manifest }}
+      sidecar_bin: ${{ steps.resolve.outputs.sidecar_bin }}
+      package_script: ${{ steps.resolve.outputs.package_script }}
+      packages_dir: ${{ steps.resolve.outputs.packages_dir }}
+      docs: ${{ steps.resolve.outputs.docs }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ env.PLUGIN_TAG }}
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+      - name: 解析并校验插件 tag
+        id: resolve
+        run: node scripts/plugin_release.mjs resolve "${PLUGIN_TAG}" >> "$GITHUB_OUTPUT"
+
+  build:
+    name: Package plugin (${{ matrix.name }})
+    needs: resolve
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: macos-arm64
+            os: macos-15
+          - name: macos-x64
+            os: macos-15-intel
+          - name: linux-x64
+            os: ubuntu-latest
+          - name: windows-x64
+            os: windows-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ env.PLUGIN_TAG }}
+
+      - uses: dtolnay/rust-toolchain@stable
+        if: needs.resolve.outputs.sidecar_manifest != ''
+      - uses: Swatinem/rust-cache@v2
+        if: needs.resolve.outputs.sidecar_manifest != ''
+        with:
+          key: plugin-release-${{ needs.resolve.outputs.plugin_id }}-${{ matrix.name }}
+          workspaces: ${{ needs.resolve.outputs.plugin_dir }}/sidecar
+
+      - uses: actions/setup-node@v7
+        if: needs.resolve.outputs.ui_dir != ''
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: ${{ needs.resolve.outputs.ui_lockfile }}
+      - uses: actions/setup-node@v7
+        if: needs.resolve.outputs.ui_dir == ''
+        with:
+          node-version: 22
+
+      - name: Install plugin UI dependencies
+        if: needs.resolve.outputs.ui_dir != ''
+        working-directory: ${{ needs.resolve.outputs.ui_dir }}
+        run: npm ci
+
+      - name: Build plugin UI
+        if: needs.resolve.outputs.ui_dir != ''
+        working-directory: ${{ needs.resolve.outputs.ui_dir }}
+        run: npm run build
+
+      # Windows 必须用默认 shell 构建：Git Bash 的 perl 缺 Locale::Maketext::Simple，
+      # 会导致 vendored OpenSSL 配置失败。
+      - name: Build release sidecar
+        if: needs.resolve.outputs.sidecar_manifest != ''
+        run: cargo build --release --manifest-path ${{ needs.resolve.outputs.sidecar_manifest }} --bin ${{ needs.resolve.outputs.sidecar_bin }}
+
+      - name: Package signed plugin
+        shell: bash
+        env:
+          MIYO_PLUGIN_SIGNING_SEED: ${{ secrets.MIYO_PLUGIN_SIGNING_SEED }}
+          MIYO_REQUIRE_SIGNATURE: "1"
+        run: |
+          rm -rf "${{ needs.resolve.outputs.packages_dir }}"
+          bash "${{ needs.resolve.outputs.package_script }}" --skip-build
+
+      - name: Upload platform package
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ needs.resolve.outputs.plugin_id }}-${{ matrix.name }}
+          path: ${{ needs.resolve.outputs.packages_dir }}/*.miyo
+          if-no-files-found: error
+
+  publish:
+    name: Publish plugin release
+    needs: [resolve, build]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          pattern: ${{ needs.resolve.outputs.plugin_id }}-*
+          merge-multiple: true
+
+      - name: Generate SHA256SUMS
+        shell: bash
+        run: |
+          cd dist
+          ls -lh
+          sha256sum *.miyo > SHA256SUMS.txt
+          cat SHA256SUMS.txt
+
+      - name: Publish GitHub Release
+        uses: softprops/action-gh-release@v3
+        with:
+          tag_name: ${{ env.PLUGIN_TAG }}
+          name: ${{ needs.resolve.outputs.release_name }} ${{ env.PLUGIN_TAG }}
+          body: |
+            ${{ needs.resolve.outputs.release_name }}独立发布（与 Miyo 主程序版本解耦）。
+
+            产物按平台包含已构建文件与签名清单，安装前请核对 `SHA256SUMS.txt`。
+            安装、配置、升级回滚与排错见 `${{ needs.resolve.outputs.docs }}`。
+          files: |
+            dist/*.miyo
+            dist/SHA256SUMS.txt
+          generate_release_notes: true
+          draft: false
+          prerelease: false
+          make_latest: false
+
+      - name: 确认 latest 仍指向 Miyo 主程序
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          LATEST="$(gh api "repos/${GITHUB_REPOSITORY}/releases/latest" --jq .tag_name)"
+          echo "GitHub latest = ${LATEST}"
+          if [[ ! "$LATEST" =~ ^v[0-9] ]]; then
+            echo "::error::GitHub latest 被插件 Release 占用（当前：${LATEST}）。Miyo updater 依赖 releases/latest/download/latest.json"
+            exit 1
+          fi

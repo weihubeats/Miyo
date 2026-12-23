@@ -106,6 +106,7 @@ git tag vX.Y.Z && git push origin vX.Y.Z
 - **不要手动 dispatch `workflow_dispatch` 不传 tag**。`GITHUB_REF_NAME` 在 dispatch 时是分支名 `main`，会被误当版本写入 `latest.json`。
 - **未配置 `TAURI_SIGNING_PRIVATE_KEY` secret 前不要打 tag**。签名失败会导致各平台 tar.gz / AppImage / exe 缺一或无 `.sig`，`latest.json` 不完整。
 - **Draft Release 不发出去 = 发不了版**。CI 只创建 draft，最后一步 Publish 必须由人点（安全网，避免草稿也走签名流量）。
+- **插件 Release 不得占用 GitHub latest**。独立插件走共用 `plugin-release.yml`，必须 `make_latest: false`，否则 `releases/latest/download/latest.json` 会 404，客户端检查更新失败。
 
 ## 五、命令速查
 

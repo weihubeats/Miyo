@@ -1,0 +1,16 @@
+{
+  "plugins": [
+    {
+      "id": "kafka",
+      "tag_prefix": "kafka-v",
+      "dir": "plugins/kafka",
+      "release_name": "Kafka 插件",
+      "ui_dir": "plugins/kafka/ui",
+      "sidecar_manifest": "plugins/kafka/sidecar/Cargo.toml",
+      "sidecar_bin": "kafka-sidecar",
+      "package_script": "plugins/kafka/scripts/package.sh",
+      "packages_dir": "plugins/kafka/packages",
+      "docs": "plugins/kafka/docs/"
+    }
+  ]
+}
