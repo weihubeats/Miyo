@@ -17,7 +17,7 @@
 | `ubuntu-latest` | `linux-x64` | `com.miyo.kafka-<version>-linux-x64.miyo` |
 | `windows-latest` | `windows-x64` | `com.miyo.kafka-<version>-windows-x64.miyo` |
 
-每个平台独立编译 Sidecar，因此每个 `.miyo` 只携带对应平台的 `bin/kafka-sidecar`（Windows 为 `.exe`），并在包内 manifest 中写入 `platforms` 与正确的 `sidecar.executable`。
+每个平台独立编译 Sidecar，因此每个 `.miyo` 只携带对应平台的 `bin/kafka-sidecar`（Windows 为 `.exe`），并在包内 manifest 中写入 `platforms` 与正确的 `sidecar.executable`。Windows runner 上 Sidecar 必须用默认 shell 构建，不能放进 Git Bash：Git Bash 自带的 perl 缺少 OpenSSL 配置所需模块。
 
 ## 签名与完整性
 

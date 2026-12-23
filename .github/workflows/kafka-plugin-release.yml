@@ -75,15 +75,25 @@ jobs:
         working-directory: plugins/kafka/ui
         run: npm ci
 
-      # 构建 UI + release Sidecar + 生成 files 清单 / Ed25519 签名 + 平台 .miyo
-      - name: Build and package signed Kafka plugin
+      - name: Build plugin UI
+        working-directory: plugins/kafka/ui
+        run: npm run build
+
+      # Windows 必须用默认 shell 构建：Git Bash 的 perl 缺 Locale::Maketext::Simple，
+      # 会导致 rdkafka ssl-vendored / openssl-src 配置失败。CI 的 kafka-plugin job
+      # 同样在非 bash 环境下 cargo build --release。
+      - name: Build release sidecar
+        run: cargo build --release --manifest-path plugins/kafka/sidecar/Cargo.toml --bin kafka-sidecar
+
+      # 生成 files 清单 / Ed25519 签名 + 平台 .miyo
+      - name: Package signed Kafka plugin
         shell: bash
         env:
           MIYO_PLUGIN_SIGNING_SEED: ${{ secrets.MIYO_PLUGIN_SIGNING_SEED }}
           MIYO_REQUIRE_SIGNATURE: "1"
         run: |
           rm -rf plugins/kafka/packages
-          bash plugins/kafka/scripts/package.sh
+          bash plugins/kafka/scripts/package.sh --skip-build
 
       - name: Upload platform package
         uses: actions/upload-artifact@v4
