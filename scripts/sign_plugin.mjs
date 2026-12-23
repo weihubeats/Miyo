@@ -29,6 +29,7 @@ import path from 'node:path'
 /** 官方公钥 keyring（hex）——与 Rust OFFICIAL_SIGNING_PUBKEYS 同步维护。 */
 const OFFICIAL_PUBKEYS = [
   '92739639878299e7f459b10fe3ba2c6994559594ff2feb1cbf61eef3d71cd206',
+  'c65be358e769862ea79ce4edbd71543df6ef365d85fd054bb4a80071f399d79c',
 ]
 
 const ASSET_EXTENSIONS = new Set([

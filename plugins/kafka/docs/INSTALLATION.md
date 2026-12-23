@@ -8,7 +8,7 @@
 | Windows 10/11 x64 | `bin/kafka-sidecar.exe` | Sidecar 运行在 Job Object 内，随 Miyo 退出终止 |
 | Linux x64 | `bin/kafka-sidecar` | 需要可用的 glibc 用户态；OpenSSL 随 Sidecar 静态构建 |
 
-- 最低 Miyo 版本：`0.0.85`（见 `plugins/kafka/manifest.json` 的 `min_app_version`）。
+- 最低 Miyo 版本：`0.0.86`（见 `plugins/kafka/manifest.json` 的 `min_app_version`）。官方签名依赖该版本起内置的插件签名公钥 #2。
 - 插件自带 Kafka 客户端（`rdkafka` / librdkafka），**不需要**用户另外安装 Java、Kafka CLI 或 librdkafka。
 - `com.miyo.kafka-<version>-<platform>.miyo` 是单平台包；不要把 macOS 包安装到 Windows 或 Linux，也不要混用 arm64 与 x64 包。安装器会按 `manifest.platforms` 校验。
 

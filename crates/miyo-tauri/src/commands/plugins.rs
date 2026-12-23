@@ -1916,7 +1916,7 @@ mod tests {
 
         let dest = plugins_root().join(id);
         let _ = std::fs::remove_dir_all(&dest);
-        let view = install_package_bytes(&db, &package, true, "0.0.85", "local")
+        let view = install_package_bytes(&db, &package, true, "0.0.86", "local")
             .await
             .unwrap();
         assert_eq!(view.id, id);
@@ -2187,7 +2187,7 @@ mod tests {
             &sessions,
             std::path::Path::new(&package),
             true,
-            "0.0.85",
+            "0.0.86",
         )
         .await
         .unwrap();
@@ -2250,7 +2250,7 @@ mod tests {
         };
 
         let v1 = build_kafka_package("0.1.0", b"sidecar-v1");
-        let view = install_package_bytes(&db, &v1, true, "0.0.85", "local")
+        let view = install_package_bytes(&db, &v1, true, "0.0.86", "local")
             .await
             .unwrap();
         assert_eq!(view.version, "0.1.0");
@@ -2269,7 +2269,7 @@ mod tests {
             let package = build_kafka_package(version, bytes);
             let path = pkg_dir.path().join(format!("kafka-{version}.miyo"));
             std::fs::write(&path, &package).unwrap();
-            let updated = update_impl(&db, &sessions, &sidecar, &path, true, "0.0.85")
+            let updated = update_impl(&db, &sessions, &sidecar, &path, true, "0.0.86")
                 .await
                 .unwrap();
             assert_eq!(updated.version, version);

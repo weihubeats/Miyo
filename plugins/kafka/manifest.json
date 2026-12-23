@@ -7,7 +7,7 @@
   "icon": "server",
   "kind": "ui-sidecar",
   "entry": "index.html",
-  "min_app_version": "0.0.85",
+  "min_app_version": "0.0.86",
   "sdk_version": 1,
   "sidecar": {
     "executable": "bin/kafka-sidecar",

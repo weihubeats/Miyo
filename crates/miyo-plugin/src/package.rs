@@ -35,8 +35,10 @@ pub const MAX_TOTAL_BYTES: u64 = 64 * 1024 * 1024;
 /// official 信任级）。新密钥追加到表尾，旧密钥退役后移除。
 /// 对应私钥只保存在 CI Secret（建议名 `MIYO_PLUGIN_SIGNING_SEED`），
 /// 签名工具见 scripts/sign_plugin.mjs。
-pub const OFFICIAL_SIGNING_PUBKEYS: &[&str] =
-    &["92739639878299e7f459b10fe3ba2c6994559594ff2feb1cbf61eef3d71cd206"];
+pub const OFFICIAL_SIGNING_PUBKEYS: &[&str] = &[
+    "92739639878299e7f459b10fe3ba2c6994559594ff2feb1cbf61eef3d71cd206",
+    "c65be358e769862ea79ce4edbd71543df6ef365d85fd054bb4a80071f399d79c",
+];
 
 /// 签名信任级（安装落库 / UI 展示用）。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

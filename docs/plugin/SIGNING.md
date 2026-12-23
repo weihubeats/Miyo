@@ -15,15 +15,21 @@
 
 ```rust
 // crates/miyo-plugin/src/package.rs
-pub const OFFICIAL_SIGNING_PUBKEYS: &[&str] =
-    &["92739639878299e7f459b10fe3ba2c6994559594ff2feb1cbf61eef3d71cd206"];
+pub const OFFICIAL_SIGNING_PUBKEYS: &[&str] = &[
+    "92739639878299e7f459b10fe3ba2c6994559594ff2feb1cbf61eef3d71cd206",
+    "c65be358e769862ea79ce4edbd71543df6ef365d85fd054bb4a80071f399d79c",
+];
 ```
 
 - 轮换：新公钥**追加**表尾（新旧并存期均可验签）→ 旧密钥退役后移除；
 - 私钥：只存 CI Secret（建议名 `MIYO_PLUGIN_SIGNING_SEED`，64 位 hex 种子），
   **永不进仓库 / 测试代码**（测试用临时密钥对 roundtrip）；
-- 当前官方密钥 #1 生成于 2026-11-18（本机 0600 文件
-  `~/.miyo-plugin-signing/miyo-official-1.txt`，使用者需自行配置 Secret）。
+- 官方密钥 #1 生成于 2026-11-18（本机 0600 文件
+  `~/.miyo-plugin-signing/miyo-official-1.txt`）。该私钥已遗失，仅保留公钥以便
+  过渡期验签；不得再用它签发新包。
+- 当前官方密钥 #2 生成于 2026-12-23（本机 0600 文件
+  `~/.miyo-plugin-signing/miyo-official-2.txt`，使用者需自行配置 Secret）。
+  新官方插件包一律用密钥 #2 签名。
 
 ## 签名 payload 规范（跨语言确定性）
 
