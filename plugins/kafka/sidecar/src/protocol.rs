@@ -708,6 +708,7 @@ pub struct PartitionHealthIssue {
 /// - offline：无 Leader、Leader 不在 Metadata Broker 列表，或 Partition/Topic 返回错误；
 /// - under_replicated：ISR 数量少于副本数；
 /// - healthy：既非 offline 也非 under_replicated。
+///
 /// offline 与 under_replicated 可能重叠；`issue_partition_count` 是二者并集。
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ClusterHealthData {

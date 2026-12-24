@@ -344,7 +344,7 @@ async fn real_kafka_lag_history_samples_stats_isolates_clusters_and_recovers_aft
     );
     let narrowed_count = narrowed["groups"][0]["samples"].as_array().unwrap().len();
     assert!(
-        narrowed_count >= 1 && narrowed_count < 3,
+        (1..3).contains(&narrowed_count),
         "narrowed_count={narrowed_count}"
     );
 

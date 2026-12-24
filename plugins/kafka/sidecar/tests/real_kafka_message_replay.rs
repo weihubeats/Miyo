@@ -367,7 +367,10 @@ async fn real_kafka_message_replay_reproduces_to_target_topic_without_changing_s
     )
     .await;
     assert_eq!(missing["success"], false);
-    assert!(missing["error"]["message"].as_str().unwrap_or("").len() > 0);
+    assert!(!missing["error"]["message"]
+        .as_str()
+        .unwrap_or("")
+        .is_empty());
 
     // 清理测试 Topic。
     for topic in [&target_topic, &source_topic] {

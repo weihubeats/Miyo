@@ -455,7 +455,7 @@ pub(crate) fn filter_by_range(
     let cutoff = range_ms.map(|range| now_ms.saturating_sub(range as i64));
     series
         .iter()
-        .filter(|sample| cutoff.map_or(true, |cutoff| sample.at_ms >= cutoff))
+        .filter(|sample| cutoff.is_none_or(|cutoff| sample.at_ms >= cutoff))
         .cloned()
         .collect()
 }
@@ -686,7 +686,7 @@ mod tests {
     fn summarize_detects_abnormal_growth_only_with_enough_samples() {
         let two = [sample(0, 0, 0, 0), sample(60_000, 120, 60, 60)];
         let stats = summarize_samples(&two, 0, 120_000);
-        assert_eq!(stats.abnormal_growth, false);
+        assert!(!stats.abnormal_growth);
         assert!((stats.growth_per_min - 120.0).abs() < 0.01);
 
         let three = [
@@ -695,7 +695,7 @@ mod tests {
             sample(120_000, 240, 120, 120),
         ];
         let stats = summarize_samples(&three, 0, 120_000);
-        assert_eq!(stats.abnormal_growth, true);
+        assert!(stats.abnormal_growth);
         assert_eq!(stats.max_lag, 240);
         assert_eq!(stats.current_lag, Some(240));
         assert_eq!(stats.delta_lag, 240);
@@ -712,14 +712,14 @@ mod tests {
             sample(60_000, 100, 50, 50),
             sample(120_000, 100, 50, 50),
         ];
-        assert_eq!(summarize_samples(&flat, 0, 120_000).abnormal_growth, false);
+        assert!(!summarize_samples(&flat, 0, 120_000).abnormal_growth);
         let decreasing = [
             sample(0, 300, 150, 150),
             sample(60_000, 200, 100, 100),
             sample(120_000, 100, 50, 50),
         ];
         let stats = summarize_samples(&decreasing, 0, 120_000);
-        assert_eq!(stats.abnormal_growth, false);
+        assert!(!stats.abnormal_growth);
         assert_eq!(stats.delta_lag, -200);
     }
 
@@ -766,7 +766,7 @@ mod tests {
         assert_eq!(data.groups.len(), 1);
         assert_eq!(data.groups[0].samples.len(), 1);
         assert_eq!(data.groups[0].stats.current_lag, Some(10));
-        assert_eq!(data.last_sample.as_ref().unwrap().ok, true);
+        assert!(data.last_sample.as_ref().unwrap().ok);
         reopened.clear("conn-1", None).unwrap();
         std::fs::remove_dir_all(&dir).unwrap();
     }
