@@ -17,6 +17,10 @@ export interface MessageTemplate {
   partition: string
   timeout_ms: number
   saved_at_ms: number
+  /** 模板分类；空串表示未分类（兼容旧模板）。 */
+  category: string
+  /** 最近一次载入使用的时间戳，0 / 缺失表示从未使用。 */
+  last_used_ms: number
 }
 
 const STORAGE_KEY = 'kafka.message.templates.v1'
@@ -52,11 +56,16 @@ function normalize(raw: unknown): MessageTemplate[] {
           .map((header) => ({ key: header.key, value: header.value }))
       : []
     const timeout = Number(value.timeout_ms)
+    const savedAt =
+      typeof value.saved_at_ms === 'number' && Number.isFinite(value.saved_at_ms)
+        ? value.saved_at_ms
+        : Date.now()
+    const lastUsed = Number(value.last_used_ms)
     result.push({
       id:
         typeof value.id === 'string' && value.id
           ? value.id
-          : `tpl-${value.saved_at_ms ?? Date.now()}-${result.length}`,
+          : `tpl-${savedAt}-${result.length}`,
       name,
       topic: typeof value.topic === 'string' ? value.topic : '',
       format: isFormat(value.format) ? value.format : 'json',
@@ -68,10 +77,10 @@ function normalize(raw: unknown): MessageTemplate[] {
         Number.isFinite(timeout) && timeout >= 1000 && timeout <= 25000
           ? Math.round(timeout)
           : 10_000,
-      saved_at_ms:
-        typeof value.saved_at_ms === 'number' && Number.isFinite(value.saved_at_ms)
-          ? value.saved_at_ms
-          : Date.now(),
+      saved_at_ms: savedAt,
+      category: typeof value.category === 'string' ? value.category.trim().slice(0, 24) : '',
+      last_used_ms:
+        Number.isFinite(lastUsed) && lastUsed > 0 ? Math.round(lastUsed) : 0,
     })
   }
   return result

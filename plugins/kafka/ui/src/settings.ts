@@ -1,5 +1,5 @@
 import { reactive } from 'vue'
-import { callHost } from './rpc'
+import { callHost, onHostTheme } from './rpc'
 
 export type ThemeMode = 'system' | 'light' | 'dark'
 export type MessageFormat = 'json' | 'text' | 'raw'
@@ -54,12 +54,25 @@ function normalize(raw: unknown): KafkaSettings {
   }
 }
 
-/** 应用 iframe 内部主题；系统模式交由 prefers-color-scheme 决定。 */
+/**
+ * 宿主生效深浅基调（由宿主在 iframe 入口注入 data-host-theme，并经 evt 帧实时同步）。
+ * iframe 是 opaque origin，prefers-color-scheme 在宿主深色时仍可能报告浅色，
+ * 因此「跟随系统」以宿主基调为准，默认深色（与 Miyo 默认主题一致）。
+ */
+let hostTheme: 'dark' | 'light' = 'dark'
+const injected = document.documentElement.getAttribute('data-host-theme')
+if (injected === 'light' || injected === 'dark') hostTheme = injected
+
+/** 应用 iframe 内部主题；系统模式跟随宿主基调，默认深色。 */
 export function applyTheme(mode: ThemeMode): void {
   const root = document.documentElement
-  if (mode === 'system') root.removeAttribute('data-theme')
-  else root.dataset.theme = mode
+  root.dataset.theme = mode === 'system' ? hostTheme : mode
 }
+
+onHostTheme((mode) => {
+  hostTheme = mode
+  applyTheme(settings.theme)
+})
 
 export async function loadSettings(): Promise<void> {
   try {

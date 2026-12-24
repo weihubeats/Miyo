@@ -401,6 +401,32 @@ async fn real_kafka_consumer_group_reports_state_members_offsets_leo_and_lag() {
     assert_eq!(again["summary"]["total_lag"], 3);
     assert_eq!(partition_row(again, &topic, 0)["committed_offset"], 5);
 
+    // 4.0) 概览（只读）：成员数 / Topic 数 / Lag / 无活跃消费者分区数，用于排障工作台列表。
+    let overview = call(
+        &sup,
+        PLUGIN,
+        "consumer_group_overview",
+        json!({ "connection_id": connection_id }),
+    )
+    .await;
+    let overview = assert_ok(&overview, "consumer group overview with lag");
+    assert_eq!(overview["simulated"], false);
+    let overview_group = overview["groups"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|item| item["group_id"] == group)
+        .unwrap_or_else(|| panic!("running group missing from overview: {overview}"));
+    assert_eq!(overview_group["state"], "Stable");
+    assert_eq!(overview_group["member_count"], 1);
+    assert_eq!(overview_group["topic_count"], 1);
+    assert_eq!(overview_group["partition_count"], 2);
+    assert_eq!(overview_group["assigned_partition_count"], 2);
+    assert_eq!(overview_group["unassigned_partition_count"], 0);
+    assert_eq!(overview_group["lagging_partition_count"], 2);
+    assert_eq!(overview_group["total_lag"], 3);
+    assert_eq!(overview_group["max_lag"], 2);
+
     // 4.1) Topic 下的 Consumer Groups：只返回本 Topic 的成员分配与 Offset。
     let topic_groups = call(
         &sup,
@@ -643,6 +669,28 @@ async fn real_kafka_consumer_group_reports_state_members_offsets_leo_and_lag() {
     assert_eq!(topic_group["committed_partition_count"], 2);
     assert_eq!(topic_group["total_lag"], 3);
     assert_eq!(topic_group["members"].as_array().unwrap().len(), 0);
+
+    let overview = call(
+        &sup,
+        PLUGIN,
+        "consumer_group_overview",
+        json!({ "connection_id": connection_id }),
+    )
+    .await;
+    let overview = assert_ok(&overview, "overview after stop");
+    let overview_group = overview["groups"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|item| item["group_id"] == group)
+        .unwrap_or_else(|| panic!("empty group missing from overview: {overview}"));
+    assert_eq!(overview_group["state"], "Empty");
+    assert_eq!(overview_group["member_count"], 0);
+    assert_eq!(overview_group["topic_count"], 1);
+    assert_eq!(overview_group["assigned_partition_count"], 0);
+    assert_eq!(overview_group["unassigned_partition_count"], 2);
+    assert_eq!(overview_group["lagging_partition_count"], 2);
+    assert_eq!(overview_group["total_lag"], 3);
 
     let listed = call(
         &sup,

@@ -24,9 +24,17 @@ interface PendingCall {
   resolve: (value: unknown) => void
   reject: (reason: Error) => void
   timer: number
+  cleanup: () => void
 }
 
 type HostEventHandler = (payload: unknown) => void
+type HostThemeHandler = (mode: 'dark' | 'light') => void
+let hostThemeHandler: HostThemeHandler | null = null
+
+/** 注册宿主深浅基调同步回调（iframe 是 opaque origin，无法自行读取宿主主题）。 */
+export function onHostTheme(handler: HostThemeHandler): void {
+  hostThemeHandler = handler
+}
 
 // 与宿主 Supervisor 的 30s 请求窗口对齐：connect / connection_test 最长可配置 20s，
 // 宿主调用超时需留出余量，避免前端先于 Sidecar 返回而误报超时。
@@ -52,6 +60,10 @@ window.addEventListener('message', (event) => {
   const frame = event.data as RpcResponse | RpcEvent | null
   if (!frame || frame.v !== 1) return
   if (frame.type === 'evt') {
+    if (frame.event === 'host.theme') {
+      const mode = (frame.payload as { mode?: unknown } | null)?.mode
+      if (mode === 'dark' || mode === 'light') hostThemeHandler?.(mode)
+    }
     const handlers = eventHandlers.get(frame.event)
     if (!handlers) return
     for (const handler of handlers) {
@@ -68,6 +80,7 @@ window.addEventListener('message', (event) => {
   if (!call) return
   pending.delete(frame.id)
   window.clearTimeout(call.timer)
+  call.cleanup()
   if (frame.ok) {
     call.resolve(frame.result)
     return
@@ -81,23 +94,52 @@ window.addEventListener('message', (event) => {
   )
 })
 
+export interface HostCallOptions {
+  /** 组件卸载 / 切换连接时取消等待；宿主丢弃过期响应。 */
+  signal?: AbortSignal
+}
+
 /** 调用宿主 SDK 方法；仅使用 manifest 权限允许的方法。 */
-export function callHost<T>(method: string, params?: Record<string, unknown>): Promise<T> {
+export function callHost<T>(
+  method: string,
+  params?: Record<string, unknown>,
+  options: HostCallOptions = {},
+): Promise<T> {
   if (window.parent === window) {
     return Promise.reject(new HostRpcError('NO_HOST', '当前页面不在 Miyo 插件宿主中'))
   }
+  if (options.signal?.aborted) {
+    return Promise.reject(new HostRpcError('CANCELLED', `已取消调用：${method}`))
+  }
   return new Promise<T>((resolve, reject) => {
     const id = `kafka-${++seq}`
+    const signal = options.signal
+    const cleanup = () => {
+      if (signal) signal.removeEventListener('abort', onAbort)
+    }
+    const onAbort = () => {
+      const call = pending.get(id)
+      if (!call) return
+      pending.delete(id)
+      window.clearTimeout(call.timer)
+      call.cleanup()
+      // 取消帧：宿主登记取消标记并丢弃真实结果；本地立即结束等待。
+      window.parent.postMessage({ v: 1, type: 'cancel', id }, '*')
+      reject(new HostRpcError('CANCELLED', `已取消调用：${method}`))
+    }
     const timer = window.setTimeout(() => {
       if (!pending.has(id)) return
       pending.delete(id)
+      cleanup()
       reject(new HostRpcError('TIMEOUT', `宿主调用超时：${method}`))
     }, REQUEST_TIMEOUT_MS)
     pending.set(id, {
       resolve: (value) => resolve(value as T),
       reject,
       timer,
+      cleanup,
     })
+    if (signal) signal.addEventListener('abort', onAbort, { once: true })
     window.parent.postMessage({ v: 1, type: 'req', id, method, params }, '*')
   })
 }

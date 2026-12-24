@@ -6,12 +6,13 @@
 mod config;
 mod groups;
 mod kafka;
+mod lag_history;
 pub mod protocol;
 pub mod tasks;
 
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::Arc;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
@@ -30,20 +31,22 @@ use tokio::sync::{mpsc, watch, Mutex};
 
 use crate::config::{config_not_found, config_view, ConfigStore, ResolvedConfig, SecretBundle};
 use crate::protocol::{
-    AdminRequestData, AdminRequestParams, BrokerInfo, ClusterMetadataData, ClusterMetadataParams,
-    ConnectParams, ConnectionConfigDeleteParams, ConnectionConfigDuplicateParams,
-    ConnectionConfigIdParams, ConnectionConfigInput, ConnectionConfigListData,
-    ConnectionConfigSaveData, ConnectionConfigSaveParams, ConnectionConfigSetDefaultParams,
-    ConnectionDeleteData, ConnectionInfo, ConnectionSetDefaultData, ConnectionStatusParams,
-    ConnectionTestData, ConnectionTestParams, ConsumeMessage, ConsumeStartData, ConsumeStartParams,
-    ConsumeStateData, ConsumeStopParams, ConsumerGroupDetailParams, ConsumerGroupListParams,
-    DisconnectData, DisconnectParams, ErrorCode, HealthData, MessageConsumersData,
-    MessageConsumersParams, Operation, OperationError, OperationResponse, ProduceParams,
-    TaskCancelData, TaskCancelParams, TopicAddPartitionsData, TopicAddPartitionsParams,
-    TopicConfigUpdateData, TopicConsumersData, TopicConsumersParams, TopicCreateData,
-    TopicCreateParams, TopicDeleteData, TopicDeleteParams, TopicDetailData, TopicDetailParams,
-    TopicListData, TopicListParams, TopicMessageSearchData, TopicMessageSearchParams,
-    TopicMetadata, TopicUpdateConfigParams,
+    AdminRequestData, AdminRequestParams, BrokerInfo, ClusterHealthParams, ClusterMetadataData,
+    ClusterMetadataParams, ConnectParams, ConnectionConfigDeleteParams,
+    ConnectionConfigDuplicateParams, ConnectionConfigIdParams, ConnectionConfigInput,
+    ConnectionConfigListData, ConnectionConfigSaveData, ConnectionConfigSaveParams,
+    ConnectionConfigSetDefaultParams, ConnectionDeleteData, ConnectionInfo,
+    ConnectionSetDefaultData, ConnectionStatusParams, ConnectionTestData, ConnectionTestParams,
+    ConsumeMessage, ConsumeStartData, ConsumeStartParams, ConsumeStateData, ConsumeStopParams,
+    ConsumerGroupDetailParams, ConsumerGroupListParams, ConsumerGroupOverviewParams,
+    DisconnectData, DisconnectParams, ErrorCode, HealthData, LagHistoryClearParams,
+    LagHistoryGetParams, LagHistorySampleNowParams, LagHistoryWatchParams, LagSampleStatus,
+    MessageConsumersData, MessageConsumersParams, Operation, OperationError, OperationResponse,
+    ProduceParams, TaskCancelData, TaskCancelParams, TopicAddPartitionsData,
+    TopicAddPartitionsParams, TopicConfigUpdateData, TopicConsumersData, TopicConsumersParams,
+    TopicCreateData, TopicCreateParams, TopicDeleteData, TopicDeleteParams, TopicDetailData,
+    TopicDetailParams, TopicListData, TopicListParams, TopicMessageSearchData,
+    TopicMessageSearchParams, TopicMetadata, TopicUpdateConfigParams,
 };
 use crate::tasks::{TaskControl, TaskRegistry};
 
@@ -137,22 +140,131 @@ pub struct Runtime {
     tx: mpsc::Sender<SidecarFrame>,
     tasks: TaskRegistry,
     configs: ConfigStore,
+    lag_history: Arc<lag_history::LagHistoryStore>,
     connections: Mutex<HashMap<String, ConnectionRuntime>>,
     started: Instant,
     next_connection: AtomicU64,
+    sampler_active: AtomicBool,
+    sampler_shutdown: AtomicBool,
 }
 
 impl Runtime {
     fn new(mode: BackendMode, tx: mpsc::Sender<SidecarFrame>, options: ServerOptions) -> Self {
         let configs = ConfigStore::open(&options.plugin_data_dir, options.data_dir.as_deref());
+        let lag_history = Arc::new(lag_history::LagHistoryStore::open(&options.plugin_data_dir));
         Self {
             mode,
             tx,
             tasks: TaskRegistry::new(),
             configs,
+            lag_history,
             connections: Mutex::new(HashMap::new()),
             started: Instant::now(),
             next_connection: AtomicU64::new(1),
+            sampler_active: AtomicBool::new(false),
+            sampler_shutdown: AtomicBool::new(false),
+        }
+    }
+
+    /// 启动独立后台采样任务：每 5s 检查一次，仅对「已连接 + 已关注 + 到达间隔」的集群采样。
+    /// 单飞互斥；所有 Admin 调用与文件写入都在 `spawn_blocking` 上执行，不阻塞 RPC 主循环。
+    fn start_lag_sampler(self: &Arc<Self>) {
+        let runtime = Arc::clone(self);
+        tokio::spawn(async move {
+            let mut ticker =
+                tokio::time::interval(Duration::from_millis(lag_history::SAMPLER_TICK_MS));
+            ticker.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
+            loop {
+                ticker.tick().await;
+                if runtime.sampler_shutdown.load(Ordering::Relaxed) {
+                    break;
+                }
+                if runtime
+                    .sampler_active
+                    .compare_exchange(false, true, Ordering::AcqRel, Ordering::Acquire)
+                    .is_err()
+                {
+                    continue;
+                }
+                runtime.run_sampler_tick(lag_history::now_ms()).await;
+                runtime.sampler_active.store(false, Ordering::Release);
+            }
+        });
+    }
+
+    async fn run_sampler_tick(&self, now_ms: i64) {
+        if self.mode != BackendMode::Real {
+            return;
+        }
+        let targets = self.lag_history.sampling_targets();
+        for target in targets {
+            if self.sampler_shutdown.load(Ordering::Relaxed) {
+                break;
+            }
+            if let Some(last) = target.last_sample_at_ms {
+                let required =
+                    lag_history::backoff_ms(target.sample_interval_ms, target.consecutive_failures);
+                if now_ms.saturating_sub(last) < required as i64 {
+                    continue;
+                }
+            }
+            let connection = {
+                let guard = self.connections.lock().await;
+                guard.get(&target.connection_id).and_then(|runtime| {
+                    if runtime.info.state != "connected" {
+                        return None;
+                    }
+                    Some((
+                        runtime.admin.clone(),
+                        runtime.timeout_ms,
+                        runtime.secrets.clone(),
+                    ))
+                })
+            };
+            let Some((Some(admin), timeout_ms, secrets)) = connection else {
+                continue;
+            };
+            let history = Arc::clone(&self.lag_history);
+            let connection_id = target.connection_id.clone();
+            let group_ids = target.group_ids.clone();
+            let _ = tokio::task::spawn_blocking(move || {
+                let mut sampled = 0usize;
+                let mut failed = 0usize;
+                let mut first_error: Option<String> = None;
+                let mut write_error: Option<String> = None;
+                for group_id in &group_ids {
+                    match groups::consumer_group_detail(&admin, group_id, timeout_ms, &secrets) {
+                        Ok(detail) => {
+                            let sample =
+                                lag_history::sample_from_detail(&detail, lag_history::now_ms());
+                            if let Err(err) =
+                                history.record_sample(&connection_id, group_id, sample, now_ms)
+                            {
+                                write_error = Some(err.message);
+                                failed += 1;
+                            } else {
+                                sampled += 1;
+                            }
+                        }
+                        Err(err) => {
+                            failed += 1;
+                            if first_error.is_none() {
+                                first_error = Some(err.message);
+                            }
+                        }
+                    }
+                }
+                let error = first_error.or(write_error);
+                let status = LagSampleStatus {
+                    at_ms: now_ms,
+                    ok: failed == 0,
+                    sampled_groups: sampled,
+                    failed_groups: failed,
+                    error,
+                };
+                let _ = history.record_status(&connection_id, status);
+            })
+            .await;
         }
     }
 
@@ -586,6 +698,7 @@ impl Runtime {
         }
         let (removed, cancelled_tasks) = self.disconnect_runtime(&stored.connection_id).await;
         let _deleted = self.configs.delete(&stored.connection_id)?;
+        self.lag_history.remove_connection(&stored.connection_id);
         to_value(ConnectionDeleteData {
             connection_id: stored.connection_id,
             deleted: true,
@@ -743,6 +856,23 @@ impl Runtime {
                 to_value(data)
             }
         }
+    }
+
+    async fn cluster_health(&self, params: ClusterHealthParams) -> OperationResult {
+        self.require_real_backend(Operation::ClusterHealth)?;
+        let (admin, timeout_ms, secrets) =
+            self.require_real_connection(&params.connection_id).await?;
+        let data = tokio::task::spawn_blocking(move || {
+            kafka::cluster_health(&admin, timeout_ms, &secrets)
+        })
+        .await
+        .map_err(|err| {
+            OperationError::new(
+                ErrorCode::Internal,
+                format!("读取集群健康快照任务异常终止：{err}"),
+            )
+        })??;
+        to_value(data)
     }
 
     fn require_real_backend(&self, op: Operation) -> Result<(), OperationError> {
@@ -942,10 +1072,16 @@ impl Runtime {
         }
         let (admin, timeout_ms, secrets) =
             self.require_real_connection(&params.connection_id).await?;
-        let applied =
+        let outcome =
             kafka::alter_topic_configs(&admin, &topic, &params.changes, timeout_ms, &secrets)
                 .await?;
-        to_value(TopicConfigUpdateData { topic, applied })
+        to_value(TopicConfigUpdateData {
+            topic,
+            applied: outcome.applied,
+            status: outcome.status,
+            verified: outcome.verified,
+            results: outcome.results,
+        })
     }
 
     async fn topic_add_partitions(&self, params: TopicAddPartitionsParams) -> OperationResult {
@@ -1080,6 +1216,165 @@ impl Runtime {
         to_value(data)
     }
 
+    async fn consumer_group_overview(
+        &self,
+        params: ConsumerGroupOverviewParams,
+    ) -> OperationResult {
+        self.require_real_backend(Operation::ConsumerGroupOverview)?;
+        let (admin, timeout_ms, secrets) =
+            self.require_real_connection(&params.connection_id).await?;
+        let group_ids = params.group_ids;
+        let limit = params.limit;
+        let offset = params.offset.unwrap_or(0);
+        let data = tokio::task::spawn_blocking(move || {
+            groups::consumer_group_overview(&admin, timeout_ms, &secrets, &group_ids, limit, offset)
+        })
+        .await
+        .map_err(|err| {
+            OperationError::new(
+                ErrorCode::Internal,
+                format!("汇总 Consumer Group 概览任务异常终止：{err}"),
+            )
+        })??;
+        to_value(data)
+    }
+
+    async fn lag_history_watch(&self, params: LagHistoryWatchParams) -> OperationResult {
+        self.require_real_backend(Operation::LagHistoryWatch)?;
+        if self.configs.get(&params.connection_id)?.is_none() {
+            return Err(OperationError::new(
+                ErrorCode::ConnectionNotFound,
+                format!("连接配置不存在：{}", params.connection_id),
+            ));
+        }
+        let history = Arc::clone(&self.lag_history);
+        let data = tokio::task::spawn_blocking(move || {
+            history.set_watch(
+                &params.connection_id,
+                params.group_ids,
+                params.sample_interval_ms,
+                params.retention_ms,
+            )
+        })
+        .await
+        .map_err(|err| {
+            OperationError::new(
+                ErrorCode::Internal,
+                format!("更新 Lag 关注列表任务异常终止：{err}"),
+            )
+        })??;
+        to_value(data)
+    }
+
+    async fn lag_history_get(&self, params: LagHistoryGetParams) -> OperationResult {
+        self.require_real_backend(Operation::LagHistoryGet)?;
+        if self.configs.get(&params.connection_id)?.is_none() {
+            return Err(OperationError::new(
+                ErrorCode::ConnectionNotFound,
+                format!("连接配置不存在：{}", params.connection_id),
+            ));
+        }
+        let history = Arc::clone(&self.lag_history);
+        let data = tokio::task::spawn_blocking(move || {
+            history.get_data(
+                &params.connection_id,
+                params.group_id.as_deref(),
+                params.range_ms,
+                lag_history::now_ms(),
+            )
+        })
+        .await
+        .map_err(|err| {
+            OperationError::new(
+                ErrorCode::Internal,
+                format!("读取 Lag 历史任务异常终止：{err}"),
+            )
+        })??;
+        to_value(data)
+    }
+
+    async fn lag_history_sample_now(&self, params: LagHistorySampleNowParams) -> OperationResult {
+        self.require_real_backend(Operation::LagHistorySampleNow)?;
+        let (admin, timeout_ms, secrets) =
+            self.require_real_connection(&params.connection_id).await?;
+        let history = Arc::clone(&self.lag_history);
+        let connection_id = params.connection_id.clone();
+        let group_id = params.group_id.clone();
+        let data = tokio::task::spawn_blocking(move || {
+            let targets: Vec<String> = match group_id {
+                Some(id) => vec![id],
+                None => history
+                    .sampling_targets()
+                    .into_iter()
+                    .find(|target| target.connection_id == connection_id)
+                    .map(|target| target.group_ids)
+                    .unwrap_or_default(),
+            };
+            // 单次立即采样受 25s RPC 上限约束，最多即时采 10 个 Group，其余由后台任务覆盖。
+            let targets: Vec<String> = targets.into_iter().take(10).collect();
+            let mut sampled = 0usize;
+            let mut failed = 0usize;
+            let mut first_error: Option<String> = None;
+            for id in &targets {
+                match groups::consumer_group_detail(&admin, id, timeout_ms, &secrets) {
+                    Ok(detail) => {
+                        let at_ms = lag_history::now_ms();
+                        let sample = lag_history::sample_from_detail(&detail, at_ms);
+                        match history.record_sample(&connection_id, id, sample, at_ms) {
+                            Ok(()) => sampled += 1,
+                            Err(err) => {
+                                failed += 1;
+                                if first_error.is_none() {
+                                    first_error = Some(err.message);
+                                }
+                            }
+                        }
+                    }
+                    Err(err) => {
+                        failed += 1;
+                        if first_error.is_none() {
+                            first_error = Some(err.message);
+                        }
+                    }
+                }
+            }
+            let status = LagSampleStatus {
+                at_ms: lag_history::now_ms(),
+                ok: failed == 0,
+                sampled_groups: sampled,
+                failed_groups: failed,
+                error: first_error,
+            };
+            history.record_status(&connection_id, status.clone())?;
+            Ok::<_, OperationError>(status)
+        })
+        .await
+        .map_err(|err| {
+            OperationError::new(
+                ErrorCode::Internal,
+                format!("立即采样 Lag 任务异常终止：{err}"),
+            )
+        })??;
+        to_value(data)
+    }
+
+    async fn lag_history_clear(&self, params: LagHistoryClearParams) -> OperationResult {
+        self.require_real_backend(Operation::LagHistoryClear)?;
+        let history = Arc::clone(&self.lag_history);
+        let connection_id = params.connection_id.clone();
+        tokio::task::spawn_blocking(move || {
+            history.clear(&connection_id, params.group_id.as_deref())
+        })
+        .await
+        .map_err(|err| {
+            OperationError::new(
+                ErrorCode::Internal,
+                format!("清理 Lag 历史任务异常终止：{err}"),
+            )
+        })??;
+        to_value(json!({ "cleared": true, "connection_id": params.connection_id }))
+    }
+
     async fn topic_consumers(&self, params: TopicConsumersParams) -> OperationResult {
         self.require_real_backend(Operation::TopicConsumers)?;
         let topic = validate_topic_name(&params.topic)?;
@@ -1100,6 +1395,9 @@ impl Runtime {
             groups: data.groups,
             simulated: false,
             queried_at_ms: data.queried_at_ms,
+            partial: data.partial,
+            failed_group_count: data.failed_group_count,
+            error: data.error,
         })
     }
 
@@ -1687,6 +1985,10 @@ impl Runtime {
                 let params: ClusterMetadataParams = parse_params(params, op)?;
                 self.cluster_metadata(params).await
             }
+            Operation::ClusterHealth => {
+                let params: ClusterHealthParams = parse_params(params, op)?;
+                self.cluster_health(params).await
+            }
             Operation::TopicList => {
                 let params: TopicListParams = parse_params(params, op)?;
                 self.topic_list(params).await
@@ -1748,6 +2050,26 @@ impl Runtime {
                 let params: ConsumerGroupDetailParams = parse_params(params, op)?;
                 self.consumer_group_detail(params).await
             }
+            Operation::ConsumerGroupOverview => {
+                let params: ConsumerGroupOverviewParams = parse_params(params, op)?;
+                self.consumer_group_overview(params).await
+            }
+            Operation::LagHistoryWatch => {
+                let params: LagHistoryWatchParams = parse_params(params, op)?;
+                self.lag_history_watch(params).await
+            }
+            Operation::LagHistoryGet => {
+                let params: LagHistoryGetParams = parse_params(params, op)?;
+                self.lag_history_get(params).await
+            }
+            Operation::LagHistorySampleNow => {
+                let params: LagHistorySampleNowParams = parse_params(params, op)?;
+                self.lag_history_sample_now(params).await
+            }
+            Operation::LagHistoryClear => {
+                let params: LagHistoryClearParams = parse_params(params, op)?;
+                self.lag_history_clear(params).await
+            }
             Operation::TopicConsumers => {
                 let params: TopicConsumersParams = parse_params(params, op)?;
                 self.topic_consumers(params).await
@@ -1764,6 +2086,13 @@ impl Runtime {
     }
 
     async fn shutdown(&self) {
+        self.sampler_shutdown.store(true, Ordering::Relaxed);
+        for _ in 0..20 {
+            if !self.sampler_active.load(Ordering::Acquire) {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(25)).await;
+        }
         let _ = self.tasks.shutdown_all().await;
         let runtimes: Vec<ConnectionRuntime> = {
             let mut guard = self.connections.lock().await;
@@ -2431,6 +2760,7 @@ where
     });
 
     let runtime = Arc::new(Runtime::new(mode, tx.clone(), options));
+    runtime.start_lag_sampler();
     loop {
         let frame = tokio::select! {
             frame = read_frame(&mut reader) => {
@@ -2907,6 +3237,27 @@ mod tests {
             .await;
         assert_eq!(message_consumers["success"], false);
         assert_eq!(message_consumers["error"]["code"], "NOT_IMPLEMENTED");
+
+        // Dashboard 健康聚合同样只走真实 Kafka，模拟后端不提供假健康数据。
+        let cluster_health = client
+            .req(
+                "ch-1",
+                "cluster_health",
+                json!({ "connection_id": connection_id }),
+            )
+            .await;
+        assert_eq!(cluster_health["success"], false);
+        assert_eq!(cluster_health["error"]["code"], "NOT_IMPLEMENTED");
+
+        let group_overview = client
+            .req(
+                "go-1",
+                "consumer_group_overview",
+                json!({ "connection_id": connection_id }),
+            )
+            .await;
+        assert_eq!(group_overview["success"], false);
+        assert_eq!(group_overview["error"]["code"], "NOT_IMPLEMENTED");
     }
 
     #[tokio::test]

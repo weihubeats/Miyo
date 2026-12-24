@@ -217,20 +217,13 @@ const formats: { value: MessageFormat; label: string }[] = [
   gap: 14px;
 }
 
-.card {
-  padding: 18px;
-  border: 1px solid var(--border);
-  border-radius: var(--radius-lg);
-  background: var(--bg-panel);
-}
-
 .card-wide {
   grid-column: 1 / -1;
 }
 
 h3 {
   margin: 0 0 6px;
-  font-size: 14px;
+  font-size: 13px;
   font-weight: 650;
   color: var(--text-1);
 }
@@ -279,8 +272,6 @@ code {
 }
 
 .field {
-  display: flex;
-  flex-direction: column;
   gap: 6px;
   margin-bottom: 14px;
 }
@@ -288,24 +279,6 @@ code {
 .field label {
   font-size: 12.5px;
   color: var(--text-1);
-}
-
-.input {
-  width: 100%;
-  box-sizing: border-box;
-  padding: 7px 10px;
-  border: 1px solid var(--border-strong);
-  border-radius: var(--radius-md);
-  background: var(--bg-app);
-  color: var(--text-1);
-  font: inherit;
-  font-size: 13px;
-  outline: none;
-}
-
-.input:focus {
-  border-color: var(--accent);
-  box-shadow: 0 0 0 2px var(--accent-tint);
 }
 
 .field-hint {

@@ -6,7 +6,7 @@
 
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::sync::Arc;
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use rdkafka::admin::{
     AdminClient, AdminOptions, AlterConfig, ConfigSource, NewPartitions, NewTopic,
@@ -27,10 +27,20 @@ use crate::config::{
     redact_secrets, ResolvedConfig, SaslMechanism, SecretBundle, SecurityProtocol,
 };
 use crate::protocol::{
-    BrokerInfo, ClusterMetadataData, ConnectionTestData, ConsumeMessage, ErrorCode, MessageHeader,
-    OperationError, PartitionInfo, ProduceData, ProduceParams, TopicConfigChange, TopicConfigItem,
+    BrokerHealth, BrokerInfo, ClusterHealthData, ClusterMetadataData, ConnectionTestData,
+    ConsumeMessage, ErrorCode, MessageHeader, OperationError, PartitionHealthIssue, PartitionInfo,
+    ProduceData, ProduceParams, TopicConfigChange, TopicConfigChangeResult, TopicConfigItem,
     TopicMetadata, TopicSummary,
 };
+
+const MAX_ISSUE_PARTITIONS: usize = 50;
+
+fn now_ms() -> i64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|duration| duration.as_millis() as i64)
+        .unwrap_or(0)
+}
 
 const MAX_PRODUCE_TIMEOUT_MS: u64 = 25_000;
 
@@ -286,6 +296,138 @@ pub(crate) fn cluster_metadata(
     })
 }
 
+/// 单次 Metadata 拉取聚合 Broker / Partition / ISR 健康快照。
+///
+/// 只基于 Kafka Metadata 事实字段（leader / replicas / isr / error）计算，
+/// 不读取 Broker 内部 JMX 指标，也不推断 Metadata 中不存在的 Broker。
+pub(crate) fn cluster_health(
+    admin: &AdminClient<DefaultClientContext>,
+    timeout_ms: u64,
+    secrets: &SecretBundle,
+) -> Result<ClusterHealthData, OperationError> {
+    let (metadata, _) = fetch_metadata(admin.inner(), None, timeout_ms, secrets)?;
+
+    let mut brokers: Vec<BrokerHealth> = metadata
+        .brokers()
+        .iter()
+        .map(|broker| BrokerHealth {
+            id: broker.id(),
+            host: broker.host().to_string(),
+            port: broker.port().clamp(0, u16::MAX as i32) as u16,
+            rack: None,
+            leader_partitions: 0,
+            replica_partitions: 0,
+            in_sync_replicas: 0,
+        })
+        .collect();
+    brokers.sort_by_key(|broker| broker.id);
+    let broker_index: HashMap<i32, usize> = brokers
+        .iter()
+        .enumerate()
+        .map(|(index, broker)| (broker.id, index))
+        .collect();
+
+    let mut topic_count = 0usize;
+    let mut internal_topic_count = 0usize;
+    let mut partition_count = 0usize;
+    let mut healthy_partitions = 0usize;
+    let mut offline_partitions = 0usize;
+    let mut under_replicated_partitions = 0usize;
+    let mut issues: Vec<PartitionHealthIssue> = Vec::new();
+
+    for topic in metadata.topics() {
+        topic_count += 1;
+        let internal = topic.name().starts_with("__");
+        if internal {
+            internal_topic_count += 1;
+        }
+        let topic_error = topic
+            .error()
+            .map(|err| RDKafkaErrorCode::from(err).to_string());
+        for partition in topic.partitions() {
+            partition_count += 1;
+            let leader = (partition.leader() >= 0).then_some(partition.leader());
+            let replicas: Vec<i32> = partition.replicas().to_vec();
+            let isr: Vec<i32> = partition.isr().to_vec();
+            let partition_error = partition
+                .error()
+                .map(|err| RDKafkaErrorCode::from(err).to_string());
+            let error = partition_error.or_else(|| topic_error.clone());
+            let leader_online = leader
+                .map(|id| broker_index.contains_key(&id))
+                .unwrap_or(false);
+            let offline = !leader_online || error.is_some();
+            let under_replicated = isr.len() < replicas.len();
+
+            if offline {
+                offline_partitions += 1;
+            }
+            if under_replicated {
+                under_replicated_partitions += 1;
+            }
+            if !offline && !under_replicated {
+                healthy_partitions += 1;
+            }
+
+            if let Some(leader_id) = leader {
+                if let Some(index) = broker_index.get(&leader_id) {
+                    brokers[*index].leader_partitions += 1;
+                }
+            }
+            for replica in &replicas {
+                if let Some(index) = broker_index.get(replica) {
+                    brokers[*index].replica_partitions += 1;
+                }
+            }
+            for member in &isr {
+                if let Some(index) = broker_index.get(member) {
+                    brokers[*index].in_sync_replicas += 1;
+                }
+            }
+
+            if offline || under_replicated {
+                issues.push(PartitionHealthIssue {
+                    topic: topic.name().to_string(),
+                    partition: partition.id(),
+                    leader,
+                    replicas,
+                    isr,
+                    offline,
+                    under_replicated,
+                    error,
+                });
+            }
+        }
+    }
+
+    issues.sort_by(|a, b| {
+        b.offline
+            .cmp(&a.offline)
+            .then(b.under_replicated.cmp(&a.under_replicated))
+            .then(a.topic.cmp(&b.topic))
+            .then(a.partition.cmp(&b.partition))
+    });
+    let issue_partition_count = issues.len();
+    let issue_partitions_truncated = issues.len() > MAX_ISSUE_PARTITIONS;
+    issues.truncate(MAX_ISSUE_PARTITIONS);
+
+    Ok(ClusterHealthData {
+        cluster_id: None,
+        brokers,
+        topic_count,
+        internal_topic_count,
+        partition_count,
+        healthy_partitions,
+        offline_partitions,
+        under_replicated_partitions,
+        issue_partition_count,
+        issue_partitions: issues,
+        issue_partitions_truncated,
+        simulated: false,
+        queried_at_ms: now_ms(),
+    })
+}
+
 fn topic_not_found(topic: &str) -> OperationError {
     OperationError::new(ErrorCode::TopicNotFound, format!("Topic 不存在：{topic}"))
 }
@@ -296,6 +438,14 @@ fn topic_error_code(code: RDKafkaErrorCode) -> ErrorCode {
             ErrorCode::TopicNotFound
         }
         RDKafkaErrorCode::TopicAlreadyExists => ErrorCode::TopicAlreadyExists,
+        RDKafkaErrorCode::TopicAuthorizationFailed
+        | RDKafkaErrorCode::ClusterAuthorizationFailed
+        | RDKafkaErrorCode::GroupAuthorizationFailed
+        | RDKafkaErrorCode::TransactionalIdAuthorizationFailed
+        | RDKafkaErrorCode::DelegationTokenAuthorizationFailed => ErrorCode::PermissionDenied,
+        RDKafkaErrorCode::InvalidConfig | RDKafkaErrorCode::InvalidRequest => {
+            ErrorCode::ConfigValidationFailed
+        }
         _ => ErrorCode::AdminFailed,
     }
 }
@@ -381,6 +531,10 @@ pub(crate) fn topic_detail_metadata(
         }
         return Err(topic_code_error("读取", topic, code, secrets));
     }
+    // 注意：librdkafka 0.40 的 rd_kafka_metadata_partition 只暴露
+    // id / err / leader / replicas / isrs；Metadata v5+ 协议中的 OfflineReplicas
+    // 字段在 librdkafka 解析时被忽略，无法获得真实 offline replica 列表。
+    // 因此这里不伪造 offline_replicas，前端只展示并识别真实字段可证明的状态。
     let mut partitions: Vec<PartitionInfo> = meta_topic
         .partitions()
         .iter()
@@ -497,13 +651,130 @@ pub(crate) async fn create_topic(
     topic_result_ok("创建", name, results, secrets)
 }
 
+pub(crate) struct TopicConfigUpdateOutcome {
+    pub applied: Vec<String>,
+    pub status: String,
+    pub verified: bool,
+    pub results: Vec<TopicConfigChangeResult>,
+}
+
+fn classify_config_error_code(code: RDKafkaErrorCode) -> Option<&'static str> {
+    match code {
+        RDKafkaErrorCode::TopicAuthorizationFailed
+        | RDKafkaErrorCode::ClusterAuthorizationFailed
+        | RDKafkaErrorCode::GroupAuthorizationFailed
+        | RDKafkaErrorCode::TransactionalIdAuthorizationFailed
+        | RDKafkaErrorCode::DelegationTokenAuthorizationFailed => Some("permission_denied"),
+        RDKafkaErrorCode::InvalidConfig | RDKafkaErrorCode::InvalidRequest => {
+            Some("validation_failed")
+        }
+        _ => None,
+    }
+}
+
+fn config_change_matches(change: &TopicConfigChange, entry: &TopicConfigItem) -> bool {
+    if entry.name != change.name.trim() {
+        return false;
+    }
+    match change.value.as_deref() {
+        None | Some("") => entry.source != "DYNAMIC_TOPIC",
+        Some(expected) => {
+            entry.source == "DYNAMIC_TOPIC"
+                && !entry.is_sensitive
+                && entry.value.as_deref() == Some(expected)
+        }
+    }
+}
+
+fn config_change_result(
+    change: &TopicConfigChange,
+    before: Option<&TopicConfigItem>,
+    after: Option<&TopicConfigItem>,
+    readback_ok: bool,
+) -> TopicConfigChangeResult {
+    let name = change.name.trim().to_string();
+    let is_sensitive = before.is_some_and(|entry| entry.is_sensitive)
+        || after.is_some_and(|entry| entry.is_sensitive);
+    let before_value = before
+        .filter(|entry| !entry.is_sensitive)
+        .and_then(|entry| entry.value.clone());
+    let after_value = after
+        .filter(|entry| !entry.is_sensitive)
+        .and_then(|entry| entry.value.clone());
+    let after_source = after.map(|entry| entry.source.clone());
+    let is_reset = matches!(change.value.as_deref(), None | Some(""));
+    let matched = after.is_some_and(|entry| config_change_matches(change, entry));
+    let message = if matched {
+        None
+    } else if !readback_ok || after.is_none() {
+        Some("写入请求已结束，但重新读取 Broker 配置失败，无法确认该项是否生效".to_string())
+    } else if is_reset {
+        Some("Broker 读回仍为 Topic 动态覆盖，恢复默认未生效".to_string())
+    } else if is_sensitive {
+        Some("敏感配置值不可读，无法通过读回校验确认生效".to_string())
+    } else if let Some(entry) = after {
+        if entry.source != "DYNAMIC_TOPIC" {
+            Some(format!(
+                "Broker 读回来源为 {}，未生效为 Topic 动态覆盖",
+                entry.source
+            ))
+        } else {
+            Some(format!(
+                "Broker 读回值与提交值不一致（当前：{}）",
+                entry.value.as_deref().unwrap_or("—")
+            ))
+        }
+    } else {
+        None
+    };
+    TopicConfigChangeResult {
+        name,
+        status: if matched { "applied" } else { "failed" }.to_string(),
+        message,
+        before: before_value,
+        after: after_value,
+        after_source,
+        verified: matched,
+        is_sensitive,
+    }
+}
+
+fn summarize_update_status(results: &[TopicConfigChangeResult]) -> &'static str {
+    if results.is_empty() {
+        return "failed";
+    }
+    let applied = results
+        .iter()
+        .filter(|result| result.status == "applied")
+        .count();
+    if applied == results.len() {
+        return "success";
+    }
+    if applied > 0 {
+        return "partial_failed";
+    }
+    if results
+        .iter()
+        .all(|result| result.status == "validation_failed")
+    {
+        return "validation_failed";
+    }
+    if results
+        .iter()
+        .all(|result| result.status == "permission_denied")
+    {
+        return "permission_denied";
+    }
+    "failed"
+}
+
 pub(crate) async fn alter_topic_configs(
     admin: &AdminClient<DefaultClientContext>,
     topic: &str,
     changes: &[TopicConfigChange],
     timeout_ms: u64,
     secrets: &SecretBundle,
-) -> Result<Vec<String>, OperationError> {
+) -> Result<TopicConfigUpdateOutcome, OperationError> {
     if changes.is_empty() {
         return Err(OperationError::new(
             ErrorCode::InvalidRequest,
@@ -511,8 +782,14 @@ pub(crate) async fn alter_topic_configs(
         ));
     }
     let current = describe_topic_configs(admin, topic, timeout_ms, secrets).await?;
+    let current_by_name: HashMap<String, TopicConfigItem> = current
+        .iter()
+        .cloned()
+        .map(|entry| (entry.name.clone(), entry))
+        .collect();
     // Kafka 旧版 AlterConfigs 是整资源替换：必须携带当前所有动态覆盖项，
     // 只把改动项叠加进去，否则未提交的动态配置会被重置为默认值。
+    // 敏感动态配置保持原有后端保护：不读取其值，也不在结果中回显。
     let mut desired: BTreeMap<String, String> = current
         .iter()
         .filter(|entry| {
@@ -522,7 +799,6 @@ pub(crate) async fn alter_topic_configs(
         .collect();
 
     let mut seen = HashSet::new();
-    let mut applied = Vec::new();
     for change in changes {
         let name = change.name.trim();
         if name.is_empty() {
@@ -545,7 +821,6 @@ pub(crate) async fn alter_topic_configs(
                 desired.insert(name.to_string(), value.to_string());
             }
         }
-        applied.push(name.to_string());
     }
 
     let mut alter = AlterConfig::new(ResourceSpecifier::Topic(topic));
@@ -559,24 +834,22 @@ pub(crate) async fn alter_topic_configs(
         .map_err(|err| admin_error("修改 Topic 配置失败", err, secrets))?;
     match results.into_iter().next() {
         Some(Ok(_)) => {
-            // AlterConfigs 成功与 DescribeConfigs 读回可能短暂不一致；等待读回
-            // 与预期一致后再返回，避免 UI 刷新后仍展示旧值。
+            // AlterConfigs 返回成功不代表最终配置已生效：重新 DescribeConfigs
+            // 读回 Broker 实际配置，并逐项对比预期（含恢复默认）后再返回结果。
             let deadline = Instant::now() + Duration::from_secs(2);
+            let mut latest: Option<Vec<TopicConfigItem>> = None;
             loop {
-                if let Ok(current) = describe_topic_configs(admin, topic, timeout_ms, secrets).await
+                if let Ok(readback) =
+                    describe_topic_configs(admin, topic, timeout_ms, secrets).await
                 {
-                    let current_dynamic: BTreeMap<String, String> = current
-                        .iter()
-                        .filter(|entry| {
-                            entry.source == "DYNAMIC_TOPIC"
-                                && !entry.is_read_only
-                                && !entry.is_sensitive
-                        })
-                        .filter_map(|entry| {
-                            entry.value.clone().map(|value| (entry.name.clone(), value))
-                        })
-                        .collect();
-                    if current_dynamic == desired {
+                    let all_match = changes.iter().all(|change| {
+                        readback
+                            .iter()
+                            .find(|entry| entry.name == change.name.trim())
+                            .is_some_and(|entry| config_change_matches(change, entry))
+                    });
+                    latest = Some(readback);
+                    if all_match {
                         break;
                     }
                 }
@@ -585,13 +858,69 @@ pub(crate) async fn alter_topic_configs(
                 }
                 tokio::time::sleep(Duration::from_millis(50)).await;
             }
-            Ok(applied)
+            let readback_ok = latest.is_some();
+            let readback = latest.unwrap_or_default();
+            let change_results: Vec<TopicConfigChangeResult> = changes
+                .iter()
+                .map(|change| {
+                    let name = change.name.trim();
+                    config_change_result(
+                        change,
+                        current_by_name.get(name),
+                        readback.iter().find(|entry| entry.name == name),
+                        readback_ok,
+                    )
+                })
+                .collect();
+            let applied: Vec<String> = change_results
+                .iter()
+                .filter(|result| result.status == "applied")
+                .map(|result| result.name.clone())
+                .collect();
+            let status = summarize_update_status(&change_results).to_string();
+            let verified = status == "success";
+            Ok(TopicConfigUpdateOutcome {
+                applied,
+                status,
+                verified,
+                results: change_results,
+            })
         }
         Some(Err((specifier, code))) => {
             let topic_name = match specifier {
                 OwnedResourceSpecifier::Topic(name) => name,
                 _ => topic.to_string(),
             };
+            if let Some(kind) = classify_config_error_code(code) {
+                let broker_error = redact_secrets(&code.to_string(), secrets);
+                let message = format!("修改 Topic「{topic_name}」配置失败：{broker_error}");
+                let change_results: Vec<TopicConfigChangeResult> = changes
+                    .iter()
+                    .map(|change| {
+                        let name = change.name.trim().to_string();
+                        let before = current_by_name.get(&name);
+                        TopicConfigChangeResult {
+                            name,
+                            status: kind.to_string(),
+                            message: Some(message.clone()),
+                            before: before
+                                .filter(|entry| !entry.is_sensitive)
+                                .and_then(|entry| entry.value.clone()),
+                            after: None,
+                            after_source: None,
+                            verified: false,
+                            is_sensitive: before.is_some_and(|entry| entry.is_sensitive),
+                        }
+                    })
+                    .collect();
+                let status = summarize_update_status(&change_results).to_string();
+                return Ok(TopicConfigUpdateOutcome {
+                    applied: Vec::new(),
+                    status,
+                    verified: false,
+                    results: change_results,
+                });
+            }
             Err(topic_code_error("修改配置", &topic_name, code, secrets))
         }
         None => Err(OperationError::new(
@@ -1272,4 +1601,148 @@ pub(crate) fn search_topic_messages(
         truncated,
         partitions,
     })
+}
+
+#[cfg(test)]
+mod config_update_tests {
+    use super::*;
+
+    fn item(name: &str, value: Option<&str>, source: &str, is_sensitive: bool) -> TopicConfigItem {
+        TopicConfigItem {
+            name: name.to_string(),
+            value: value.map(str::to_string),
+            source: source.to_string(),
+            is_read_only: false,
+            is_default: source == "DEFAULT",
+            is_sensitive,
+        }
+    }
+
+    #[test]
+    fn classify_permission_and_validation_errors() {
+        assert_eq!(
+            classify_config_error_code(RDKafkaErrorCode::TopicAuthorizationFailed),
+            Some("permission_denied")
+        );
+        assert_eq!(
+            classify_config_error_code(RDKafkaErrorCode::ClusterAuthorizationFailed),
+            Some("permission_denied")
+        );
+        assert_eq!(
+            classify_config_error_code(RDKafkaErrorCode::InvalidConfig),
+            Some("validation_failed")
+        );
+        assert_eq!(
+            classify_config_error_code(RDKafkaErrorCode::InvalidRequest),
+            Some("validation_failed")
+        );
+        assert_eq!(
+            classify_config_error_code(RDKafkaErrorCode::UnknownTopic),
+            None
+        );
+    }
+
+    #[test]
+    fn verify_set_and_reset_from_readback() {
+        let set = TopicConfigChange {
+            name: "retention.ms".to_string(),
+            value: Some("300000".to_string()),
+        };
+        assert!(config_change_matches(
+            &set,
+            &item("retention.ms", Some("300000"), "DYNAMIC_TOPIC", false)
+        ));
+        assert!(!config_change_matches(
+            &set,
+            &item("retention.ms", Some("300000"), "DEFAULT", false)
+        ));
+        assert!(!config_change_matches(
+            &set,
+            &item("retention.ms", Some("600000"), "DYNAMIC_TOPIC", false)
+        ));
+
+        let reset = TopicConfigChange {
+            name: "cleanup.policy".to_string(),
+            value: None,
+        };
+        assert!(config_change_matches(
+            &reset,
+            &item("cleanup.policy", Some("delete"), "DEFAULT", false)
+        ));
+        assert!(!config_change_matches(
+            &reset,
+            &item("cleanup.policy", Some("compact"), "DYNAMIC_TOPIC", false)
+        ));
+    }
+
+    #[test]
+    fn readback_result_redacts_sensitive_values() {
+        let change = TopicConfigChange {
+            name: "sensitive.config".to_string(),
+            value: Some("secret-new".to_string()),
+        };
+        let before = item("sensitive.config", None, "DYNAMIC_TOPIC", true);
+        let after = item("sensitive.config", None, "DYNAMIC_TOPIC", true);
+        let result = config_change_result(&change, Some(&before), Some(&after), true);
+        assert_eq!(result.status, "failed");
+        assert!(result.is_sensitive);
+        assert_eq!(result.before, None);
+        assert_eq!(result.after, None);
+        assert!(result
+            .message
+            .as_deref()
+            .unwrap_or("")
+            .contains("敏感配置值不可读"));
+    }
+
+    #[test]
+    fn summarize_success_partial_and_rejections() {
+        let applied = TopicConfigChangeResult {
+            name: "a".to_string(),
+            status: "applied".to_string(),
+            message: None,
+            before: None,
+            after: Some("1".to_string()),
+            after_source: Some("DYNAMIC_TOPIC".to_string()),
+            verified: true,
+            is_sensitive: false,
+        };
+        let failed = TopicConfigChangeResult {
+            name: "b".to_string(),
+            status: "failed".to_string(),
+            message: Some("未生效".to_string()),
+            before: None,
+            after: None,
+            after_source: None,
+            verified: false,
+            is_sensitive: false,
+        };
+        assert_eq!(
+            summarize_update_status(std::slice::from_ref(&applied)),
+            "success"
+        );
+        assert_eq!(
+            summarize_update_status(&[applied, failed]),
+            "partial_failed"
+        );
+        let validation = TopicConfigChangeResult {
+            name: "c".to_string(),
+            status: "validation_failed".to_string(),
+            message: Some("Invalid config".to_string()),
+            before: None,
+            after: None,
+            after_source: None,
+            verified: false,
+            is_sensitive: false,
+        };
+        assert_eq!(
+            summarize_update_status(std::slice::from_ref(&validation)),
+            "validation_failed"
+        );
+        let permission = TopicConfigChangeResult {
+            status: "permission_denied".to_string(),
+            ..validation
+        };
+        assert_eq!(summarize_update_status(&[permission]), "permission_denied");
+    }
 }

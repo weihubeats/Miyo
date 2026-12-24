@@ -1,13 +1,21 @@
 <script setup lang="ts">
-import { computed, nextTick, onMounted, onUnmounted, reactive, ref, watch, type Component } from 'vue'
+import {
+  computed,
+  nextTick,
+  onMounted,
+  onUnmounted,
+  ref,
+  watch,
+  type Component,
+} from 'vue'
 import PluginIcon from './components/PluginIcon.vue'
 import ConfirmDialog from './components/ConfirmDialog.vue'
 import OverviewSection from './sections/OverviewSection.vue'
 import ClustersSection from './sections/ClustersSection.vue'
 import TopicsSection from './sections/TopicsSection.vue'
-import ProduceSection from './sections/ProduceSection.vue'
-import ConsumeSection from './sections/ConsumeSection.vue'
+import WorkbenchSection from './sections/WorkbenchSection.vue'
 import GroupsSection from './sections/GroupsSection.vue'
+import BrokersSection from './sections/BrokersSection.vue'
 import SettingsSection from './sections/SettingsSection.vue'
 import { applyTheme, loadSettings, saveSettings, settings } from './settings'
 import {
@@ -18,7 +26,6 @@ import {
   connectionConfigs,
   connectionErrorCode,
   connectionErrorMessage,
-  connectionListError,
   connectionListLoading,
   disconnectConnection,
   loadConnections,
@@ -26,18 +33,32 @@ import {
   type ConnectionConfigView,
 } from './connections'
 import { sidecarHealth, sidecarHealthError, sidecarRuntime, startSidecarMonitor } from './sidecar'
-import { listTopics, type TopicSummary } from './topics'
+import { invalidateTopicListCache } from './topics'
+import { invalidateConsumerGroupListCache } from './groups'
+import { syncClusterSnapshot } from './clusterSnapshot'
 import {
-  groupStateClass,
-  groupStateLabel,
-  listConsumerGroups,
-  type ConsumerGroupSummary,
-} from './groups'
+  favoritesFor,
+  loadResourcePrefs,
+  recentGroupsFor,
+  recentTopicsFor,
+  recordRecentGroup,
+  recordRecentTopic,
+} from './resourcePrefs'
 import { stopConsume } from './consume'
 import { consumeStatus } from './consumeStatus'
 import { askConfirm, confirmRequest } from './confirm'
+import { loadActivity } from './activity'
+import { fuzzyScore } from './fuzzy'
 
-type WorkspaceId = 'overview' | 'topic' | 'produce' | 'consume' | 'groups' | 'clusters' | 'settings'
+type WorkspaceId =
+  | 'overview'
+  | 'topic'
+  | 'produce'
+  | 'consume'
+  | 'groups'
+  | 'brokers'
+  | 'clusters'
+  | 'settings'
 type IconName =
   | 'server'
   | 'list'
@@ -46,14 +67,15 @@ type IconName =
   | 'users'
   | 'settings'
   | 'info'
-  | 'panel'
   | 'search'
   | 'moon'
   | 'sun'
-  | 'command'
   | 'close'
-  | 'chevron'
   | 'refresh'
+  | 'stop'
+  | 'activity'
+  | 'layers'
+  | 'star'
 
 const WORKSPACE_ORDER: WorkspaceId[] = [
   'overview',
@@ -61,40 +83,41 @@ const WORKSPACE_ORDER: WorkspaceId[] = [
   'produce',
   'consume',
   'groups',
+  'brokers',
   'clusters',
   'settings',
 ]
 
+/** 顶部横向主导航；集群管理与插件设置收纳在「更多」菜单。 */
 const workspaceTabs: { id: WorkspaceId; label: string; icon: IconName }[] = [
-  { id: 'overview', label: '概览', icon: 'info' },
-  { id: 'topic', label: 'Topic', icon: 'list' },
+  { id: 'overview', label: '概览', icon: 'activity' },
+  { id: 'topic', label: 'Topics', icon: 'list' },
   { id: 'produce', label: '消息生产', icon: 'send' },
   { id: 'consume', label: '消息消费', icon: 'play' },
   { id: 'groups', label: 'Consumer Groups', icon: 'users' },
+  { id: 'brokers', label: 'Brokers', icon: 'server' },
 ]
 
 const workspace = ref<WorkspaceId>('overview')
-const sidebarCollapsed = ref(false)
-const mobileSidebarOpen = ref(false)
-const narrowQuery =
-  typeof window !== 'undefined' ? window.matchMedia('(max-width: 900px)') : null
-const isNarrow = ref(narrowQuery?.matches ?? false)
-const activeSidebarSections = reactive({ clusters: true, topics: true, groups: true })
+const splitMode = ref(false)
 
 const selectedTopic = ref('')
 const openTopics = ref<string[]>([])
+/** Topics 工作区列表态与详情态分离：主导航进入列表，点击行或标签进入详情。 */
+const topicListMode = ref(true)
 const selectedGroupId = ref('')
 
-const sidebarTopics = ref<TopicSummary[]>([])
-const sidebarGroups = ref<ConsumerGroupSummary[]>([])
-const sidebarTopicsLoading = ref(false)
-const sidebarGroupsLoading = ref(false)
-const sidebarTopicsError = ref('')
-const sidebarGroupsError = ref('')
-const sidebarTopicSearch = ref('')
-const sidebarGroupSearch = ref('')
-let sidebarTopicsSeq = 0
-let sidebarGroupsSeq = 0
+/** 从 Consumer Group 排障跳转到 Topic 消息 / 消费者视图时的聚焦上下文。 */
+interface TopicInsightFocus {
+  tab: 'consumers' | 'messages'
+  topic: string
+  partition?: number
+  offsetMode?: 'latest' | 'earliest' | 'offset'
+  startOffset?: number | null
+  seq: number
+}
+const topicInsightFocus = ref<TopicInsightFocus | null>(null)
+let insightSeq = 0
 
 const shellNotice = ref('')
 const shellError = ref('')
@@ -106,6 +129,8 @@ const paletteQuery = ref('')
 const paletteIndex = ref(0)
 const paletteInput = ref<HTMLInputElement | null>(null)
 const shortcutsOpen = ref(false)
+const moreMenuOpen = ref(false)
+const moreMenuEl = ref<HTMLElement | null>(null)
 
 const isMac =
   typeof navigator !== 'undefined' && /Mac|iPhone|iPad/i.test(navigator.platform || '')
@@ -171,31 +196,13 @@ const themeNextLabel = computed(() => {
   return next === 'system' ? '跟随系统' : next === 'dark' ? '深色' : '浅色'
 })
 
-const filteredSidebarTopics = computed(() => {
-  const query = sidebarTopicSearch.value.trim().toLowerCase()
-  return sidebarTopics.value
-    .filter((topic) => !topic.internal)
-    .filter((topic) => !query || topic.name.toLowerCase().includes(query))
-    .slice()
-    .sort((a, b) => a.name.localeCompare(b.name))
-})
-
-const filteredSidebarGroups = computed(() => {
-  const query = sidebarGroupSearch.value.trim().toLowerCase()
-  return sidebarGroups.value
-    .filter((group) => !query || group.group_id.toLowerCase().includes(query))
-    .slice()
-    .sort((a, b) => a.group_id.localeCompare(b.group_id))
-})
-
-const topicCount = computed(() => sidebarTopics.value.filter((topic) => !topic.internal).length)
-
 const workspaceComponents: Record<WorkspaceId, Component> = {
   overview: OverviewSection,
   topic: TopicsSection,
-  produce: ProduceSection,
-  consume: ConsumeSection,
+  produce: WorkbenchSection,
+  consume: WorkbenchSection,
   groups: GroupsSection,
+  brokers: BrokersSection,
   clusters: ClustersSection,
   settings: SettingsSection,
 }
@@ -209,22 +216,20 @@ const workspaceProps = computed<Record<string, unknown>>(() => {
         connection: activeConnection.value,
         connectionCount: connectionConfigs.value.length,
         connectedCount: connectedCount.value,
-        topicCount: topicCount.value,
-        groupCount: sidebarGroups.value.length,
-        topicsLoading: sidebarTopicsLoading.value,
-        groupsLoading: sidebarGroupsLoading.value,
         consume: consumeStatus,
-        sidecarLabel: sidecarTopStatus.value,
-        sidecarTone: sidecarTopTone.value,
+        selectedTopic: selectedTopic.value,
       }
     case 'topic':
-      return { workbench: true, selectedTopicName: selectedTopic.value }
+      return {
+        selectedTopicName: topicListMode.value ? '' : selectedTopic.value,
+        insightFocus: topicInsightFocus.value,
+      }
     case 'produce':
-      return { workbench: true, initialTopic: selectedTopic.value }
+      return { mode: splitMode.value ? 'split' : 'produce', initialTopic: selectedTopic.value }
     case 'consume':
-      return { workbench: true, initialTopic: selectedTopic.value }
+      return { mode: splitMode.value ? 'split' : 'consume', initialTopic: selectedTopic.value }
     case 'groups':
-      return { workbench: true, focusGroupId: selectedGroupId.value }
+      return { focusGroupId: selectedGroupId.value }
     default:
       return {}
   }
@@ -238,17 +243,11 @@ function setShellNotice(message: string): void {
   }, 4000)
 }
 
-function closeMobileSidebar(): void {
-  mobileSidebarOpen.value = false
-}
-
-function toggleSidebar(): void {
-  if (isNarrow.value) mobileSidebarOpen.value = !mobileSidebarOpen.value
-  else sidebarCollapsed.value = !sidebarCollapsed.value
-}
-
-function toggleSidebarSection(section: keyof typeof activeSidebarSections): void {
-  activeSidebarSections[section] = !activeSidebarSections[section]
+function toggleSplitMode(): void {
+  splitMode.value = !splitMode.value
+  if (splitMode.value && workspace.value !== 'produce' && workspace.value !== 'consume') {
+    workspace.value = 'produce'
+  }
 }
 
 function addOpenTopic(name: string): void {
@@ -259,18 +258,33 @@ function addOpenTopic(name: string): void {
   while (openTopics.value.length > 8) openTopics.value.shift()
 }
 
-function focusTopicTab(name: string): void {
-  selectedTopic.value = name
-  addOpenTopic(name)
+function showTopicList(): void {
+  splitMode.value = false
+  topicListMode.value = true
   workspace.value = 'topic'
-  closeMobileSidebar()
+  moreMenuOpen.value = false
 }
 
-function selectSidebarTopic(name: string): void {
+function focusTopicTab(name: string): void {
+  splitMode.value = false
+  topicListMode.value = false
   selectedTopic.value = name
   addOpenTopic(name)
+  recordRecentTopic(activeConnectionId.value, name)
   workspace.value = 'topic'
-  closeMobileSidebar()
+}
+
+function openTopicShortcut(
+  name: string,
+  target: 'topic' | 'produce' | 'consume' = 'topic',
+): void {
+  if (!name) return
+  splitMode.value = false
+  topicListMode.value = target !== 'topic'
+  selectedTopic.value = name
+  addOpenTopic(name)
+  recordRecentTopic(activeConnectionId.value, name)
+  workspace.value = target
 }
 
 function closeTopicTab(name: string): void {
@@ -280,118 +294,78 @@ function closeTopicTab(name: string): void {
   if (selectedTopic.value !== name) return
   const next = openTopics.value[Math.min(index, openTopics.value.length - 1)] ?? ''
   selectedTopic.value = next
+  if (!next) topicListMode.value = true
 }
 
-function selectSidebarGroup(groupId: string): void {
+/** 直达指定 Consumer Group（打开 Groups 工作区详情）。 */
+function openGroupWorkspace(groupId: string): void {
+  if (!groupId) return
+  splitMode.value = false
   selectedGroupId.value = groupId
+  recordRecentGroup(activeConnectionId.value, groupId)
   workspace.value = 'groups'
-  closeMobileSidebar()
+}
+
+/** 从 Consumer Group 的 Partition 排障入口跳转到 Topic 的消息 / 消费者视图。 */
+function openTopicInsight(
+  payload: Omit<TopicInsightFocus, 'seq'>,
+): void {
+  if (!payload.topic) return
+  splitMode.value = false
+  selectedTopic.value = payload.topic
+  addOpenTopic(payload.topic)
+  recordRecentTopic(activeConnectionId.value, payload.topic)
+  topicInsightFocus.value = { ...payload, seq: ++insightSeq }
+  topicListMode.value = false
+  workspace.value = 'topic'
+}
+
+function openTopicMessagesFromGroup(payload: {
+  topic: string
+  partition: number
+  offsetMode: 'latest' | 'earliest' | 'offset'
+  startOffset?: number | null
+}): void {
+  openTopicInsight({ tab: 'messages', ...payload })
+}
+
+function openTopicConsumersFromGroup(payload: { topic: string; partition: number }): void {
+  openTopicInsight({ tab: 'consumers', ...payload })
+}
+
+/** 从 Topic 消息详情复制或发起回放后，跳转到现有 Producer 工作台确认并发送。 */
+function openProducerWorkspace(): void {
+  workspace.value = 'produce'
 }
 
 function openWorkspace(id: WorkspaceId): void {
+  splitMode.value = false
   if (id === 'topic') {
-    if (!selectedTopic.value) {
-      const first = filteredSidebarTopics.value[0] ?? sidebarTopics.value.find((topic) => !topic.internal)
-      if (first) {
-        selectSidebarTopic(first.name)
-        return
-      }
-    } else {
-      addOpenTopic(selectedTopic.value)
-    }
+    topicListMode.value = true
+    if (selectedTopic.value) addOpenTopic(selectedTopic.value)
   }
-  if (id === 'groups' && !selectedGroupId.value) {
-    const firstGroup = filteredSidebarGroups.value[0] ?? sidebarGroups.value[0]
-    if (firstGroup) selectedGroupId.value = firstGroup.group_id
-  }
-  if (id === 'clusters' || id === 'settings') {
-    // These are secondary workspace pages; keep topic tabs unchanged.
+  if (id === 'groups') {
+    // 从顶部导航进入 Consumer Groups 时回到完整宽度的 Group 列表工作区。
+    selectedGroupId.value = ''
   }
   workspace.value = id
-  closeMobileSidebar()
+  moreMenuOpen.value = false
 }
 
 function handleTopicSelected(topic: string): void {
   if (!topic) {
-    if (!selectedTopic.value) return
-    const index = openTopics.value.indexOf(selectedTopic.value)
-    if (index >= 0) openTopics.value.splice(index, 1)
-    selectedTopic.value = openTopics.value[Math.min(index, openTopics.value.length - 1)] ?? ''
+    topicListMode.value = true
     return
   }
+  topicListMode.value = false
   selectedTopic.value = topic
   addOpenTopic(topic)
+  recordRecentTopic(activeConnectionId.value, topic)
 }
 
 function handleTopicChange(topic: string): void {
   if (!topic) return
   selectedTopic.value = topic
-}
-
-function reconcileTopicSelection(): void {
-  const names = new Set(
-    sidebarTopics.value.filter((topic) => !topic.internal).map((topic) => topic.name),
-  )
-  openTopics.value = openTopics.value.filter((name) => names.has(name))
-  if (selectedTopic.value && !names.has(selectedTopic.value)) selectedTopic.value = ''
-  if (!selectedTopic.value && workspace.value === 'topic' && openTopics.value.length) {
-    selectedTopic.value = openTopics.value[openTopics.value.length - 1]
-  }
-}
-
-function reconcileGroupSelection(): void {
-  const ids = new Set(sidebarGroups.value.map((group) => group.group_id))
-  if (selectedGroupId.value && !ids.has(selectedGroupId.value)) selectedGroupId.value = ''
-}
-
-async function loadSidebarTopics(): Promise<void> {
-  const connectionId = activeConnectionId.value
-  if (!connectionId || activeConnection.value?.runtime?.state !== 'connected') return
-  const seq = ++sidebarTopicsSeq
-  sidebarTopicsLoading.value = true
-  sidebarTopicsError.value = ''
-  try {
-    const data = await listTopics(connectionId)
-    if (seq !== sidebarTopicsSeq) return
-    sidebarTopics.value = Array.isArray(data) ? data : []
-    reconcileTopicSelection()
-  } catch (err) {
-    if (seq !== sidebarTopicsSeq) return
-    sidebarTopics.value = []
-    sidebarTopicsError.value = connectionErrorMessage(err)
-    reconcileTopicSelection()
-  } finally {
-    if (seq === sidebarTopicsSeq) sidebarTopicsLoading.value = false
-  }
-}
-
-async function loadSidebarGroups(): Promise<void> {
-  const connectionId = activeConnectionId.value
-  if (!connectionId || activeConnection.value?.runtime?.state !== 'connected') return
-  const seq = ++sidebarGroupsSeq
-  sidebarGroupsLoading.value = true
-  sidebarGroupsError.value = ''
-  try {
-    const data = await listConsumerGroups(connectionId)
-    if (seq !== sidebarGroupsSeq) return
-    sidebarGroups.value = Array.isArray(data.groups) ? data.groups : []
-    reconcileGroupSelection()
-  } catch (err) {
-    if (seq !== sidebarGroupsSeq) return
-    sidebarGroups.value = []
-    sidebarGroupsError.value = connectionErrorMessage(err)
-    reconcileGroupSelection()
-  } finally {
-    if (seq === sidebarGroupsSeq) sidebarGroupsLoading.value = false
-  }
-}
-
-async function refreshSidebarLists(): Promise<void> {
-  await loadConnections({ silent: true })
-  if (activeConnection.value?.runtime?.state === 'connected') {
-    void loadSidebarTopics()
-    void loadSidebarGroups()
-  }
 }
 
 async function stopConsumeForClusterSwitch(): Promise<void> {
@@ -401,6 +375,38 @@ async function stopConsumeForClusterSwitch(): Promise<void> {
     await stopConsume(taskId)
   } catch (err) {
     if (connectionErrorCode(err) !== 'TASK_NOT_FOUND') throw err
+  }
+}
+
+/** 顶部运行状态胶囊的安全停止：二次确认后调用现有 Consumer 停止接口。 */
+function requestStopActiveConsume(): void {
+  const taskId = consumeStatus.taskId
+  if (!consumeStatus.active || !taskId) return
+  askConfirm({
+    title: '停止当前消费任务',
+    message: `将停止 Topic「${consumeStatus.topic || '—'}」的调试消费任务，已接收 ${consumeStatus.consumed} 条。`,
+    detail: '调试 Consumer 不提交 Offset，不会影响业务 Consumer Group；任务停止后可在消费工作台重新启动。',
+    confirmLabel: '停止消费',
+    danger: true,
+    action: async () => {
+      await stopConsumeForClusterSwitch()
+      setShellNotice('已停止当前消费任务')
+    },
+  })
+}
+
+async function stopActiveConsume(): Promise<void> {
+  const taskId = consumeStatus.taskId
+  if (!consumeStatus.active || !taskId) return
+  try {
+    await stopConsume(taskId)
+    setShellNotice(`已停止消费任务：${consumeStatus.topic || taskId}`)
+  } catch (err) {
+    if (connectionErrorCode(err) === 'TASK_NOT_FOUND') {
+      setShellNotice('消费任务已结束')
+      return
+    }
+    shellError.value = `停止消费失败：${connectionErrorMessage(err)}`
   }
 }
 
@@ -435,10 +441,6 @@ function onTopClusterChange(event: Event): void {
   const target = event.target as HTMLSelectElement
   const connectionId = target.value
   target.value = activeConnectionId.value
-  requestClusterChange(connectionId)
-}
-
-function chooseSidebarCluster(connectionId: string): void {
   requestClusterChange(connectionId)
 }
 
@@ -505,16 +507,43 @@ function cycleTheme(): void {
   })
 }
 
+function toggleMoreMenu(): void {
+  moreMenuOpen.value = !moreMenuOpen.value
+}
+
+function onDocumentClick(event: MouseEvent): void {
+  if (!moreMenuOpen.value) return
+  if (moreMenuEl.value?.contains(event.target as Node)) return
+  moreMenuOpen.value = false
+}
+
 interface PaletteItem {
   id: string
   group: string
   label: string
   description: string
   icon: IconName
+  favorite: boolean
   run: () => void
+  runConsume?: () => void
+  runProduce?: () => void
 }
 
-const paletteItems = computed<PaletteItem[]>(() => {
+const PALETTE_LIMIT = 80
+const paletteListEl = ref<HTMLElement | null>(null)
+
+const favoriteTopicSet = computed(() => new Set(favoritesFor(activeConnectionId.value).topics))
+const favoriteGroupSet = computed(() => new Set(favoritesFor(activeConnectionId.value).groups))
+
+const paletteGroupRank: Record<string, number> = {
+  工作区: 0,
+  集群连接: 1,
+  '最近 Topic': 2,
+  '最近 Consumer Group': 3,
+}
+
+/** 快速跳转只依赖本地最近访问记录与集群配置，启动期不会加载全量 Topic / Group。 */
+const paletteBaseItems = computed<PaletteItem[]>(() => {
   const items: PaletteItem[] = []
   for (const tab of workspaceTabs) {
     items.push({
@@ -523,6 +552,7 @@ const paletteItems = computed<PaletteItem[]>(() => {
       label: tab.label,
       description: `切换到「${tab.label}」工作区`,
       icon: tab.icon,
+      favorite: false,
       run: () => openWorkspace(tab.id),
     })
   }
@@ -533,6 +563,7 @@ const paletteItems = computed<PaletteItem[]>(() => {
       label: 'Kafka 集群',
       description: '管理连接配置、连接与元数据',
       icon: 'server',
+      favorite: false,
       run: () => openWorkspace('clusters'),
     },
     {
@@ -541,6 +572,7 @@ const paletteItems = computed<PaletteItem[]>(() => {
       label: '插件设置',
       description: '主题、默认格式、消息上限与 Sidecar 自检',
       icon: 'settings',
+      favorite: false,
       run: () => openWorkspace('settings'),
     },
   )
@@ -551,39 +583,79 @@ const paletteItems = computed<PaletteItem[]>(() => {
       label: config.name,
       description: `${config.bootstrap_servers} · ${stateLabel(config.runtime?.state)}`,
       icon: 'server',
+      favorite: false,
       run: () => requestClusterChange(config.connection_id),
     })
   }
-  for (const topic of sidebarTopics.value.filter((item) => !item.internal)) {
+  const favoriteTopics = favoriteTopicSet.value
+  for (const name of recentTopicsFor(activeConnectionId.value)) {
+    const favorite = favoriteTopics.has(name)
     items.push({
-      id: `topic:${topic.name}`,
-      group: 'Topic',
-      label: topic.name,
-      description: `${topic.partitions} 分区 · RF ${topic.replication_factor}`,
+      id: `topic:${name}`,
+      group: '最近 Topic',
+      label: name,
+      description: favorite ? '最近访问 · 已收藏' : '最近访问的 Topic',
       icon: 'list',
-      run: () => selectSidebarTopic(topic.name),
+      favorite,
+      run: () => openTopicShortcut(name, 'topic'),
+      runConsume: () => openTopicShortcut(name, 'consume'),
+      runProduce: () => openTopicShortcut(name, 'produce'),
     })
   }
-  for (const group of sidebarGroups.value) {
+  const favoriteGroups = favoriteGroupSet.value
+  for (const groupId of recentGroupsFor(activeConnectionId.value)) {
     items.push({
-      id: `group:${group.group_id}`,
-      group: 'Consumer Group',
-      label: group.group_id,
-      description: `${groupStateLabel(group.state)} · ${group.group_type}`,
+      id: `group:${groupId}`,
+      group: '最近 Consumer Group',
+      label: groupId,
+      description: favoriteGroups.has(groupId) ? '最近访问 · 已收藏' : '最近访问的 Consumer Group',
       icon: 'users',
-      run: () => selectSidebarGroup(group.group_id),
+      favorite: favoriteGroups.has(groupId),
+      run: () => openGroupWorkspace(groupId),
     })
   }
+  return items
+})
+
+const paletteItems = computed<PaletteItem[]>(() => {
   const query = paletteQuery.value.trim().toLowerCase()
-  if (!query) return items
-  return items.filter((item) =>
-    `${item.group} ${item.label} ${item.description}`.toLowerCase().includes(query),
-  )
+  const base = paletteBaseItems.value
+  if (!query) {
+    return base
+      .slice()
+      .sort((a, b) => {
+        if (a.favorite !== b.favorite) return a.favorite ? -1 : 1
+        const rank = (paletteGroupRank[a.group] ?? 9) - (paletteGroupRank[b.group] ?? 9)
+        if (rank !== 0) return rank
+        return a.label.localeCompare(b.label)
+      })
+      .slice(0, PALETTE_LIMIT)
+  }
+  const matched: { item: PaletteItem; score: number }[] = []
+  for (const item of base) {
+    let score = fuzzyScore(item.label, query)
+    if (score < 0) {
+      const metaScore = fuzzyScore(`${item.group} ${item.description}`, query)
+      if (metaScore < 0) continue
+      score = metaScore * 0.45
+    }
+    matched.push({ item, score })
+  }
+  matched.sort((a, b) => {
+    if (a.item.favorite !== b.item.favorite) return a.item.favorite ? -1 : 1
+    if (b.score !== a.score) return b.score - a.score
+    if (a.item.label.length !== b.item.label.length) {
+      return a.item.label.length - b.item.label.length
+    }
+    return a.item.label.localeCompare(b.item.label)
+  })
+  return matched.slice(0, PALETTE_LIMIT).map((entry) => entry.item)
 })
 
 function openPalette(): void {
   if (confirmRequest.value) return
   shortcutsOpen.value = false
+  moreMenuOpen.value = false
   paletteOpen.value = true
   paletteQuery.value = ''
   paletteIndex.value = 0
@@ -598,9 +670,20 @@ function closePalette(): void {
   paletteQuery.value = ''
 }
 
-function runPaletteItem(item?: PaletteItem): void {
+function runPaletteItem(
+  item?: PaletteItem,
+  mode: 'default' | 'consume' | 'produce' = 'default',
+): void {
   if (!item) return
   closePalette()
+  if (mode === 'consume' && item.runConsume) {
+    item.runConsume()
+    return
+  }
+  if (mode === 'produce' && item.runProduce) {
+    item.runProduce()
+    return
+  }
   item.run()
 }
 
@@ -615,7 +698,11 @@ function onPaletteKeydown(event: KeyboardEvent): void {
     paletteIndex.value = (paletteIndex.value - 1 + paletteItems.value.length) % paletteItems.value.length
   } else if (event.key === 'Enter') {
     event.preventDefault()
-    runPaletteItem(paletteItems.value[paletteIndex.value])
+    const item = paletteItems.value[paletteIndex.value]
+    if (!item) return
+    if (event.metaKey || event.ctrlKey) runPaletteItem(item, 'consume')
+    else if (event.shiftKey) runPaletteItem(item, 'produce')
+    else runPaletteItem(item, 'default')
   } else if (event.key === 'Escape') {
     event.preventDefault()
     closePalette()
@@ -624,6 +711,13 @@ function onPaletteKeydown(event: KeyboardEvent): void {
 
 watch(paletteQuery, () => {
   paletteIndex.value = 0
+})
+
+watch(paletteIndex, (index) => {
+  void nextTick(() => {
+    const active = paletteListEl.value?.querySelector<HTMLElement>('.palette-item.active')
+    if (active && index >= 0) active.scrollIntoView({ block: 'nearest' })
+  })
 })
 
 function isTypingTarget(target: EventTarget | null): boolean {
@@ -653,7 +747,7 @@ function onGlobalKeydown(event: KeyboardEvent): void {
   }
   if (mod && event.key.toLowerCase() === 'b') {
     event.preventDefault()
-    toggleSidebar()
+    toggleMoreMenu()
     return
   }
   if (shortcutsOpen.value) {
@@ -663,12 +757,17 @@ function onGlobalKeydown(event: KeyboardEvent): void {
     }
     return
   }
+  if (moreMenuOpen.value && event.key === 'Escape') {
+    event.preventDefault()
+    moreMenuOpen.value = false
+    return
+  }
   if (!isTypingTarget(event.target) && event.key === '?') {
     event.preventDefault()
     shortcutsOpen.value = true
     return
   }
-  if (mod && /^[1-7]$/.test(event.key)) {
+  if (mod && /^[1-8]$/.test(event.key)) {
     const target = WORKSPACE_ORDER[Number(event.key) - 1]
     if (target) {
       event.preventDefault()
@@ -678,24 +777,26 @@ function onGlobalKeydown(event: KeyboardEvent): void {
 }
 
 const shortcuts = computed(() => [
-  { keys: [`${modKey} K`], label: '打开快速跳转（工作区 / 集群 / Topic / Consumer Group）' },
-  { keys: [`${modKey} B`], label: '折叠 / 展开左侧栏' },
+  { keys: [`${modKey} K`], label: '打开快速跳转（工作区 / 集群 / 最近 Topic / 最近 Consumer Group）' },
   {
-    keys: [`${modKey} 1 – ${modKey} 7`],
-    label: '切换工作区：概览 / Topic / 消息生产 / 消息消费 / Consumer Groups / 集群 / 设置',
+    keys: [`${modKey} Enter`],
+    label: '命令面板：直接进入所选最近 Topic 的消息消费页',
+  },
+  { keys: ['⇧ Enter'], label: '命令面板：直接进入所选最近 Topic 的消息生产页' },
+  { keys: [`${modKey} B`], label: '打开 / 关闭顶部「更多」菜单（集群管理与插件设置）' },
+  {
+    keys: [`${modKey} 1 – ${modKey} 8`],
+    label: '切换工作区：概览 / Topics / 消息生产 / 消息消费 / Consumer Groups / Brokers / 集群 / 设置',
   },
   { keys: ['?'], label: '显示本快捷键面板' },
   { keys: ['Esc'], label: '关闭弹窗、快速跳转或退出消息详情放大' },
 ])
 
-function onNarrowChange(event: MediaQueryListEvent): void {
-  isNarrow.value = event.matches
-  if (!event.matches) mobileSidebarOpen.value = false
-}
-
 onMounted(async () => {
-  narrowQuery?.addEventListener('change', onNarrowChange)
   window.addEventListener('keydown', onGlobalKeydown)
+  document.addEventListener('click', onDocumentClick)
+  void loadResourcePrefs()
+  void loadActivity()
   await loadSettings()
   applyTheme(settings.theme)
   void startSidecarMonitor()
@@ -703,8 +804,8 @@ onMounted(async () => {
 })
 
 onUnmounted(() => {
-  narrowQuery?.removeEventListener('change', onNarrowChange)
   window.removeEventListener('keydown', onGlobalKeydown)
+  document.removeEventListener('click', onDocumentClick)
   if (shellNoticeTimer) window.clearTimeout(shellNoticeTimer)
 })
 
@@ -720,38 +821,27 @@ watch(
       activeConnection.value?.runtime?.state,
       activeConnection.value?.runtime?.connected_at_ms,
     ] as const,
-  ([connectionId, state], previous) => {
+  ([connectionId, state, connectedAt], previous) => {
+    // 连接 / 重连 / 切换集群后失效列表短期缓存，确保各工作区共享同一轮新请求。
+    invalidateTopicListCache()
+    invalidateConsumerGroupListCache()
     const changed = !previous || previous[0] !== connectionId
     if (changed) {
       selectedTopic.value = ''
       openTopics.value = []
+      topicListMode.value = true
       selectedGroupId.value = ''
-      sidebarTopicSearch.value = ''
-      sidebarGroupSearch.value = ''
-      sidebarTopics.value = []
-      sidebarGroups.value = []
-      sidebarTopicsError.value = ''
-      sidebarGroupsError.value = ''
-      sidebarTopicsLoading.value = false
-      sidebarGroupsLoading.value = false
-      sidebarTopicsSeq += 1
-      sidebarGroupsSeq += 1
+      topicInsightFocus.value = null
     }
-    if (connectionId && state === 'connected') {
-      void loadSidebarTopics()
-      void loadSidebarGroups()
-    } else {
-      sidebarTopicsSeq += 1
-      sidebarGroupsSeq += 1
-      sidebarTopics.value = []
-      sidebarGroups.value = []
-      sidebarTopicsError.value = ''
-      sidebarGroupsError.value = ''
-      sidebarTopicsLoading.value = false
-      sidebarGroupsLoading.value = false
+    const connected = !!connectionId && state === 'connected'
+    // 仅同步一次轻量集群健康快照；Topic / Group 列表由各工作区按需加载。
+    syncClusterSnapshot(connectionId, connected, connectedAt ?? null)
+    if (!connected) {
       selectedTopic.value = ''
       openTopics.value = []
+      topicListMode.value = true
       selectedGroupId.value = ''
+      topicInsightFocus.value = null
     }
   },
   { immediate: true },
@@ -761,468 +851,274 @@ watch(
 <template>
   <div class="app-shell">
     <header class="topbar">
-      <div class="topbar-left">
-        <button
-          class="icon-btn"
-          type="button"
-          :aria-label="isNarrow ? '打开或关闭侧边栏' : sidebarCollapsed ? '展开侧边栏' : '折叠侧边栏'"
-          :title="`${modKey}+B`"
-          @click="toggleSidebar"
-        >
-          <PluginIcon name="panel" :size="17" />
-        </button>
-        <div class="brand">
-          <span class="brand-mark"><PluginIcon name="server" :size="17" /></span>
-          <span class="brand-name">Kafka 调试</span>
-          <span class="stage-badge">调试工作台</span>
-        </div>
-      </div>
-
-      <div class="topbar-center">
-        <label class="top-cluster-select">
-          <span class="top-label">集群</span>
-          <select
-            :value="activeConnectionId"
-            aria-label="切换 Kafka 集群"
-            :disabled="connectionListLoading"
-            @change="onTopClusterChange"
-          >
-            <option value="" disabled>选择集群</option>
-            <option
-              v-for="config in connectionConfigs"
-              :key="config.connection_id"
-              :value="config.connection_id"
-            >
-              {{ config.name }} · {{ stateLabel(config.runtime?.state) }}
-            </option>
-          </select>
-        </label>
-        <span
-          v-if="activeConnection"
-          class="top-cluster-state"
-          :class="`tone-${activeClusterTone}`"
-          :title="`当前集群：${activeConnection.name}`"
-        >
-          <span class="status-dot" aria-hidden="true"></span>
-          <span>{{ activeClusterLabel }}</span>
-        </span>
-      </div>
-
-      <div class="topbar-right">
-        <button
-          v-if="consumeStatus.active"
-          class="consume-pill"
-          :class="{ paused: consumeStatus.paused }"
-          type="button"
-          :title="`打开消息消费工作台：${consumeStatus.topic || '—'}`"
-          @click="openWorkspace('consume')"
-        >
-          <span class="status-dot" aria-hidden="true"></span>
-          <span class="consume-pill-text">
-            {{ consumeStateLabel(consumeStatus.state) }} · {{ consumeStatus.topic || '—' }} ·
-            {{ consumeStatus.consumed }} 条
-          </span>
-        </button>
-        <button
-          class="icon-btn compact-label"
-          type="button"
-          :aria-label="`主题：${themeLabel}`"
-          :title="`主题：${themeLabel}（点击切换为${themeNextLabel}）`"
-          @click="cycleTheme"
-        >
-          <PluginIcon :name="themeIcon" :size="16" />
-          <span class="theme-label">{{ themeLabel }}</span>
-        </button>
-        <button
-          class="palette-trigger"
-          type="button"
-          aria-label="打开快速跳转"
-          :title="`快速跳转（${modKey}+K）`"
-          @click="openPalette"
-        >
-          <PluginIcon name="search" :size="15" />
-          <kbd>{{ modKey }}K</kbd>
-        </button>
-        <div
-          class="top-status"
-          :class="`tone-${sidecarTopTone}`"
-          :title="sidecarTopStatus"
-          role="status"
-        >
-          <span class="status-dot" aria-hidden="true"></span>
-          <span class="sidecar-text">{{ sidecarTopStatus }}</span>
-        </div>
-      </div>
-    </header>
-
-    <div class="layout">
-      <div
-        v-if="isNarrow && mobileSidebarOpen"
-        class="sidebar-backdrop"
-        aria-hidden="true"
-        @click="closeMobileSidebar"
-      ></div>
-
-      <aside
-        class="sidebar"
-        :class="{
-          'sidebar-collapsed': !isNarrow && sidebarCollapsed,
-          'mobile-open': isNarrow && mobileSidebarOpen,
-        }"
-        aria-label="Kafka 工作台导航"
-      >
-        <div class="side-active" :class="`tone-${activeClusterTone}`">
-          <div class="side-active-head">
-            <span class="side-label">当前集群</span>
-            <span class="status-dot" aria-hidden="true"></span>
+      <div class="topbar-row">
+        <div class="topbar-left">
+          <div class="brand">
+            <span class="brand-mark"><PluginIcon name="layers" :size="17" /></span>
+            <span class="brand-name">Miyo Kafka</span>
+            <span class="stage-badge">调试工作台</span>
           </div>
-          <strong v-if="activeConnection">{{ activeConnection.name }}</strong>
-          <strong v-else>未选择集群</strong>
-          <p v-if="activeConnection">
-            {{ stateLabel(activeConnection.runtime?.state) }} · {{ activeConnection.bootstrap_servers }}
-          </p>
-          <p v-else>连接集群后显示 Topic 与 Consumer Groups</p>
+        </div>
+
+        <div class="topbar-center">
+          <label class="top-cluster-select">
+            <span class="top-label">集群</span>
+            <select
+              :value="activeConnectionId"
+              aria-label="切换 Kafka 集群"
+              :disabled="connectionListLoading"
+              @change="onTopClusterChange"
+            >
+              <option value="" disabled>选择集群</option>
+              <option
+                v-for="config in connectionConfigs"
+                :key="config.connection_id"
+                :value="config.connection_id"
+              >
+                {{ config.name }} · {{ stateLabel(config.runtime?.state) }}
+              </option>
+            </select>
+          </label>
+          <span
+            v-if="activeConnection"
+            class="top-cluster-state"
+            :class="`tone-${activeClusterTone}`"
+            :title="`当前集群：${activeConnection.name}`"
+          >
+            <span class="status-dot" aria-hidden="true"></span>
+            <span>{{ activeClusterLabel }}</span>
+          </span>
+        </div>
+
+        <div class="topbar-right">
           <button
             v-if="consumeStatus.active"
-            class="side-consume"
+            class="consume-pill"
+            :class="{ paused: consumeStatus.paused }"
             type="button"
+            :title="`打开消息消费工作台：${consumeStatus.topic || '—'}`"
             @click="openWorkspace('consume')"
           >
-            <span class="status-dot" :class="{ paused: consumeStatus.paused }" aria-hidden="true"></span>
-            <span>{{ consumeStateLabel(consumeStatus.state) }} · {{ consumeStatus.topic || '—' }}</span>
-            <span class="side-consume-count">{{ consumeStatus.consumed }} 条</span>
+            <span class="status-dot" aria-hidden="true"></span>
+            <span class="consume-pill-text">
+              {{ consumeStateLabel(consumeStatus.state) }} · {{ consumeStatus.topic || '—' }} ·
+              {{ consumeStatus.consumed }} 条
+            </span>
           </button>
-        </div>
-
-        <div class="side-scroll">
-          <section class="side-section">
-            <div class="side-section-head">
+          <button
+            v-if="consumeStatus.active"
+            class="icon-btn consume-stop"
+            type="button"
+            aria-label="停止当前消费任务"
+            title="安全停止当前消费任务"
+            @click.stop="requestStopActiveConsume"
+          >
+            <PluginIcon name="stop" :size="13" />
+          </button>
+          <button
+            class="icon-btn compact-label"
+            type="button"
+            :aria-label="`主题：${themeLabel}`"
+            :title="`主题：${themeLabel}（点击切换为${themeNextLabel}）`"
+            @click="cycleTheme"
+          >
+            <PluginIcon :name="themeIcon" :size="16" />
+            <span class="theme-label">{{ themeLabel }}</span>
+          </button>
+          <button
+            class="palette-trigger"
+            type="button"
+            aria-label="打开快速跳转"
+            :title="`快速跳转（${modKey}+K）`"
+            @click="openPalette"
+          >
+            <PluginIcon name="search" :size="15" />
+            <span class="palette-placeholder">快速跳转</span>
+            <kbd>{{ modKey }}K</kbd>
+          </button>
+          <div
+            class="top-status"
+            :class="`tone-${sidecarTopTone}`"
+            :title="sidecarTopStatus"
+            role="status"
+          >
+            <span class="status-dot" aria-hidden="true"></span>
+            <span class="sidecar-text">{{ sidecarTopStatus }}</span>
+          </div>
+          <div ref="moreMenuEl" class="more-wrap">
+            <button
+              class="icon-btn"
+              type="button"
+              aria-label="更多菜单"
+              aria-haspopup="menu"
+              :aria-expanded="moreMenuOpen"
+              title="集群管理与插件设置"
+              @click="toggleMoreMenu"
+            >
+              <PluginIcon name="more" :size="16" />
+            </button>
+            <div v-if="moreMenuOpen" class="more-menu menu-surface" role="menu" aria-label="更多菜单">
               <button
-                class="side-section-toggle"
+                class="more-item"
+                :class="{ active: workspace === 'clusters' }"
                 type="button"
-                :aria-expanded="activeSidebarSections.clusters"
-                @click="toggleSidebarSection('clusters')"
+                role="menuitem"
+                @click="openWorkspace('clusters')"
               >
-                <PluginIcon
-                  name="chevron"
-                  :size="12"
-                  class="chevron"
-                  :class="{ open: activeSidebarSections.clusters }"
-                />
+                <PluginIcon name="server" :size="15" />
                 <span>Kafka 集群</span>
-                <span class="side-count">{{ connectionConfigs.length }}</span>
               </button>
               <button
-                class="mini-icon-btn"
+                class="more-item"
+                :class="{ active: workspace === 'settings' }"
                 type="button"
-                aria-label="刷新集群连接"
-                title="刷新集群连接"
-                :disabled="connectionListLoading"
-                @click="void refreshSidebarLists()"
+                role="menuitem"
+                @click="openWorkspace('settings')"
               >
-                <PluginIcon name="refresh" :size="13" />
+                <PluginIcon name="settings" :size="15" />
+                <span>插件设置</span>
               </button>
-            </div>
-            <div v-if="activeSidebarSections.clusters" class="side-section-body">
-              <p v-if="connectionListError" class="side-error" role="alert">{{ connectionListError }}</p>
-              <p v-if="connectionListLoading && !connectionConfigs.length" class="side-hint">正在加载连接…</p>
-              <p v-else-if="!connectionConfigs.length" class="side-hint">还没有 Kafka 集群连接。</p>
-              <div v-else class="side-list cluster-list">
-                <div
-                  v-for="config in connectionConfigs"
-                  :key="config.connection_id"
-                  class="cluster-row"
-                  :class="{ active: config.connection_id === activeConnectionId }"
-                >
-                  <button
-                    class="cluster-row-main"
-                    type="button"
-                    :title="`${config.name} · ${stateLabel(config.runtime?.state)}`"
-                    @click="chooseSidebarCluster(config.connection_id)"
-                  >
-                    <span
-                      class="status-dot"
-                      :class="`tone-${stateTone(config.runtime?.state)}`"
-                      aria-hidden="true"
-                    ></span>
-                    <span class="cluster-row-text">
-                      <strong>{{ config.name }}</strong>
-                      <small>{{ stateLabel(config.runtime?.state) }} · {{ config.bootstrap_servers }}</small>
-                    </span>
-                  </button>
-                  <button
-                    class="cluster-row-action"
-                    type="button"
-                    :disabled="connectionActionBusy === config.connection_id"
-                    :title="config.runtime?.state === 'connected' ? '断开连接' : '连接集群'"
-                    @click="handleConnectionToggle(config)"
-                  >
-                    {{
-                      connectionActionBusy === config.connection_id
-                        ? '…'
-                        : config.runtime?.state === 'connected'
-                          ? '断开'
-                          : '连接'
-                    }}
-                  </button>
-                </div>
+              <div class="more-divider"></div>
+              <button
+                class="more-item"
+                type="button"
+                role="menuitem"
+                @click="shortcutsOpen = true; moreMenuOpen = false"
+              >
+                <PluginIcon name="info" :size="15" />
+                <span>键盘快捷键</span>
+              </button>
+              <div class="more-version">
+                <span>com.miyo.kafka</span>
+                <span>v0.1.2</span>
               </div>
             </div>
-          </section>
-
-          <section class="side-section">
-            <div class="side-section-head">
-              <button
-                class="side-section-toggle"
-                type="button"
-                :aria-expanded="activeSidebarSections.topics"
-                @click="toggleSidebarSection('topics')"
-              >
-                <PluginIcon
-                  name="chevron"
-                  :size="12"
-                  class="chevron"
-                  :class="{ open: activeSidebarSections.topics }"
-                />
-                <span>Topic 列表</span>
-                <span class="side-count">{{ topicCount }}</span>
-              </button>
-              <button
-                class="mini-icon-btn"
-                type="button"
-                aria-label="刷新 Topic 列表"
-                title="刷新 Topic 列表"
-                :disabled="!activeConnection || activeConnection.runtime?.state !== 'connected' || sidebarTopicsLoading"
-                @click="void loadSidebarTopics()"
-              >
-                <PluginIcon name="refresh" :size="13" />
-              </button>
-            </div>
-            <div v-if="activeSidebarSections.topics" class="side-section-body">
-              <template v-if="activeConnection?.runtime?.state === 'connected'">
-                <input
-                  v-model="sidebarTopicSearch"
-                  class="side-search"
-                  type="search"
-                  placeholder="筛选 Topic"
-                  aria-label="筛选 Topic"
-                />
-                <p v-if="sidebarTopicsLoading && !sidebarTopics.length" class="side-hint">
-                  正在读取 Topic…
-                </p>
-                <p v-else-if="sidebarTopicsError" class="side-error" role="alert">
-                  {{ sidebarTopicsError }}
-                </p>
-                <p v-else-if="!filteredSidebarTopics.length" class="side-hint">
-                  {{ sidebarTopics.length ? '没有匹配的 Topic' : '当前集群暂无 Topic' }}
-                </p>
-                <div v-else class="side-list topic-list">
-                  <button
-                    v-for="topic in filteredSidebarTopics"
-                    :key="topic.name"
-                    class="side-item"
-                    :class="{ active: selectedTopic === topic.name && workspace === 'topic' }"
-                    type="button"
-                    :title="topic.name"
-                    @click="selectSidebarTopic(topic.name)"
-                  >
-                    <PluginIcon name="list" :size="12" />
-                    <span class="side-item-label">{{ topic.name }}</span>
-                    <span class="side-item-meta">{{ topic.partitions }}</span>
-                  </button>
-                </div>
-              </template>
-              <p v-else class="side-hint">连接集群后在此显示 Topic 列表。</p>
-            </div>
-          </section>
-
-          <section class="side-section">
-            <div class="side-section-head">
-              <button
-                class="side-section-toggle"
-                type="button"
-                :aria-expanded="activeSidebarSections.groups"
-                @click="toggleSidebarSection('groups')"
-              >
-                <PluginIcon
-                  name="chevron"
-                  :size="12"
-                  class="chevron"
-                  :class="{ open: activeSidebarSections.groups }"
-                />
-                <span>Consumer Groups</span>
-                <span class="side-count">{{ sidebarGroups.length }}</span>
-              </button>
-              <button
-                class="mini-icon-btn"
-                type="button"
-                aria-label="刷新 Consumer Groups"
-                title="刷新 Consumer Groups"
-                :disabled="!activeConnection || activeConnection.runtime?.state !== 'connected' || sidebarGroupsLoading"
-                @click="void loadSidebarGroups()"
-              >
-                <PluginIcon name="refresh" :size="13" />
-              </button>
-            </div>
-            <div v-if="activeSidebarSections.groups" class="side-section-body">
-              <template v-if="activeConnection?.runtime?.state === 'connected'">
-                <input
-                  v-model="sidebarGroupSearch"
-                  class="side-search"
-                  type="search"
-                  placeholder="筛选 Group"
-                  aria-label="筛选 Consumer Group"
-                />
-                <p v-if="sidebarGroupsLoading && !sidebarGroups.length" class="side-hint">
-                  正在读取 Consumer Groups…
-                </p>
-                <p v-else-if="sidebarGroupsError" class="side-error" role="alert">
-                  {{ sidebarGroupsError }}
-                </p>
-                <p v-else-if="!filteredSidebarGroups.length" class="side-hint">
-                  {{ sidebarGroups.length ? '没有匹配的 Group' : '当前集群暂无 Consumer Group' }}
-                </p>
-                <div v-else class="side-list group-list">
-                  <button
-                    v-for="group in filteredSidebarGroups"
-                    :key="group.group_id"
-                    class="side-item group-item"
-                    :class="{ active: selectedGroupId === group.group_id && workspace === 'groups' }"
-                    type="button"
-                    :title="`${group.group_id} · ${groupStateLabel(group.state)}`"
-                    @click="selectSidebarGroup(group.group_id)"
-                  >
-                    <span class="group-dot" :class="groupStateClass(group.state)" aria-hidden="true"></span>
-                    <span class="side-item-label">{{ group.group_id }}</span>
-                    <span class="side-item-meta">{{ groupStateLabel(group.state).split('（')[0] }}</span>
-                  </button>
-                </div>
-              </template>
-              <p v-else class="side-hint">连接集群后在此显示 Consumer Groups。</p>
-            </div>
-          </section>
-        </div>
-
-        <nav class="sidebar-footer" aria-label="更多工作区">
-          <button
-            class="side-nav-btn"
-            :class="{ active: workspace === 'clusters' }"
-            type="button"
-            @click="openWorkspace('clusters')"
-          >
-            <PluginIcon name="server" :size="16" />
-            <span>Kafka 集群</span>
-          </button>
-          <button
-            class="side-nav-btn"
-            :class="{ active: workspace === 'settings' }"
-            type="button"
-            @click="openWorkspace('settings')"
-          >
-            <PluginIcon name="settings" :size="16" />
-            <span>插件设置</span>
-          </button>
-          <div class="side-version">
-            <span>com.miyo.kafka</span>
-            <span>v0.1.1</span>
           </div>
-        </nav>
-      </aside>
-
-      <main class="workspace">
-        <div v-if="shellError" class="shell-banner error" role="alert">
-          <span>{{ shellError }}</span>
-          <button type="button" class="shell-banner-close" aria-label="关闭错误提示" @click="shellError = ''">
-            <PluginIcon name="close" :size="13" />
-          </button>
         </div>
-        <div v-if="shellNotice" class="shell-banner ok" role="status">
-          <span>{{ shellNotice }}</span>
-          <button type="button" class="shell-banner-close" aria-label="关闭提示" @click="shellNotice = ''">
-            <PluginIcon name="close" :size="13" />
-          </button>
-        </div>
+      </div>
 
-        <div class="workspace-tabs" role="tablist" aria-label="工作区标签">
+      <nav class="main-nav" role="tablist" aria-label="主导航">
+        <button
+          v-for="tab in workspaceTabs"
+          :key="tab.id"
+          class="main-tab"
+          :class="{ active: workspace === tab.id }"
+          type="button"
+          role="tab"
+          :aria-selected="workspace === tab.id"
+          @click="openWorkspace(tab.id)"
+        >
+          <PluginIcon :name="tab.icon" :size="14" />
+          <span>{{ tab.label }}</span>
+          <span v-if="tab.id === 'consume' && consumeStatus.active" class="tab-badge" aria-hidden="true"></span>
+        </button>
+        <span class="nav-spacer"></span>
+        <button
+          v-if="workspace === 'clusters' || workspace === 'settings'"
+          class="main-tab context-tab active"
+          type="button"
+          @click="moreMenuOpen = !moreMenuOpen"
+        >
+          <PluginIcon :name="workspace === 'clusters' ? 'server' : 'settings'" :size="14" />
+          <span>{{ workspace === 'clusters' ? 'Kafka 集群' : '插件设置' }}</span>
+        </button>
+      </nav>
+    </header>
+
+    <main class="workspace">
+      <div v-if="shellError" class="shell-banner error" role="alert">
+        <span>{{ shellError }}</span>
+        <button type="button" class="shell-banner-close" aria-label="关闭错误提示" @click="shellError = ''">
+          <PluginIcon name="close" :size="13" />
+        </button>
+      </div>
+      <div v-if="shellNotice" class="shell-banner ok" role="status">
+        <span>{{ shellNotice }}</span>
+        <button type="button" class="shell-banner-close" aria-label="关闭提示" @click="shellNotice = ''">
+          <PluginIcon name="close" :size="13" />
+        </button>
+      </div>
+
+      <div v-if="workspace === 'topic' && openTopics.length" class="topic-tabs" role="tablist" aria-label="Topic 工作区标签">
+        <button
+          class="topic-tab-main topic-list-tab"
+          :class="{ active: topicListMode }"
+          type="button"
+          role="tab"
+          :aria-selected="topicListMode"
+          @click="showTopicList"
+        >
+          <PluginIcon name="list" :size="13" />
+          <span>Topic 列表</span>
+        </button>
+        <span class="topic-tabs-divider" aria-hidden="true"></span>
+        <div
+          v-for="name in openTopics"
+          :key="name"
+          class="topic-tab"
+          :class="{ active: !topicListMode && selectedTopic === name }"
+          role="presentation"
+        >
           <button
-            v-for="tab in workspaceTabs"
-            :key="tab.id"
-            class="workspace-tab"
-            :class="{ active: workspace === tab.id }"
+            class="topic-tab-main"
             type="button"
             role="tab"
-            :aria-selected="workspace === tab.id"
-            @click="openWorkspace(tab.id)"
+            :aria-selected="!topicListMode && selectedTopic === name"
+            :title="name"
+            @click="focusTopicTab(name)"
           >
-            <PluginIcon :name="tab.icon" :size="14" />
-            <span>{{ tab.label }}</span>
-            <span v-if="tab.id === 'consume' && consumeStatus.active" class="tab-badge" aria-hidden="true"></span>
+            {{ name }}
+          </button>
+          <button
+            class="topic-tab-close"
+            type="button"
+            :aria-label="`关闭 Topic ${name}`"
+            title="关闭标签"
+            @click="closeTopicTab(name)"
+          >
+            <PluginIcon name="close" :size="11" />
           </button>
         </div>
+      </div>
 
-        <div v-if="workspace === 'topic' && openTopics.length" class="topic-tabs" role="tablist" aria-label="已打开 Topic">
-          <span class="topic-tabs-label">已打开 Topic</span>
-          <div
-            v-for="name in openTopics"
-            :key="name"
-            class="topic-tab"
-            :class="{ active: selectedTopic === name }"
-            role="presentation"
-          >
-            <button
-              class="topic-tab-main"
-              type="button"
-              role="tab"
-              :aria-selected="selectedTopic === name"
-              :title="name"
-              @click="focusTopicTab(name)"
-            >
-              {{ name }}
-            </button>
-            <button
-              class="topic-tab-close"
-              type="button"
-              :aria-label="`关闭 Topic ${name}`"
-              title="关闭标签"
-              @click="closeTopicTab(name)"
-            >
-              <PluginIcon name="close" :size="11" />
-            </button>
-          </div>
-        </div>
-
-        <KeepAlive include="ProduceSection,ConsumeSection">
-          <component
-            :is="workspaceComponent"
-            v-bind="workspaceProps"
-            @open="openWorkspace"
-            @toggle-connection="handleConnectionToggle"
-            @select-topic="handleTopicSelected"
-            @topic-change="handleTopicChange"
-          />
-        </KeepAlive>
-      </main>
-    </div>
+      <KeepAlive include="WorkbenchSection">
+        <component
+          :is="workspaceComponent"
+          v-bind="workspaceProps"
+          @open="openWorkspace"
+          @toggle-connection="handleConnectionToggle"
+          @select-topic="handleTopicSelected"
+          @topic-change="handleTopicChange"
+          @open-topic="openTopicShortcut"
+          @open-group="openGroupWorkspace"
+          @open-topic-messages="openTopicMessagesFromGroup"
+          @open-topic-consumers="openTopicConsumersFromGroup"
+          @open-producer="openProducerWorkspace"
+          @stop-consume="stopActiveConsume"
+          @toggle-split="toggleSplitMode"
+        />
+      </KeepAlive>
+    </main>
 
     <ConfirmDialog />
 
     <Teleport to="body">
       <div v-if="paletteOpen" class="palette-backdrop" @click.self="closePalette">
-        <div class="palette-card" role="dialog" aria-modal="true" aria-label="快速跳转">
+        <div class="palette-card menu-surface" role="dialog" aria-modal="true" aria-label="快速跳转">
           <div class="palette-input-row">
             <PluginIcon name="search" :size="16" />
             <input
               ref="paletteInput"
               v-model="paletteQuery"
               type="text"
-              placeholder="跳转到工作区、集群、Topic 或 Consumer Group…"
+              placeholder="跳转到工作区、集群、最近 Topic 或 Consumer Group…"
               aria-label="快速跳转搜索"
               autocomplete="off"
               @keydown="onPaletteKeydown"
             />
             <kbd>Esc</kbd>
           </div>
-          <div class="palette-list" role="listbox" aria-label="快速跳转结果">
+          <div ref="paletteListEl" class="palette-list" role="listbox" aria-label="快速跳转结果">
             <p v-if="!paletteItems.length" class="palette-empty">没有匹配项</p>
             <button
               v-for="(item, index) in paletteItems"
@@ -1240,17 +1136,29 @@ watch(
                 <strong>{{ item.label }}</strong>
                 <small>{{ item.description }}</small>
               </span>
+              <PluginIcon
+                v-if="item.favorite"
+                name="star"
+                :size="12"
+                class="palette-item-fav"
+              />
               <span class="palette-item-group">{{ item.group }}</span>
             </button>
           </div>
-          <footer class="palette-foot">↑ ↓ 选择 · Enter 打开 · Esc 关闭</footer>
+          <footer class="palette-foot palette-foot-keys">
+            <span><kbd>↑</kbd> <kbd>↓</kbd> 选择</span>
+            <span><kbd>Enter</kbd> 工作区 / 最近 Topic / Group</span>
+            <span><kbd>{{ modKey }}</kbd> + <kbd>Enter</kbd> 消息消费</span>
+            <span><kbd>⇧</kbd> + <kbd>Enter</kbd> 消息生产</span>
+            <span><kbd>Esc</kbd> 关闭</span>
+          </footer>
         </div>
       </div>
     </Teleport>
 
     <Teleport to="body">
       <div v-if="shortcutsOpen" class="palette-backdrop" @click.self="shortcutsOpen = false">
-        <div class="shortcuts-card" role="dialog" aria-modal="true" aria-label="键盘快捷键">
+        <div class="shortcuts-card menu-surface" role="dialog" aria-modal="true" aria-label="键盘快捷键">
           <header class="shortcuts-head">
             <div>
               <h3>键盘快捷键</h3>
@@ -1290,15 +1198,18 @@ watch(
 }
 
 .topbar {
+  flex: 0 0 auto;
+  border-bottom: 1px solid var(--border);
+  background: var(--bg-panel);
+}
+
+.topbar-row {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 12px;
-  min-height: 50px;
-  padding: 0 14px;
-  flex: 0 0 auto;
-  border-bottom: 1px solid var(--border);
-  background: var(--bg-panel);
+  min-height: 52px;
+  padding: 0 18px;
 }
 
 .topbar-left,
@@ -1320,12 +1231,12 @@ watch(
 }
 
 .topbar-right {
-  flex: 0 1 auto;
+  /* 不压缩：子项均 flex:0 0 auto，容器变窄会导致相邻按钮互相覆盖 */
+  flex: 0 0 auto;
   justify-content: flex-end;
 }
 
 .icon-btn,
-.mini-icon-btn,
 .palette-trigger {
   display: inline-flex;
   align-items: center;
@@ -1341,6 +1252,8 @@ watch(
 }
 
 .icon-btn {
+  /* 覆盖全局 styles.css 的 width:24px：带文字的主题按钮需按内容伸展，否则被相邻按钮遮挡 */
+  width: auto;
   min-width: 32px;
   height: 32px;
   padding: 0 7px;
@@ -1351,7 +1264,6 @@ watch(
 }
 
 .icon-btn:hover,
-.mini-icon-btn:hover:not(:disabled),
 .palette-trigger:hover {
   color: var(--text-1);
   border-color: var(--border-strong);
@@ -1359,47 +1271,29 @@ watch(
 }
 
 .icon-btn:focus-visible,
-.mini-icon-btn:focus-visible,
 .palette-trigger:focus-visible,
-.workspace-tab:focus-visible,
+.main-tab:focus-visible,
 .topic-tab-main:focus-visible,
 .topic-tab-close:focus-visible,
-.side-section-toggle:focus-visible,
-.cluster-row-main:focus-visible,
-.cluster-row-action:focus-visible,
-.side-item:focus-visible,
-.side-nav-btn:focus-visible,
+.more-item:focus-visible,
 .shell-banner-close:focus-visible,
 .palette-item:focus-visible {
   outline: 2px solid var(--accent);
   outline-offset: 1px;
 }
 
-.mini-icon-btn {
-  width: 22px;
-  height: 22px;
-  padding: 0;
-  border-color: transparent;
-  background: transparent;
-}
-
-.mini-icon-btn:disabled {
-  opacity: 0.4;
-  cursor: not-allowed;
-}
-
 .brand {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 9px;
   min-width: 0;
 }
 
 .brand-mark {
   display: grid;
   place-items: center;
-  width: 28px;
-  height: 28px;
+  width: 29px;
+  height: 29px;
   flex: 0 0 auto;
   border-radius: var(--radius-md);
   color: var(--accent);
@@ -1407,8 +1301,9 @@ watch(
 }
 
 .brand-name {
-  font-size: 14px;
-  font-weight: 650;
+  font-size: 15px;
+  font-weight: 680;
+  letter-spacing: -0.01em;
   white-space: nowrap;
 }
 
@@ -1416,7 +1311,7 @@ watch(
   padding: 2px 7px;
   border: 1px solid var(--border);
   border-radius: var(--radius-pill);
-  color: var(--text-2);
+  color: var(--text-3);
   background: var(--bg-hover);
   font-size: 10.5px;
   white-space: nowrap;
@@ -1437,7 +1332,7 @@ watch(
 
 .top-cluster-select select {
   width: 100%;
-  max-width: 230px;
+  max-width: 240px;
   height: 30px;
   padding: 0 8px;
   border: 1px solid var(--border);
@@ -1498,16 +1393,12 @@ watch(
   background: var(--danger);
 }
 
-.status-dot.paused {
-  background: var(--warning);
-}
-
 .consume-pill {
   display: inline-flex;
   align-items: center;
   gap: 6px;
   min-width: 0;
-  max-width: 250px;
+  max-width: 240px;
   height: 30px;
   padding: 0 9px;
   border: 1px solid color-mix(in srgb, var(--success) 35%, transparent);
@@ -1535,15 +1426,27 @@ watch(
   white-space: nowrap;
 }
 
-.theme-label {
+.consume-stop {
+  color: var(--danger-fg);
+  border-color: var(--danger-border);
+  background: var(--danger-tint);
+}
+
+.consume-stop:hover {
+  color: var(--danger-fg);
+  border-color: var(--danger-fg);
+  background: color-mix(in srgb, var(--danger-fg) 14%, transparent);
+}
+
+.theme-label,
+.palette-placeholder {
   font-size: 11px;
   white-space: nowrap;
 }
 
 .palette-trigger {
   height: 30px;
-  padding: 0 8px;
-  border-radius: var(--radius-md);
+  padding: 0 9px;
   font-size: 11px;
 }
 
@@ -1562,7 +1465,7 @@ watch(
   display: flex;
   align-items: center;
   gap: 6px;
-  max-width: 240px;
+  max-width: 220px;
   color: var(--text-3);
   font-size: 11px;
   white-space: nowrap;
@@ -1589,395 +1492,31 @@ watch(
   text-overflow: ellipsis;
 }
 
-.layout {
+.more-wrap {
   position: relative;
-  display: flex;
-  flex: 1 1 auto;
-  min-height: 0;
-}
-
-.sidebar {
-  display: flex;
-  flex-direction: column;
-  width: 268px;
   flex: 0 0 auto;
-  min-height: 0;
-  padding: 10px 9px 8px;
-  border-right: 1px solid var(--border);
-  background: var(--bg-panel);
-  transition: width 0.16s ease, padding 0.16s ease;
 }
 
-.sidebar.sidebar-collapsed {
-  width: 0;
-  padding-left: 0;
-  padding-right: 0;
-  border-right-width: 0;
-  overflow: hidden;
-}
-
-.side-active {
-  flex: 0 0 auto;
-  margin-bottom: 8px;
-  padding: 9px 10px;
-  border: 1px solid var(--border);
-  border-radius: var(--radius-md);
-  background: var(--bg-app);
-}
-
-.side-active.tone-ok {
-  border-color: color-mix(in srgb, var(--success) 26%, var(--border));
-}
-
-.side-active.tone-error {
-  border-color: var(--danger-border);
-}
-
-.side-active-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  margin-bottom: 3px;
-}
-
-.side-label {
-  color: var(--text-3);
-  font-size: 10px;
-  letter-spacing: 0.02em;
-}
-
-.side-active strong {
-  display: block;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  color: var(--text-1);
-  font-size: 12.5px;
-  font-weight: 650;
-}
-
-.side-active p {
-  margin: 3px 0 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  display: -webkit-box;
-  -webkit-line-clamp: 2;
-  -webkit-box-orient: vertical;
-  color: var(--text-3);
-  font-size: 10.5px;
-  line-height: 1.45;
-  overflow-wrap: anywhere;
-}
-
-.side-consume {
-  display: flex;
-  align-items: center;
-  gap: 5px;
-  width: 100%;
-  margin-top: 7px;
-  padding: 4px 6px;
-  border: 1px solid color-mix(in srgb, var(--success) 30%, transparent);
-  border-radius: var(--radius-sm);
-  color: var(--text-2);
-  background: color-mix(in srgb, var(--success) 8%, transparent);
-  font: inherit;
-  font-size: 10.5px;
-  text-align: left;
-  cursor: pointer;
-}
-
-.side-consume > span:nth-child(2) {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.side-consume-count {
-  margin-left: auto;
-  color: var(--text-3);
-  white-space: nowrap;
-}
-
-.side-scroll {
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-  flex: 1 1 auto;
-  min-height: 0;
-  overflow-y: auto;
-  padding-right: 2px;
-}
-
-.side-section {
-  min-width: 0;
-}
-
-.side-section-head {
-  display: flex;
-  align-items: center;
-  gap: 4px;
-  margin-bottom: 4px;
-}
-
-.side-section-toggle {
-  display: flex;
-  align-items: center;
-  gap: 5px;
-  flex: 1 1 auto;
-  min-width: 0;
-  padding: 4px 4px;
-  border: 0;
-  border-radius: var(--radius-sm);
-  color: var(--text-2);
-  background: transparent;
-  font: inherit;
-  font-size: 11px;
-  font-weight: 650;
-  letter-spacing: 0.01em;
-  text-align: left;
-  cursor: pointer;
-}
-
-.side-section-toggle:hover {
-  color: var(--text-1);
-  background: var(--bg-hover);
-}
-
-.chevron {
-  transition: transform 0.15s ease;
-}
-
-.chevron.open {
-  transform: rotate(90deg);
-}
-
-.side-count {
-  margin-left: auto;
-  padding: 0 5px;
-  border-radius: var(--radius-pill);
-  color: var(--text-3);
-  background: var(--bg-hover);
-  font-size: 10px;
-  font-weight: 500;
-}
-
-.side-section-body {
-  display: flex;
-  flex-direction: column;
-  gap: 5px;
-  min-width: 0;
-}
-
-.side-search {
-  width: 100%;
-  height: 26px;
-  padding: 0 7px;
-  border: 1px solid var(--border);
-  border-radius: var(--radius-sm);
-  color: var(--text-1);
-  background: var(--bg-app);
-  font: inherit;
-  font-size: 11px;
-}
-
-.side-search:focus-visible {
-  outline: 2px solid var(--accent);
-  outline-offset: 0;
-}
-
-.side-hint,
-.side-error {
-  margin: 0;
-  padding: 4px 5px;
-  font-size: 10.5px;
-  line-height: 1.5;
-  overflow-wrap: anywhere;
-}
-
-.side-hint {
-  color: var(--text-3);
-}
-
-.side-error {
-  border: 1px solid var(--danger-border);
-  border-radius: var(--radius-sm);
-  color: var(--danger-fg);
-  background: var(--danger-tint);
-}
-
-.side-list {
+.more-menu {
+  position: absolute;
+  top: calc(100% + 6px);
+  right: 0;
+  z-index: 60;
   display: flex;
   flex-direction: column;
   gap: 2px;
-  overflow-y: auto;
-  padding-right: 1px;
-}
-
-.topic-list,
-.group-list {
-  max-height: 176px;
-}
-
-.cluster-list {
-  max-height: 196px;
-}
-
-.cluster-row {
-  display: flex;
-  align-items: stretch;
-  gap: 3px;
-  min-width: 0;
-  border: 1px solid transparent;
-  border-radius: var(--radius-md);
-}
-
-.cluster-row:hover {
-  background: var(--bg-hover);
-}
-
-.cluster-row.active {
-  border-color: color-mix(in srgb, var(--accent) 28%, transparent);
-  background: var(--accent-tint);
-}
-
-.cluster-row-main {
-  display: flex;
-  align-items: center;
-  gap: 7px;
-  flex: 1 1 auto;
-  min-width: 0;
-  padding: 6px 7px;
-  border: 0;
-  border-radius: var(--radius-md);
-  color: var(--text-2);
-  background: transparent;
-  font: inherit;
-  text-align: left;
-  cursor: pointer;
-}
-
-.cluster-row-text {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  min-width: 0;
-}
-
-.cluster-row-text strong {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  color: var(--text-1);
-  font-size: 11.5px;
-  font-weight: 600;
-}
-
-.cluster-row-text small {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  color: var(--text-3);
-  font-size: 9.5px;
-}
-
-.cluster-row-action {
-  flex: 0 0 auto;
-  align-self: center;
-  padding: 3px 6px;
-  border: 1px solid var(--border);
-  border-radius: var(--radius-sm);
-  color: var(--text-2);
+  min-width: 182px;
+  padding: 6px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-lg);
   background: var(--bg-panel);
-  font: inherit;
-  font-size: 10px;
-  cursor: pointer;
+  box-shadow: var(--shadow-menu);
 }
 
-.cluster-row-action:hover:not(:disabled) {
-  color: var(--text-1);
-  border-color: var(--border-strong);
-  background: var(--bg-hover);
-}
-
-.cluster-row-action:disabled {
-  opacity: 0.5;
-  cursor: wait;
-}
-
-.side-item {
+.more-item {
   display: flex;
   align-items: center;
-  gap: 6px;
-  width: 100%;
-  min-width: 0;
-  padding: 5px 7px;
-  border: 1px solid transparent;
-  border-radius: var(--radius-sm);
-  color: var(--text-2);
-  background: transparent;
-  font: inherit;
-  font-size: 11px;
-  text-align: left;
-  cursor: pointer;
-}
-
-.side-item:hover {
-  color: var(--text-1);
-  background: var(--bg-hover);
-}
-
-.side-item.active {
-  color: var(--accent);
-  border-color: color-mix(in srgb, var(--accent) 26%, transparent);
-  background: var(--accent-tint);
-}
-
-.side-item-label {
-  flex: 1 1 auto;
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.side-item-meta {
-  flex: 0 0 auto;
-  max-width: 76px;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  color: var(--text-3);
-  font-size: 9.5px;
-}
-
-.group-item {
-  padding-left: 6px;
-}
-
-.group-dot {
-  width: 6px;
-  height: 6px;
-  flex: 0 0 auto;
-  border-radius: 50%;
-  background: var(--text-3);
-}
-
-.group-dot.ok {
-  background: var(--success);
-}
-
-.group-dot.warn {
-  background: var(--warning);
-}
-
-.group-dot.error {
-  background: var(--danger);
-}
-
-.side-nav-btn {
-  display: flex;
-  align-items: center;
-  gap: 8px;
+  gap: 9px;
   width: 100%;
   padding: 7px 9px;
   border: 1px solid transparent;
@@ -1990,41 +1529,89 @@ watch(
   cursor: pointer;
 }
 
-.side-nav-btn:hover {
+.more-item:hover,
+.more-item.active {
+  color: var(--text-1);
+  border-color: color-mix(in srgb, var(--accent) 22%, transparent);
+  background: var(--accent-tint);
+}
+
+.more-divider {
+  height: 1px;
+  margin: 4px 2px;
+  background: var(--border);
+}
+
+.more-version {
+  display: flex;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 4px 9px 2px;
+  color: var(--text-3);
+  font-size: 9.5px;
+}
+
+.main-nav {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 42px;
+  padding: 0 14px;
+  border-top: 1px solid var(--border);
+  background: var(--bg-panel);
+  overflow-x: auto;
+}
+
+.main-tab {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex: 0 0 auto;
+  height: 30px;
+  padding: 0 12px;
+  border: 1px solid transparent;
+  border-radius: var(--radius-md);
+  color: var(--text-2);
+  background: transparent;
+  font: inherit;
+  font-size: 12px;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.main-tab:hover {
   color: var(--text-1);
   background: var(--bg-hover);
 }
 
-.side-nav-btn.active {
+.main-tab.active {
   color: var(--accent);
   border-color: color-mix(in srgb, var(--accent) 28%, transparent);
   background: var(--accent-tint);
+  font-weight: 600;
 }
 
-.sidebar-footer {
-  display: flex;
-  flex-direction: column;
-  gap: 3px;
-  flex: 0 0 auto;
-  margin-top: 8px;
-  padding-top: 8px;
-  border-top: 1px solid var(--border);
+.nav-spacer {
+  flex: 1 1 auto;
 }
 
-.side-version {
-  display: flex;
-  justify-content: space-between;
-  gap: 8px;
-  padding: 5px 8px 0;
+.context-tab {
   color: var(--text-3);
-  font-size: 9.5px;
+  font-size: 11px;
+}
+
+.tab-badge {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--success);
 }
 
 .workspace {
   flex: 1 1 auto;
   min-width: 0;
   overflow: auto;
-  padding: 14px 20px 28px;
+  padding: 18px 24px 32px;
 }
 
 .shell-banner {
@@ -2068,62 +1655,41 @@ watch(
   cursor: pointer;
 }
 
-.workspace-tabs {
-  display: flex;
-  align-items: center;
-  gap: 4px;
-  margin: 0 0 12px;
-  padding-bottom: 8px;
-  border-bottom: 1px solid var(--border);
-  overflow-x: auto;
-}
-
-.workspace-tab {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  flex: 0 0 auto;
-  padding: 6px 10px;
-  border: 1px solid transparent;
-  border-radius: var(--radius-md);
-  color: var(--text-2);
-  background: transparent;
-  font: inherit;
-  font-size: 12px;
-  cursor: pointer;
-}
-
-.workspace-tab:hover {
-  color: var(--text-1);
-  background: var(--bg-hover);
-}
-
-.workspace-tab.active {
-  color: var(--accent);
-  border-color: color-mix(in srgb, var(--accent) 28%, transparent);
-  background: var(--accent-tint);
-  font-weight: 600;
-}
-
-.tab-badge {
-  width: 6px;
-  height: 6px;
-  border-radius: 50%;
-  background: var(--success);
-}
-
 .topic-tabs {
   display: flex;
   align-items: center;
   flex-wrap: wrap;
   gap: 5px;
-  margin: -2px 0 12px;
+  margin: 0 0 12px;
 }
 
 .topic-tabs-label {
   margin-right: 2px;
   color: var(--text-3);
   font-size: 10.5px;
+}
+
+.topic-tabs-divider {
+  width: 1px;
+  height: 16px;
+  margin: 0 2px;
+  background: var(--border);
+}
+
+.topic-list-tab {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--bg-panel);
+}
+
+.topic-list-tab.active {
+  border-color: color-mix(in srgb, var(--accent) 40%, transparent);
+  color: var(--accent);
+  background: var(--accent-tint);
+  font-weight: 600;
 }
 
 .topic-tab {
@@ -2177,13 +1743,6 @@ watch(
 .topic-tab-close:hover {
   color: var(--danger-fg);
   background: var(--danger-tint);
-}
-
-.sidebar-backdrop {
-  position: absolute;
-  inset: 0;
-  z-index: 45;
-  background: rgba(4, 5, 12, 0.5);
 }
 
 .palette-backdrop {
@@ -2312,6 +1871,29 @@ watch(
   font-size: 10.5px;
 }
 
+.palette-foot-keys {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+}
+
+.palette-foot-keys kbd {
+  padding: 1px 5px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  color: var(--text-2);
+  background: var(--bg-panel);
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 9.5px;
+}
+
+.palette-item-fav {
+  flex: 0 0 auto;
+  color: var(--warning);
+  fill: currentColor;
+}
+
 .shortcuts-card {
   max-height: none;
   padding: 15px 16px;
@@ -2377,6 +1959,7 @@ watch(
 @media (max-width: 1180px) {
   .stage-badge,
   .theme-label,
+  .palette-placeholder,
   .sidecar-text {
     display: none;
   }
@@ -2386,49 +1969,11 @@ watch(
   }
 }
 
-@media (max-width: 900px) {
-  .sidebar {
-    position: absolute;
-    top: 0;
-    bottom: 0;
-    left: 0;
-    z-index: 50;
-    width: 286px;
-    max-width: 86vw;
-    transform: translateX(-102%);
-    transition: transform 0.18s ease;
-    box-shadow: 18px 0 50px rgba(0, 0, 0, 0.3);
-  }
-
-  .sidebar.mobile-open {
-    transform: translateX(0);
-  }
-
-  .sidebar.sidebar-collapsed {
-    width: 286px;
-    padding: 10px 9px 8px;
-    border-right-width: 1px;
-    overflow: visible;
-  }
-
-  .topbar-center {
-    justify-content: flex-start;
-  }
-
-  .top-cluster-select select {
-    max-width: 190px;
-  }
-
-  .workspace {
-    padding: 12px 14px 24px;
-  }
-}
-
-@media (max-width: 640px) {
-  .topbar {
+@media (max-width: 720px) {
+  .topbar-row {
     flex-wrap: wrap;
     gap: 6px;
-    padding: 7px 10px;
+    padding: 7px 12px;
   }
 
   .topbar-left {
@@ -2442,6 +1987,7 @@ watch(
   .topbar-center {
     order: 3;
     flex-basis: 100%;
+    justify-content: flex-start;
   }
 
   .top-cluster-select {
@@ -2452,10 +1998,6 @@ watch(
     max-width: none;
   }
 
-  .brand-name {
-    font-size: 13px;
-  }
-
   .top-label {
     display: none;
   }
@@ -2464,12 +2006,8 @@ watch(
     max-width: 140px;
   }
 
-  .workspace-tabs {
-    margin-bottom: 10px;
-  }
-
-  .topic-tab {
-    max-width: 200px;
+  .workspace {
+    padding: 12px 14px 24px;
   }
 }
 </style>

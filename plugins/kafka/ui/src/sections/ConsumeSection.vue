@@ -1,7 +1,9 @@
 <script setup lang="ts">
 import { computed, nextTick, onMounted, onUnmounted, reactive, ref, watch } from 'vue'
 import EmptyPanel from '../components/EmptyPanel.vue'
+import PluginIcon from '../components/PluginIcon.vue'
 import SectionHeader from '../components/SectionHeader.vue'
+import TopicPicker from '../components/TopicPicker.vue'
 import {
   activeConnection,
   activeConnectionId,
@@ -26,15 +28,20 @@ import {
 } from '../consume'
 import { subscribeHostEvent } from '../rpc'
 import { consumeStatus } from '../consumeStatus'
+import { upsertConsumeActivity } from '../activity'
 import { listTopics, type TopicSummary } from '../topics'
+import { splitLink, type ProducedSignal } from '../splitLink'
 
 const props = defineProps<{
   workbench?: boolean
   initialTopic?: string
+  splitPane?: boolean
+  paneVisible?: boolean
 }>()
 
 const emit = defineEmits<{
   (event: 'topic-change', topic: string): void
+  (event: 'toggle-split'): void
 }>()
 
 defineOptions({ name: 'ConsumeSection' })
@@ -111,6 +118,10 @@ const detailExpanded = ref(false)
 const listEl = ref<HTMLElement | null>(null)
 const scrollTop = ref(0)
 const viewportHeight = ref(480)
+const highlightedMessageKey = ref('')
+const highlightedProducedAt = ref<number | null>(null)
+let pendingProducedSignal: ProducedSignal | null = null
+let highlightTimer: number | undefined
 
 let topicsSeq = 0
 let noticeTimer: number | undefined
@@ -402,6 +413,7 @@ function resetSessionDisplay(): void {
   batchCount.value = 0
   elapsedMs.value = 0
   finishReason.value = ''
+  clearProducedHighlight()
 }
 
 function addMessages(incoming: ConsumeMessage[]): void {
@@ -419,6 +431,78 @@ function addMessages(incoming: ConsumeMessage[]): void {
 function selectMessage(message: ConsumeMessage): void {
   selectedMessage.value = message
   detailView.value = parseJsonValue(message.value).ok ? 'json' : 'raw'
+}
+
+function messageIdentity(message: ConsumeMessage): string {
+  return `${message.partition}:${message.offset}`
+}
+
+function isHighlightedMessage(message: ConsumeMessage): boolean {
+  return !!highlightedMessageKey.value && messageIdentity(message) === highlightedMessageKey.value
+}
+
+function clearProducedHighlight(): void {
+  highlightedMessageKey.value = ''
+  highlightedProducedAt.value = null
+  pendingProducedSignal = null
+  if (highlightTimer) {
+    window.clearTimeout(highlightTimer)
+    highlightTimer = undefined
+  }
+}
+
+function findProducedMatch(signal: ProducedSignal): ConsumeMessage | null {
+  const list = messages.value
+  for (let index = list.length - 1; index >= 0; index -= 1) {
+    const message = list[index]
+    const topic = message.topic ?? form.topic
+    if (signal.topic && topic && topic !== signal.topic) continue
+    if (
+      signal.partition !== null &&
+      signal.offset !== null &&
+      message.partition === signal.partition &&
+      message.offset === signal.offset
+    ) {
+      return message
+    }
+    const messageTimestamp = typeof message.timestamp_ms === 'number' ? message.timestamp_ms : null
+    if (
+      signal.key &&
+      message.key === signal.key &&
+      (messageTimestamp === null || Math.abs(messageTimestamp - signal.timestampMs) <= 60_000)
+    ) {
+      return message
+    }
+    if (
+      messageTimestamp !== null &&
+      Math.abs(messageTimestamp - signal.timestampMs) <= 5_000
+    ) {
+      return message
+    }
+  }
+  return null
+}
+
+function applyProducedSignal(signal: ProducedSignal): void {
+  const match = findProducedMatch(signal)
+  if (!match) return
+  pendingProducedSignal = null
+  highlightedMessageKey.value = messageIdentity(match)
+  highlightedProducedAt.value = signal.timestampMs
+  const index = filteredMessages.value.indexOf(match)
+  if (index >= 0) {
+    const targetTop = Math.max(0, index * ROW_HEIGHT - ROW_HEIGHT * 2)
+    if (listEl.value) {
+      listEl.value.scrollTop = targetTop
+      scrollTop.value = targetTop
+    }
+  }
+  selectMessage(match)
+  if (highlightTimer) window.clearTimeout(highlightTimer)
+  highlightTimer = window.setTimeout(() => {
+    highlightedMessageKey.value = ''
+    highlightedProducedAt.value = null
+  }, 8000)
 }
 
 function processTaskEvent(event: string, payload: Record<string, unknown>): void {
@@ -681,14 +765,14 @@ function resetClusterState(): void {
   resetSessionDisplay()
 }
 
-async function loadTopicsForConnection(): Promise<void> {
+async function loadTopicsForConnection(force = false): Promise<void> {
   if (!isConnected.value || !activeConnectionId.value) return
   const connectionId = activeConnectionId.value
   const seq = ++topicsSeq
   topicsLoading.value = true
   topicsError.value = ''
   try {
-    const data = await listTopics(connectionId)
+    const data = await listTopics(connectionId, { force })
     if (seq !== topicsSeq) return
     topicOptions.value = data
     const usable = data.filter((topic) => !topic.internal)
@@ -719,7 +803,7 @@ async function loadTopicsForConnection(): Promise<void> {
 async function refreshConnectionAndTopics(): Promise<void> {
   if (isTaskActive.value) return
   await loadConnections({ silent: true })
-  if (isConnected.value) await loadTopicsForConnection()
+  if (isConnected.value) await loadTopicsForConnection(true)
 }
 
 watch(
@@ -884,6 +968,35 @@ watch(
   },
 )
 
+watch(
+  () => splitLink.lastProduced?.token,
+  () => {
+    const signal = splitLink.lastProduced
+    if (!signal) return
+    pendingProducedSignal = signal
+    applyProducedSignal(signal)
+  },
+)
+
+watch(
+  () => {
+    const list = messages.value
+    const last = list[list.length - 1]
+    return last ? messageIdentity(last) : ''
+  },
+  () => {
+    if (!pendingProducedSignal) return
+    applyProducedSignal(pendingProducedSignal)
+  },
+)
+
+watch(
+  () => props.paneVisible,
+  (visible) => {
+    if (visible !== false) void nextTick(updateViewportHeight)
+  },
+)
+
 watch(selectedMessage, (message) => {
   if (!message) detailExpanded.value = false
 })
@@ -912,6 +1025,18 @@ watch(
     consumeStatus.error = consumeError.value
     consumeStatus.active = isTaskActive.value
     consumeStatus.paused = consumeState.value === 'paused'
+    if (consumeStatus.taskId) {
+      upsertConsumeActivity(activeConnectionId.value, {
+        taskId: consumeStatus.taskId,
+        state: consumeStatus.state,
+        topic: consumeStatus.topic,
+        offsetMode: consumeStatus.offsetMode,
+        groupId: consumeStatus.groupId,
+        consumed: consumeStatus.consumed,
+        elapsedMs: consumeStatus.elapsedMs,
+        error: consumeStatus.error,
+      })
+    }
   },
   { immediate: true },
 )
@@ -941,6 +1066,7 @@ onMounted(async () => {
 onUnmounted(() => {
   disposed = true
   if (noticeTimer) window.clearTimeout(noticeTimer)
+  if (highlightTimer) window.clearTimeout(highlightTimer)
   window.removeEventListener('resize', updateViewportHeight)
   window.removeEventListener('keydown', onKeydown)
   unsubscribeEvents?.()
@@ -951,11 +1077,25 @@ onUnmounted(() => {
 </script>
 
 <template>
-  <section class="consume">
+  <section class="consume" :class="{ 'split-pane': splitPane }">
     <SectionHeader
+      v-if="!splitPane"
       title="消息消费"
       description="使用独立调试 Consumer 手动 Assign 分区，支持 Earliest / Latest / Offset / 时间范围定位、暂停继续、实时流式消费与消息调试。"
-    />
+    >
+      <template #actions>
+        <button
+          class="btn small split-toggle"
+          type="button"
+          aria-label="开启分屏联调"
+          title="分屏联调：左侧生产，右侧消费同一 Topic"
+          @click="emit('toggle-split')"
+        >
+          <PluginIcon name="panel" :size="13" />
+          <span>分屏联调</span>
+        </button>
+      </template>
+    </SectionHeader>
 
     <p v-if="notice" class="banner ok" role="status">{{ notice }}</p>
 
@@ -1057,28 +1197,21 @@ onUnmounted(() => {
           <div class="form-grid">
             <label class="field topic-field">
               <span>Topic</span>
-              <select
+              <TopicPicker
                 v-model="form.topic"
-                class="input"
-                :disabled="topicsLoading || isTaskActive || !readableTopics.length"
-                aria-label="选择 Topic"
-              >
-                <option value="" disabled>
-                  {{ topicsLoading ? '正在读取 Topic…' : '选择 Topic' }}
-                </option>
-                <option
-                  v-for="topic in readableTopics"
-                  :key="topic.name"
-                  :value="topic.name"
-                >
-                  {{ topic.name }}（{{ topic.partitions }} 分区 · RF {{ topic.replication_factor }}）
-                </option>
-              </select>
+                :topics="readableTopics"
+                :loading="topicsLoading"
+                :disabled="isTaskActive || !readableTopics.length"
+                placeholder="选择 Topic（可输入关键字筛选）"
+                empty-text="暂无匹配 Topic"
+              />
               <small v-if="topicsError" class="error-text">{{ topicsError }}</small>
               <small v-else-if="!topicsLoading && !readableTopics.length">
                 当前集群没有可用 Topic；请先在 Topic 管理页创建并写入消息。
               </small>
-              <small v-else>只列出非内部 Topic；Consumer 不自动创建 Topic。</small>
+              <small v-else>
+                输入关键字模糊筛选（支持多词）；仅列出非内部 Topic；Consumer 不自动创建 Topic。
+              </small>
             </label>
 
             <label class="field">
@@ -1284,6 +1417,14 @@ onUnmounted(() => {
               </span>
             </div>
 
+            <p v-if="highlightedMessageKey" class="produced-banner" role="status">
+              <span class="produced-banner-dot" aria-hidden="true"></span>
+              已高亮最新到达的匹配消息
+              <template v-if="highlightedProducedAt">
+                · 发送时间 {{ formatTimestamp(highlightedProducedAt) }}
+              </template>
+            </p>
+
             <div class="table-head message-grid">
               <span>时间</span>
               <span>Partition</span>
@@ -1311,7 +1452,10 @@ onUnmounted(() => {
                     v-for="row in visibleRows"
                     :key="rowKey(row.message, row.index)"
                     class="message-row message-grid"
-                    :class="{ selected: selectedMessage === row.message }"
+                    :class="{
+                      selected: selectedMessage === row.message,
+                      highlighted: isHighlightedMessage(row.message),
+                    }"
                     :style="{
                       top: `${row.index * ROW_HEIGHT}px`,
                       height: `${ROW_HEIGHT}px`,
@@ -1330,6 +1474,7 @@ onUnmounted(() => {
                       {{ messageKeyText(row.message) }}
                     </span>
                     <span class="cell ellipsis" :title="row.message.value ?? '(null)'">
+                      <span v-if="isHighlightedMessage(row.message)" class="produced-mark">新</span>
                       {{ summarize(row.message.value) }}
                     </span>
                     <span class="cell ellipsis" :title="headersSummary(row.message)">
@@ -1501,13 +1646,6 @@ onUnmounted(() => {
   min-width: 0;
 }
 
-.card {
-  padding: 16px;
-  border: 1px solid var(--border);
-  border-radius: var(--radius-lg);
-  background: var(--bg-panel);
-}
-
 .banner {
   margin: 0 0 12px;
   padding: 9px 11px;
@@ -1602,7 +1740,7 @@ onUnmounted(() => {
 .detail-empty h3 {
   margin: 0 0 3px;
   color: var(--text-1);
-  font-size: 14px;
+  font-size: 13px;
   font-weight: 650;
 }
 
@@ -1651,48 +1789,6 @@ onUnmounted(() => {
   grid-column: span 2;
 }
 
-.field {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-  min-width: 0;
-  color: var(--text-2);
-  font-size: 12px;
-}
-
-.field > span {
-  color: var(--text-2);
-  font-weight: 550;
-}
-
-.field small {
-  color: var(--text-3);
-  font-size: 11px;
-  line-height: 1.45;
-}
-
-.input {
-  width: 100%;
-  min-height: 32px;
-  padding: 6px 8px;
-  border: 1px solid var(--border-strong);
-  border-radius: var(--radius-md);
-  color: var(--text-1);
-  background: var(--bg-app);
-  font: inherit;
-  font-size: 12.5px;
-}
-
-.input:focus {
-  outline: 2px solid var(--accent);
-  outline-offset: 1px;
-  border-color: var(--accent);
-}
-
-.input:disabled {
-  opacity: 0.62;
-}
-
 .error-text {
   color: var(--danger-fg);
 }
@@ -1710,14 +1806,6 @@ onUnmounted(() => {
 
 .error-inline {
   margin: 8px 0 0;
-  padding: 8px 10px;
-  border: 1px solid var(--danger-border);
-  border-radius: var(--radius-md);
-  color: var(--danger-fg);
-  background: var(--danger-tint);
-  font-size: 12px;
-  line-height: 1.5;
-  overflow-wrap: anywhere;
 }
 
 .action-row {
@@ -1728,22 +1816,6 @@ onUnmounted(() => {
   margin-top: 12px;
   padding-top: 12px;
   border-top: 1px solid var(--border);
-}
-
-.btn.danger {
-  border-color: var(--danger-border);
-  color: var(--danger-fg);
-  background: var(--danger-tint);
-}
-
-.btn.danger:hover:not(:disabled) {
-  border-color: var(--danger-fg);
-  background: color-mix(in srgb, var(--danger-fg) 14%, transparent);
-}
-
-.btn.small {
-  padding: 4px 9px;
-  font-size: 11.5px;
 }
 
 .stats-row {
@@ -1807,22 +1879,9 @@ onUnmounted(() => {
   gap: 6px;
 }
 
-.filter-bar {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 6px;
-  margin-bottom: 8px;
-}
-
 .filter-field {
   width: 120px;
   flex: 0 0 auto;
-}
-
-.search-input {
-  flex: 1 1 180px;
-  min-width: 140px;
 }
 
 .filter-count {
@@ -2080,6 +2139,79 @@ code {
   background: var(--bg-hover);
   font-size: 11px;
   overflow-wrap: anywhere;
+}
+
+.split-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.consume.split-pane .consume-layout {
+  grid-template-columns: 1fr;
+}
+
+.consume.split-pane .form-grid {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.consume.split-pane .message-grid {
+  grid-template-columns: 92px 44px 56px minmax(60px, 0.8fr) minmax(100px, 1.5fr);
+  gap: 6px;
+}
+
+.consume.split-pane .message-grid > :nth-child(6),
+.consume.split-pane .message-grid > :nth-child(7) {
+  display: none;
+}
+
+.produced-banner {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0 0 8px;
+  padding: 6px 9px;
+  border: 1px solid color-mix(in srgb, var(--success) 35%, transparent);
+  border-radius: var(--radius-md);
+  color: var(--success);
+  background: color-mix(in srgb, var(--success) 10%, transparent);
+  font-size: 11px;
+  overflow-wrap: anywhere;
+}
+
+.produced-banner-dot {
+  width: 6px;
+  height: 6px;
+  flex: 0 0 auto;
+  border-radius: 50%;
+  background: var(--success);
+}
+
+.produced-mark {
+  display: inline-block;
+  margin-right: 4px;
+  padding: 0 4px;
+  border-radius: var(--radius-sm);
+  color: var(--success);
+  background: color-mix(in srgb, var(--success) 16%, transparent);
+  font-size: 9px;
+  line-height: 13px;
+  vertical-align: 1px;
+}
+
+.message-row.highlighted {
+  background: color-mix(in srgb, var(--success) 15%, transparent);
+  box-shadow: inset 3px 0 0 var(--success);
+  animation: produced-flash 1.1s ease-out;
+}
+
+@keyframes produced-flash {
+  from {
+    background: color-mix(in srgb, var(--success) 34%, transparent);
+  }
+  to {
+    background: color-mix(in srgb, var(--success) 15%, transparent);
+  }
 }
 
 @media (max-width: 1200px) {

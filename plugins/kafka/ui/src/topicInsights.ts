@@ -42,6 +42,10 @@ export interface TopicConsumersResult {
   topic: string
   groups: TopicConsumerGroup[]
   queried_at_ms: number
+  /** 部分 Group 查询失败时其余 Group 仍返回，错误保留在 error 中。 */
+  partial?: boolean
+  failed_group_count?: number
+  error?: string | null
 }
 
 export interface TopicMessageView {
@@ -67,6 +71,15 @@ export interface TopicMessageSearchResult {
   matched: number
   truncated: boolean
   queried_at_ms: number
+}
+
+/** 消息在 Topic / Partition / Offset 维度的稳定标识，用于对比选择与回放溯源。 */
+export function topicMessageKey(message: TopicMessageView): string {
+  return `${message.topic || ''}::${message.partition}::${message.offset}`
+}
+
+export function topicMessageRefLabel(message: TopicMessageView): string {
+  return `${message.topic || '未知 Topic'} · P${message.partition} · O${message.offset}`
 }
 
 export interface MessageConsumerGroup {

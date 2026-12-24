@@ -88,4 +88,4 @@ if tar -tzf "$OUT" | grep -Eq '^\./(ui|sidecar|node_modules|src|dist|tests?)/|\.
   exit 1
 fi
 
-echo "Kafka 插件包已生成：$OUT（$PLATFORM，含 sidecar $SIDECAR_REL，$(du -h "$OUT" | awk '{print $1}')）"
+echo "Kafka 插件包已生成：${OUT}（${PLATFORM}，含 sidecar ${SIDECAR_REL}，$(du -h "$OUT" | awk '{print $1}')）"

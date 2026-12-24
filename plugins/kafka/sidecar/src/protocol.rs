@@ -25,6 +25,7 @@ pub enum Operation {
     ConnectionConfigSetDefault,
     ConnectionTest,
     ClusterMetadata,
+    ClusterHealth,
     TopicList,
     TopicDetail,
     TopicCreate,
@@ -40,13 +41,18 @@ pub enum Operation {
     TaskCancel,
     ConsumerGroupList,
     ConsumerGroupDetail,
+    ConsumerGroupOverview,
+    LagHistoryWatch,
+    LagHistoryGet,
+    LagHistorySampleNow,
+    LagHistoryClear,
     TopicConsumers,
     TopicMessageSearch,
     MessageConsumers,
 }
 
 impl Operation {
-    pub const ALL: [Operation; 31] = [
+    pub const ALL: [Operation; 37] = [
         Operation::Health,
         Operation::Connect,
         Operation::Disconnect,
@@ -60,6 +66,7 @@ impl Operation {
         Operation::ConnectionConfigSetDefault,
         Operation::ConnectionTest,
         Operation::ClusterMetadata,
+        Operation::ClusterHealth,
         Operation::TopicList,
         Operation::TopicDetail,
         Operation::TopicCreate,
@@ -75,6 +82,11 @@ impl Operation {
         Operation::TaskCancel,
         Operation::ConsumerGroupList,
         Operation::ConsumerGroupDetail,
+        Operation::ConsumerGroupOverview,
+        Operation::LagHistoryWatch,
+        Operation::LagHistoryGet,
+        Operation::LagHistorySampleNow,
+        Operation::LagHistoryClear,
         Operation::TopicConsumers,
         Operation::TopicMessageSearch,
         Operation::MessageConsumers,
@@ -95,6 +107,7 @@ impl Operation {
             "connection_config_set_default" => Some(Self::ConnectionConfigSetDefault),
             "connection_test" => Some(Self::ConnectionTest),
             "cluster_metadata" => Some(Self::ClusterMetadata),
+            "cluster_health" => Some(Self::ClusterHealth),
             "topic_list" => Some(Self::TopicList),
             "topic_detail" => Some(Self::TopicDetail),
             "topic_create" => Some(Self::TopicCreate),
@@ -110,6 +123,11 @@ impl Operation {
             "task_cancel" => Some(Self::TaskCancel),
             "consumer_group_list" => Some(Self::ConsumerGroupList),
             "consumer_group_detail" => Some(Self::ConsumerGroupDetail),
+            "consumer_group_overview" => Some(Self::ConsumerGroupOverview),
+            "lag_history_watch" => Some(Self::LagHistoryWatch),
+            "lag_history_get" => Some(Self::LagHistoryGet),
+            "lag_history_sample_now" => Some(Self::LagHistorySampleNow),
+            "lag_history_clear" => Some(Self::LagHistoryClear),
             "topic_consumers" => Some(Self::TopicConsumers),
             "topic_message_search" => Some(Self::TopicMessageSearch),
             "message_consumers" => Some(Self::MessageConsumers),
@@ -132,6 +150,7 @@ impl Operation {
             Self::ConnectionConfigSetDefault => "connection_config_set_default",
             Self::ConnectionTest => "connection_test",
             Self::ClusterMetadata => "cluster_metadata",
+            Self::ClusterHealth => "cluster_health",
             Self::TopicList => "topic_list",
             Self::TopicDetail => "topic_detail",
             Self::TopicCreate => "topic_create",
@@ -147,6 +166,11 @@ impl Operation {
             Self::TaskCancel => "task_cancel",
             Self::ConsumerGroupList => "consumer_group_list",
             Self::ConsumerGroupDetail => "consumer_group_detail",
+            Self::ConsumerGroupOverview => "consumer_group_overview",
+            Self::LagHistoryWatch => "lag_history_watch",
+            Self::LagHistoryGet => "lag_history_get",
+            Self::LagHistorySampleNow => "lag_history_sample_now",
+            Self::LagHistoryClear => "lag_history_clear",
             Self::TopicConsumers => "topic_consumers",
             Self::TopicMessageSearch => "topic_message_search",
             Self::MessageConsumers => "message_consumers",
@@ -170,6 +194,7 @@ impl Operation {
             Self::ConnectionConfigSetDefault => Duration::from_secs(5),
             Self::ConnectionTest => Duration::from_secs(25),
             Self::ClusterMetadata => Duration::from_secs(20),
+            Self::ClusterHealth => Duration::from_secs(20),
             Self::TopicList => Duration::from_secs(20),
             Self::TopicDetail => Duration::from_secs(20),
             Self::TopicCreate => Duration::from_secs(25),
@@ -185,6 +210,11 @@ impl Operation {
             Self::TaskCancel => Duration::from_secs(5),
             Self::ConsumerGroupList => Duration::from_secs(20),
             Self::ConsumerGroupDetail => Duration::from_secs(20),
+            Self::ConsumerGroupOverview => Duration::from_secs(20),
+            Self::LagHistoryWatch => Duration::from_secs(10),
+            Self::LagHistoryGet => Duration::from_secs(10),
+            Self::LagHistorySampleNow => Duration::from_secs(25),
+            Self::LagHistoryClear => Duration::from_secs(10),
             Self::TopicConsumers => Duration::from_secs(20),
             Self::TopicMessageSearch => Duration::from_secs(20),
             Self::MessageConsumers => Duration::from_secs(20),
@@ -211,6 +241,8 @@ pub enum ErrorCode {
     ConfirmationRequired,
     TopicNotFound,
     TopicAlreadyExists,
+    PermissionDenied,
+    ConfigValidationFailed,
     AdminFailed,
     ProduceFailed,
     ConsumeFailed,
@@ -633,6 +665,69 @@ pub struct ClusterMetadataData {
     pub simulated: bool,
 }
 
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ClusterHealthParams {
+    pub connection_id: String,
+}
+
+/// 单个 Broker 在集群 Metadata 中的可见状态与分区承载情况。
+///
+/// Kafka Metadata 只返回当前在线 Broker；离线 Broker 不会出现在该列表中，
+/// 因此这里不伪造 `online` 字段，Broker 健康状态由前端明确标注为 Metadata 可见。
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct BrokerHealth {
+    pub id: i32,
+    pub host: String,
+    pub port: u16,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub rack: Option<String>,
+    pub leader_partitions: usize,
+    pub replica_partitions: usize,
+    pub in_sync_replicas: usize,
+}
+
+/// 存在健康问题的 Partition（离线或 ISR 少于副本数）。
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct PartitionHealthIssue {
+    pub topic: String,
+    pub partition: i32,
+    #[serde(default)]
+    pub leader: Option<i32>,
+    pub replicas: Vec<i32>,
+    pub isr: Vec<i32>,
+    pub offline: bool,
+    pub under_replicated: bool,
+    #[serde(default)]
+    pub error: Option<String>,
+}
+
+/// 单次 Kafka Metadata 聚合出的集群健康快照。
+///
+/// 统计口径：
+/// - offline：无 Leader、Leader 不在 Metadata Broker 列表，或 Partition/Topic 返回错误；
+/// - under_replicated：ISR 数量少于副本数；
+/// - healthy：既非 offline 也非 under_replicated。
+/// offline 与 under_replicated 可能重叠；`issue_partition_count` 是二者并集。
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ClusterHealthData {
+    #[serde(default)]
+    pub cluster_id: Option<String>,
+    pub brokers: Vec<BrokerHealth>,
+    pub topic_count: usize,
+    pub internal_topic_count: usize,
+    pub partition_count: usize,
+    pub healthy_partitions: usize,
+    pub offline_partitions: usize,
+    pub under_replicated_partitions: usize,
+    pub issue_partition_count: usize,
+    /// 最多返回前 50 个问题分区，避免大集群响应体膨胀。
+    pub issue_partitions: Vec<PartitionHealthIssue>,
+    pub issue_partitions_truncated: bool,
+    pub simulated: bool,
+    pub queried_at_ms: i64,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct TopicMetadata {
     pub name: String,
@@ -666,6 +761,10 @@ pub struct TopicDetailParams {
     pub topic: String,
 }
 
+/// Partition 的真实 Kafka Metadata 字段。
+///
+/// 当前 rdkafka 0.40 未暴露 OfflineReplicas，故这里刻意不包含 offline_replicas
+/// 字段；ISR 少于 Replica 不等同于 Offline Replica，前端不做该推断。
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct PartitionInfo {
     pub id: i32,
@@ -738,10 +837,40 @@ pub struct TopicUpdateConfigParams {
     pub confirm: bool,
 }
 
+/// 单个配置项在保存后的实际读回结果。
+///
+/// `before` / `after` 只对非敏感配置返回值；敏感配置始终为 None，避免读回校验
+/// 反过来暴露后端原本隐藏的敏感值。
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct TopicConfigChangeResult {
+    pub name: String,
+    /// applied / failed / validation_failed / permission_denied
+    pub status: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub message: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub before: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub after: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub after_source: Option<String>,
+    /// 是否通过重新 DescribeConfigs 读回确认该配置生效。
+    pub verified: bool,
+    pub is_sensitive: bool,
+}
+
+/// Topic 配置修改结果：必须携带保存后重新读取 Broker 的校验结果，
+/// 不能仅凭 AlterConfigs 请求返回成功就假定配置已生效。
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct TopicConfigUpdateData {
     pub topic: String,
     pub applied: Vec<String>,
+    /// success / partial_failed / validation_failed / permission_denied / failed
+    pub status: String,
+    /// 是否重新读取 Broker 实际配置并确认全部变更生效。
+    pub verified: bool,
+    #[serde(default)]
+    pub results: Vec<TopicConfigChangeResult>,
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -967,6 +1096,214 @@ pub struct ConsumerGroupDetailData {
 
 #[derive(Debug, Clone, Deserialize)]
 #[serde(deny_unknown_fields)]
+pub struct ConsumerGroupOverviewParams {
+    pub connection_id: String,
+    /// 可选：仅汇总指定 Group（UI 分批渐进加载 / 重试失败批次）。
+    #[serde(default)]
+    pub group_ids: Vec<String>,
+    /// 可选：按 group_id 排序分页的数量上限。
+    #[serde(default)]
+    pub limit: Option<usize>,
+    /// 可选：分页偏移量。
+    #[serde(default)]
+    pub offset: Option<usize>,
+}
+
+/// Consumer Group 级 Lag / 成员汇总，供 Dashboard 排行与异常识别使用。
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ConsumerGroupLagSummary {
+    pub group_id: String,
+    pub state: String,
+    pub simple_consumer_group: bool,
+    pub group_type: String,
+    pub member_count: usize,
+    /// 该 Group 涉及的 distinct Topic 数（来自已提交 Offset / 成员分配 / 分区错误）。
+    #[serde(default)]
+    pub topic_count: usize,
+    /// 该 Group 订阅 / 涉及的真实 Topic 名称（来自已提交 Offset / 成员分配 / 分区错误，按名称排序）。
+    #[serde(default)]
+    pub topics: Vec<String>,
+    pub partition_count: usize,
+    pub assigned_partition_count: usize,
+    pub committed_partition_count: usize,
+    /// 成功计算出 Lag 的 Partition 数；为 0 且存在分区时表示 Lag 不可用。
+    pub lag_known_partition_count: usize,
+    /// 属于该 Group 但没有活跃成员分配的 Partition 数（实时状态，不等于故障）。
+    #[serde(default)]
+    pub unassigned_partition_count: usize,
+    /// 当前 Lag > 0 的 Partition 数（实时状态）。
+    #[serde(default)]
+    pub lagging_partition_count: usize,
+    pub total_committed_offset: i64,
+    pub total_log_end_offset: i64,
+    pub total_lag: i64,
+    pub max_lag: i64,
+    #[serde(default)]
+    pub error: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ConsumerGroupOverviewData {
+    pub groups: Vec<ConsumerGroupLagSummary>,
+    #[serde(default)]
+    pub simulated: bool,
+    pub queried_at_ms: i64,
+    /// 集群中 ListConsumerGroups 返回的 Group 总数（可能大于本次返回数量）。
+    #[serde(default)]
+    pub total_group_count: usize,
+    /// 是否存在单个 Group 查询失败或受时间预算截断。
+    #[serde(default)]
+    pub partial: bool,
+    #[serde(default)]
+    pub failed_group_count: usize,
+}
+
+/// Lag 历史趋势采样：所有数据来自真实 Kafka 只读查询，本地文件持久化。
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct LagHistoryWatchParams {
+    pub connection_id: String,
+    pub group_ids: Vec<String>,
+    #[serde(default)]
+    pub sample_interval_ms: Option<u64>,
+    #[serde(default)]
+    pub retention_ms: Option<u64>,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct LagHistoryGetParams {
+    pub connection_id: String,
+    #[serde(default)]
+    pub group_id: Option<String>,
+    /// 时间范围（毫秒）；None 表示全部保留期内数据。
+    #[serde(default)]
+    pub range_ms: Option<u64>,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct LagHistorySampleNowParams {
+    pub connection_id: String,
+    #[serde(default)]
+    pub group_id: Option<String>,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct LagHistoryClearParams {
+    pub connection_id: String,
+    /// None 清空该集群全部历史与关注列表；Some 仅删除该 Group 的历史与关注。
+    #[serde(default)]
+    pub group_id: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct LagPartitionSample {
+    pub topic: String,
+    pub partition: i32,
+    pub committed_offset: Option<i64>,
+    pub log_end_offset: Option<i64>,
+    pub lag: Option<i64>,
+    pub assigned: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct LagSample {
+    pub at_ms: i64,
+    pub total_lag: i64,
+    pub max_lag: i64,
+    pub lagging_partition_count: usize,
+    pub unassigned_partition_count: usize,
+    pub member_count: usize,
+    pub state: String,
+    #[serde(default)]
+    pub partitions: Vec<LagPartitionSample>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct LagSampleStatus {
+    pub at_ms: i64,
+    pub ok: bool,
+    pub sampled_groups: usize,
+    pub failed_groups: usize,
+    #[serde(default)]
+    pub error: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct LagHistoryWatchData {
+    pub connection_id: String,
+    pub watched_groups: Vec<String>,
+    pub sample_interval_ms: u64,
+    pub retention_ms: u64,
+    pub saved: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct LagTopicStats {
+    pub topic: String,
+    pub partition_count: usize,
+    pub current_lag: i64,
+    pub max_lag: i64,
+    pub delta_lag: i64,
+    pub growth_per_min: f64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct LagPartitionStats {
+    pub topic: String,
+    pub partition: i32,
+    pub current_lag: i64,
+    pub max_lag: i64,
+    pub delta_lag: i64,
+    pub growth_per_min: f64,
+    pub assigned: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct LagHistoryStats {
+    pub sample_count: usize,
+    pub range_ms: u64,
+    pub first_at_ms: Option<i64>,
+    pub last_at_ms: Option<i64>,
+    pub current_lag: Option<i64>,
+    pub max_lag: i64,
+    pub min_lag: i64,
+    pub delta_lag: i64,
+    pub growth_per_min: f64,
+    pub abnormal_growth: bool,
+    pub growth_threshold_per_min: f64,
+    /// 与前一采样点相比的增长速率（条/分钟），供前端标红异常增长段。
+    pub point_growth_per_min: Vec<f64>,
+    pub topics: Vec<LagTopicStats>,
+    pub partitions: Vec<LagPartitionStats>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct LagHistoryGroupData {
+    pub group_id: String,
+    pub samples: Vec<LagSample>,
+    pub stats: LagHistoryStats,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct LagHistoryGetData {
+    pub connection_id: String,
+    pub watched_groups: Vec<String>,
+    pub sample_interval_ms: u64,
+    pub retention_ms: u64,
+    pub last_sample: Option<LagSampleStatus>,
+    pub consecutive_failures: u32,
+    pub file_size_bytes: u64,
+    #[serde(default)]
+    pub storage_error: Option<String>,
+    pub groups: Vec<LagHistoryGroupData>,
+    pub queried_at_ms: i64,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct TopicConsumersParams {
     pub connection_id: String,
     pub topic: String,
@@ -1011,6 +1348,13 @@ pub struct TopicConsumersData {
     #[serde(default)]
     pub simulated: bool,
     pub queried_at_ms: i64,
+    /// 是否存在部分 Group 查询失败（其余 Group 仍返回）。
+    #[serde(default)]
+    pub partial: bool,
+    #[serde(default)]
+    pub failed_group_count: usize,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub error: Option<String>,
 }
 
 /// Topic 消息检索：支持按 Partition / Offset 定位与按业务 messageId 过滤。

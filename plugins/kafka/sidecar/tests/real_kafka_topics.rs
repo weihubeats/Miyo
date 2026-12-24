@@ -287,6 +287,9 @@ async fn real_kafka_topic_crud_config_and_partitions() {
         assert!(partition["leader"].as_i64().is_some());
         assert_eq!(partition["replicas"].as_array().unwrap().len(), 1);
         assert_eq!(partition["isr"].as_array().unwrap().len(), 1);
+        // 真实 Metadata 无错误时不返回 error；不伪造 offline_replicas 字段。
+        assert!(partition.get("error").is_none());
+        assert!(partition.get("offline_replicas").is_none());
     }
     assert!(!detail["brokers"].as_array().unwrap().is_empty());
     let retention = config_item(detail, "retention.ms").expect("retention.ms config missing");
@@ -318,6 +321,22 @@ async fn real_kafka_topic_crud_config_and_partitions() {
     let updated = assert_ok(&updated, "update config");
     assert_eq!(updated["topic"], unique);
     assert_eq!(updated["applied"].as_array().unwrap().len(), 3);
+    // 保存后必须重新读取 Broker 配置并逐项确认生效。
+    assert_eq!(updated["status"], "success");
+    assert_eq!(updated["verified"], true);
+    let change_results = updated["results"].as_array().unwrap();
+    assert_eq!(change_results.len(), 3);
+    for result in change_results {
+        assert_eq!(result["status"], "applied");
+        assert_eq!(result["verified"], true);
+    }
+    let retention_result = change_results
+        .iter()
+        .find(|item| item["name"] == "retention.ms")
+        .expect("retention.ms result missing");
+    assert_eq!(retention_result["before"], "120000");
+    assert_eq!(retention_result["after"], "300000");
+    assert_eq!(retention_result["after_source"], "DYNAMIC_TOPIC");
 
     let detail = call(
         &sup,

@@ -68,15 +68,20 @@ function errorMessage(err: unknown): string {
 export async function sidecarRequest<T = unknown>(
   method: string,
   params: Record<string, unknown> = {},
+  options: { signal?: AbortSignal } = {},
 ): Promise<T> {
-  const envelope = await callHost<OperationEnvelope<T>>('commands.invoke', {
-    command: 'plugin_sidecar_request',
-    args: {
-      id: PLUGIN_ID,
-      method,
-      params,
+  const envelope = await callHost<OperationEnvelope<T>>(
+    'commands.invoke',
+    {
+      command: 'plugin_sidecar_request',
+      args: {
+        id: PLUGIN_ID,
+        method,
+        params,
+      },
     },
-  })
+    options,
+  )
   if (!envelope || typeof envelope !== 'object') {
     throw new HostRpcError('SIDECAR_PROTOCOL', 'Sidecar 返回了无法识别的响应')
   }

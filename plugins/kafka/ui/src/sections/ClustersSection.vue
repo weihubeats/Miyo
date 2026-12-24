@@ -32,6 +32,7 @@ import {
 } from '../connections'
 import { settings } from '../settings'
 import { askConfirm } from '../confirm'
+import { useDialog } from '../useDialog'
 
 interface FormState {
   name: string
@@ -74,6 +75,8 @@ function emptyForm(): FormState {
 
 const form = reactive<FormState>(emptyForm())
 const formOpen = ref(false)
+const formModal = ref<HTMLElement | null>(null)
+useDialog(formOpen, () => closeForm(), formModal)
 const editingId = ref<string | null>(null)
 const formError = ref('')
 const formTestResult = ref<{ ok: boolean; result?: ConnectionTestResult; error?: string } | null>(null)
@@ -491,6 +494,7 @@ let timer: number | undefined
 onMounted(async () => {
   await loadConnections()
   timer = window.setInterval(() => {
+    if (document.visibilityState !== 'visible') return
     if (settings.autoRefresh && !busy.value && !formOpen.value) {
       void loadConnections({ silent: true })
     }
@@ -778,7 +782,13 @@ onUnmounted(() => {
     </div>
 
     <div v-if="formOpen" class="modal-backdrop" @click.self="closeForm">
-      <div class="modal card" role="dialog" aria-modal="true" aria-labelledby="connection-form-title">
+      <div
+        ref="formModal"
+        class="modal card"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="connection-form-title"
+      >
         <header class="modal-head">
           <div>
             <h3 id="connection-form-title">{{ editingId ? '编辑连接' : '新建连接' }}</h3>
@@ -952,13 +962,6 @@ onUnmounted(() => {
   min-width: 0;
 }
 
-.card {
-  padding: 16px;
-  border: 1px solid var(--border);
-  border-radius: var(--radius-lg);
-  background: var(--bg-panel);
-}
-
 .banner {
   display: flex;
   gap: 8px;
@@ -1030,7 +1033,6 @@ onUnmounted(() => {
 }
 
 .connection-list {
-  padding: 12px;
   position: sticky;
   top: 0;
 }
@@ -1045,8 +1047,7 @@ onUnmounted(() => {
 
 .list-head h3,
 .detail h3,
-.card h4,
-.modal h3 {
+.card h4 {
   margin: 0;
   color: var(--text-1);
   font-weight: 650;
@@ -1056,9 +1057,7 @@ onUnmounted(() => {
   font-size: 13px;
 }
 
-.list-head p,
-.card-head p,
-.modal-head p {
+.list-head p {
   margin: 3px 0 0;
   color: var(--text-3);
   font-size: 12px;
@@ -1242,70 +1241,8 @@ onUnmounted(() => {
   gap: 6px;
 }
 
-.btn {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 6px;
-  padding: 7px 13px;
-  border: 1px solid var(--border-strong);
-  border-radius: var(--radius-md);
-  color: var(--text-1);
-  background: var(--bg-panel);
-  font-size: 12.5px;
-  cursor: pointer;
-}
-
-.btn:hover:not(:disabled) {
-  border-color: var(--accent);
-  background: var(--bg-hover);
-}
-
-.btn.primary {
-  border-color: color-mix(in srgb, var(--accent) 55%, transparent);
-  color: #ffffff;
-  background: var(--accent);
-}
-
-.btn.primary:hover:not(:disabled) {
-  filter: brightness(1.06);
-}
-
-.btn.danger {
-  border-color: var(--danger-border);
-  color: var(--danger-fg);
-  background: var(--danger-tint);
-}
-
-.btn.danger:hover:not(:disabled) {
-  border-color: var(--danger);
-  background: color-mix(in srgb, var(--danger) 18%, transparent);
-}
-
-.btn.small {
-  padding: 4px 9px;
-  font-size: 11.5px;
-}
-
-.btn:disabled {
-  opacity: 0.48;
-  cursor: not-allowed;
-}
-
-.card-head {
-  display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: 10px;
-  margin-bottom: 10px;
-}
-
 .card h4 {
   font-size: 13px;
-}
-
-.card-head p {
-  margin-top: 2px;
 }
 
 .info-grid {
@@ -1340,44 +1277,6 @@ onUnmounted(() => {
 
 .error-inline {
   margin: 8px 0 0;
-  padding: 7px 9px;
-  border: 1px solid var(--danger-border);
-  border-radius: var(--radius-md);
-  color: var(--danger-fg);
-  background: var(--danger-tint);
-  font-size: 12px;
-  line-height: 1.55;
-  word-break: break-word;
-}
-
-.table-wrap {
-  overflow: auto;
-  border: 1px solid var(--border);
-  border-radius: var(--radius-md);
-}
-
-.data-table {
-  width: 100%;
-  border-collapse: collapse;
-  font-size: 12px;
-}
-
-.data-table th,
-.data-table td {
-  padding: 7px 9px;
-  border-bottom: 1px solid var(--border);
-  text-align: left;
-  white-space: nowrap;
-}
-
-.data-table th {
-  color: var(--text-3);
-  font-weight: 600;
-  background: var(--bg-hover);
-}
-
-.data-table tr:last-child td {
-  border-bottom: 0;
 }
 
 code {
@@ -1437,94 +1336,14 @@ code {
   line-height: 1.6;
 }
 
-.modal-backdrop {
-  position: fixed;
-  inset: 0;
-  z-index: 20;
-  display: flex;
-  align-items: flex-start;
-  justify-content: center;
-  padding: 32px 18px;
-  overflow: auto;
-  background: rgba(6, 7, 12, 0.62);
-}
-
-.modal {
-  width: min(720px, 100%);
-  padding: 18px;
-  box-shadow: 0 18px 50px rgba(0, 0, 0, 0.35);
-}
-
-.modal.small {
-  width: min(440px, 100%);
-}
-
-.modal-head {
-  display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: 12px;
-  margin-bottom: 14px;
-}
-
-.modal h3 {
-  font-size: 15px;
-}
-
 .form-grid {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 11px 12px;
 }
 
-.field {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-  min-width: 0;
-  color: var(--text-2);
-  font-size: 12px;
-}
-
 .field.span-2 {
   grid-column: 1 / -1;
-}
-
-.field > span {
-  color: var(--text-2);
-  font-weight: 550;
-}
-
-.field small {
-  color: var(--text-3);
-  font-size: 11px;
-  line-height: 1.45;
-}
-
-.input {
-  width: 100%;
-  min-height: 32px;
-  padding: 6px 8px;
-  border: 1px solid var(--border-strong);
-  border-radius: var(--radius-md);
-  color: var(--text-1);
-  background: var(--bg-app);
-  font: inherit;
-  font-size: 12.5px;
-}
-
-.input:focus {
-  outline: 2px solid var(--accent);
-  outline-offset: 1px;
-  border-color: var(--accent);
-}
-
-.textarea {
-  min-height: 68px;
-  resize: vertical;
-  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-  font-size: 11.5px;
-  line-height: 1.45;
 }
 
 .check-inline {
@@ -1558,15 +1377,8 @@ code {
   background: var(--danger-tint);
 }
 
-.modal-foot {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  margin-top: 16px;
-}
-
-.modal-foot .spacer {
-  flex: 1 1 auto;
+.textarea {
+  min-height: 68px;
 }
 
 @media (max-width: 900px) {

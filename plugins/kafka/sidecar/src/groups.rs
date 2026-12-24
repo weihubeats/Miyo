@@ -12,19 +12,72 @@ use rdkafka::admin::AdminClient;
 use rdkafka::bindings as rk;
 use rdkafka::client::DefaultClientContext;
 use serde_json::json;
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::ffi::{CStr, CString};
 use std::os::raw::c_char;
 use std::ptr;
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::Mutex;
+use std::time::{Duration, Instant};
 
 use crate::config::redact_secrets;
 use crate::protocol::{
-    ConsumerGroupCoordinator, ConsumerGroupDetailData, ConsumerGroupListData, ConsumerGroupMember,
-    ConsumerGroupMemberPartition, ConsumerGroupOffset, ConsumerGroupSummary,
-    ConsumerGroupSummaryStats, ErrorCode, OperationError,
+    ConsumerGroupCoordinator, ConsumerGroupDetailData, ConsumerGroupLagSummary,
+    ConsumerGroupListData, ConsumerGroupMember, ConsumerGroupMemberPartition, ConsumerGroupOffset,
+    ConsumerGroupOverviewData, ConsumerGroupSummary, ConsumerGroupSummaryStats, ErrorCode,
+    OperationError,
 };
 
 const GROUP_NOT_FOUND_CODE: i32 = 69; // RD_KAFKA_RESP_ERR_GROUP_ID_NOT_FOUND
+/// 概览单次 IPC 的内部预算：低于宿主 15s 请求窗口，超时前返回部分结果。
+const GROUP_OVERVIEW_BUDGET_MS: u64 = 8_000;
+const GROUP_DESCRIBE_BATCH_SIZE: usize = 250;
+const GROUP_DESCRIBE_CONCURRENCY: usize = 4;
+const GROUP_OFFSETS_CONCURRENCY: usize = 8;
+const GROUP_LEO_BATCH_SIZE: usize = 500;
+const GROUP_LEO_CONCURRENCY: usize = 4;
+
+fn remaining_timeout_ms(deadline: Instant, max_timeout_ms: u64) -> Option<u64> {
+    let remaining = deadline
+        .saturating_duration_since(Instant::now())
+        .as_millis() as u64;
+    if remaining == 0 {
+        return None;
+    }
+    // AdminOptions 内部最小 1000ms；剩余时间不足 1s 时最多再等 1s。
+    Some(remaining.min(max_timeout_ms).max(1_000))
+}
+
+fn parallel_map<T, R, F>(items: &[T], concurrency: usize, worker: F) -> Vec<R>
+where
+    T: Sync,
+    R: Send,
+    F: Fn(&T) -> R + Sync,
+{
+    if items.is_empty() {
+        return Vec::new();
+    }
+    let concurrency = concurrency.max(1).min(items.len());
+    let next = AtomicUsize::new(0);
+    let results: Mutex<Vec<(usize, R)>> = Mutex::new(Vec::new());
+    std::thread::scope(|scope| {
+        for _ in 0..concurrency {
+            scope.spawn(|| loop {
+                let index = next.fetch_add(1, Ordering::Relaxed);
+                if index >= items.len() {
+                    break;
+                }
+                let value = worker(&items[index]);
+                results.lock().unwrap().push((index, value));
+            });
+        }
+    });
+    let mut collected = results
+        .into_inner()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
+    collected.sort_by_key(|(index, _)| *index);
+    collected.into_iter().map(|(_, value)| value).collect()
+}
 
 type PartitionKey = (String, i32);
 type LatestOffsetInfo = (Option<i64>, Option<String>);
@@ -734,6 +787,509 @@ pub(crate) fn consumer_group_detail(
     })
 }
 
+struct GroupOffsetsBatchEntry {
+    committed: HashMap<PartitionKey, i64>,
+    errors: HashMap<PartitionKey, String>,
+    group_error: Option<String>,
+}
+
+fn failed_offsets_entry(message: String) -> GroupOffsetsBatchEntry {
+    GroupOffsetsBatchEntry {
+        committed: HashMap::new(),
+        errors: HashMap::new(),
+        group_error: Some(message),
+    }
+}
+
+/// 单个 Group 的 committed offset（只读）。Kafka Broker 对一个 ListConsumerGroupOffsets
+/// 请求只接受单个 Group，因此调用方用有界并发多次调用本函数。
+fn list_group_offsets_single(
+    admin: &AdminClient<DefaultClientContext>,
+    group_id: &str,
+    timeout_ms: u64,
+    secrets: &crate::config::SecretBundle,
+) -> Result<GroupOffsetsBatchEntry, OperationError> {
+    let client = admin_client_ptr(admin);
+    let request = ListGroupOffsetsRequest::new(group_id)?;
+    let options = AdminOptions::new(
+        client,
+        rk::rd_kafka_admin_op_t::RD_KAFKA_ADMIN_OP_LISTCONSUMERGROUPOFFSETS,
+        timeout_ms,
+    )?;
+    let queue = Queue::new(client)?;
+    let mut request_ptrs = [request.0];
+    unsafe {
+        rk::rd_kafka_ListConsumerGroupOffsets(
+            client,
+            request_ptrs.as_mut_ptr(),
+            1,
+            options.0,
+            queue.0,
+        );
+    }
+    let event = AdminEvent::poll(&queue, timeout_ms)?;
+    event.ensure_ok()?;
+    let result = unsafe { rk::rd_kafka_event_ListConsumerGroupOffsets_result(event.0) };
+    if result.is_null() {
+        return Err(OperationError::new(
+            ErrorCode::AdminFailed,
+            "Kafka Admin 未返回 ListConsumerGroupOffsets 结果",
+        ));
+    }
+    let mut count: usize = 0;
+    let groups = unsafe { rk::rd_kafka_ListConsumerGroupOffsets_result_groups(result, &mut count) };
+    let mut entry = GroupOffsetsBatchEntry {
+        committed: HashMap::new(),
+        errors: HashMap::new(),
+        group_error: None,
+    };
+    if groups.is_null() {
+        return Ok(entry);
+    }
+    for index in 0..count {
+        let group_result = unsafe { *groups.add(index) };
+        if group_result.is_null() {
+            continue;
+        }
+        let result_name = unsafe { cstr_to_string(rk::rd_kafka_group_result_name(group_result)) }
+            .unwrap_or_default();
+        if !result_name.is_empty() && result_name != group_id {
+            continue;
+        }
+        if let Some((code, reason)) =
+            error_string(unsafe { rk::rd_kafka_group_result_error(group_result) })
+        {
+            if code != 0 {
+                entry.group_error = Some(redact_secrets(&reason, secrets));
+                continue;
+            }
+        }
+        let partitions = unsafe { rk::rd_kafka_group_result_partitions(group_result) };
+        for (topic, partition, offset, error) in tpl_entries(partitions) {
+            if let Some(error) = error {
+                entry
+                    .errors
+                    .insert((topic, partition), redact_secrets(&error, secrets));
+                continue;
+            }
+            if offset >= 0 {
+                entry.committed.insert((topic, partition), offset);
+            }
+        }
+    }
+    Ok(entry)
+}
+
+/// 读取多个 Consumer Group 的 committed offset：单个 Group 错误不阻断其他 Group，
+/// 通过有界并发限制同时在途的 Kafka Admin 请求数量，并受整体 deadline 约束。
+fn list_groups_offsets_batch(
+    admin: &AdminClient<DefaultClientContext>,
+    group_ids: &[String],
+    timeout_ms: u64,
+    deadline: Instant,
+    secrets: &crate::config::SecretBundle,
+    concurrency: usize,
+) -> HashMap<String, GroupOffsetsBatchEntry> {
+    let outcomes = parallel_map(group_ids, concurrency, |group_id| {
+        let entry = match remaining_timeout_ms(deadline, timeout_ms) {
+            Some(remaining) => match list_group_offsets_single(admin, group_id, remaining, secrets)
+            {
+                Ok(entry) => entry,
+                Err(err) => failed_offsets_entry(redact_secrets(&err.message, secrets)),
+            },
+            None => {
+                failed_offsets_entry("查询超时：未在本次概览时间预算内完成（可重试）".to_string())
+            }
+        };
+        (group_id.clone(), entry)
+    });
+    outcomes.into_iter().collect()
+}
+
+fn latest_log_end_offsets_batched(
+    admin: &AdminClient<DefaultClientContext>,
+    partitions: &[(String, i32)],
+    timeout_ms: u64,
+    deadline: Instant,
+    secrets: &crate::config::SecretBundle,
+) -> HashMap<PartitionKey, LatestOffsetInfo> {
+    if partitions.is_empty() {
+        return HashMap::new();
+    }
+    let chunks: Vec<Vec<(String, i32)>> = partitions
+        .chunks(GROUP_LEO_BATCH_SIZE)
+        .map(|chunk| chunk.to_vec())
+        .collect();
+    let outcomes = parallel_map(
+        &chunks,
+        GROUP_LEO_CONCURRENCY,
+        |chunk| match remaining_timeout_ms(deadline, timeout_ms) {
+            Some(remaining) => match latest_log_end_offsets(admin, chunk, remaining, secrets) {
+                Ok(map) => map,
+                Err(err) => {
+                    let message = redact_secrets(&err.message, secrets);
+                    chunk
+                        .iter()
+                        .map(|key| (key.clone(), (None, Some(message.clone()))))
+                        .collect()
+                }
+            },
+            None => {
+                let message = "查询超时：未在本次概览时间预算内完成（可重试）".to_string();
+                chunk
+                    .iter()
+                    .map(|key| (key.clone(), (None, Some(message.clone()))))
+                    .collect()
+            }
+        },
+    );
+    let mut out = HashMap::new();
+    for map in outcomes {
+        out.extend(map);
+    }
+    out
+}
+
+struct GroupPartitionSummary {
+    topic_count: usize,
+    topics: Vec<String>,
+    partition_count: usize,
+    assigned_partition_count: usize,
+    committed_partition_count: usize,
+    lag_known_partition_count: usize,
+    unassigned_partition_count: usize,
+    lagging_partition_count: usize,
+    total_committed_offset: i64,
+    total_log_end_offset: i64,
+    total_lag: i64,
+    max_lag: i64,
+}
+
+/// 纯计算：按分区维度汇总 Topic 数、分配数、Committed / LEO / Lag。
+///
+/// LEO 或 Committed 缺失的分区不伪造 Lag，只计入 `lag_known_partition_count` 之外的
+/// 已知信息；`unassigned_partition_count` 表示「没有活跃成员分配」的实时状态，
+/// 不直接等同于消费故障（例如 Empty Group 的已提交分区均为未分配）。
+fn summarize_group_partitions(
+    group_keys: &BTreeSet<PartitionKey>,
+    committed: &HashMap<PartitionKey, i64>,
+    latest: &HashMap<PartitionKey, LatestOffsetInfo>,
+    assigned: &HashSet<PartitionKey>,
+) -> GroupPartitionSummary {
+    let mut topics = BTreeSet::new();
+    let mut committed_count = 0usize;
+    let mut assigned_count = 0usize;
+    let mut lag_known_count = 0usize;
+    let mut lagging_count = 0usize;
+    let mut total_committed = 0i64;
+    let mut total_leo = 0i64;
+    let mut total_lag = 0i64;
+    let mut max_lag = 0i64;
+    for key in group_keys {
+        topics.insert(key.0.as_str());
+        let committed_offset = committed.get(key).copied();
+        let (log_end_offset, _) = latest.get(key).cloned().unwrap_or((None, None));
+        let lag = match (committed_offset, log_end_offset) {
+            (Some(committed), Some(log_end)) => Some((log_end - committed).max(0)),
+            _ => None,
+        };
+        if let Some(committed) = committed_offset {
+            committed_count += 1;
+            total_committed += committed;
+        }
+        if let Some(log_end) = log_end_offset {
+            total_leo += log_end;
+        }
+        if let Some(lag_value) = lag {
+            lag_known_count += 1;
+            total_lag += lag_value;
+            max_lag = max_lag.max(lag_value);
+            if lag_value > 0 {
+                lagging_count += 1;
+            }
+        }
+        if assigned.contains(key) {
+            assigned_count += 1;
+        }
+    }
+    GroupPartitionSummary {
+        topic_count: topics.len(),
+        topics: topics.into_iter().map(str::to_string).collect(),
+        partition_count: group_keys.len(),
+        assigned_partition_count: assigned_count,
+        committed_partition_count: committed_count,
+        lag_known_partition_count: lag_known_count,
+        unassigned_partition_count: group_keys.len().saturating_sub(assigned_count),
+        lagging_partition_count: lagging_count,
+        total_committed_offset: total_committed,
+        total_log_end_offset: total_leo,
+        total_lag,
+        max_lag,
+    }
+}
+
+/// 批量查询 Consumer Group 的成员数、状态、分区 Lag 汇总（只读）。
+///
+/// - 可通过 `group_ids` 仅查询指定批次（UI 分批渐进加载），或用 `offset/limit` 分页；
+/// - DescribeGroups 按批拆分，ListConsumerGroupOffsets 受 Broker 单 Group 限制按 Group
+///   有界并发执行（不随数量无限增加并发），ListOffsets 按分区拆批；
+/// - 单批次/单个 Group 失败记录到对应 `error`，其余 Group 继续返回；
+/// - 整体受约 8s 内部预算约束，超时前返回已有结果并标记 `partial`。
+pub(crate) fn consumer_group_overview(
+    admin: &AdminClient<DefaultClientContext>,
+    timeout_ms: u64,
+    secrets: &crate::config::SecretBundle,
+    group_ids_filter: &[String],
+    limit: Option<usize>,
+    offset: usize,
+) -> Result<ConsumerGroupOverviewData, OperationError> {
+    let started = Instant::now();
+    let budget_ms = timeout_ms.clamp(1_000, GROUP_OVERVIEW_BUDGET_MS);
+    let deadline = started + Duration::from_millis(budget_ms);
+    let list_timeout = remaining_timeout_ms(deadline, timeout_ms).unwrap_or(budget_ms);
+    let listed = list_consumer_groups(admin, list_timeout, secrets)?;
+    let total_group_count = listed.groups.len();
+    if listed.groups.is_empty() {
+        return Ok(ConsumerGroupOverviewData {
+            groups: Vec::new(),
+            simulated: false,
+            queried_at_ms: now_ms(),
+            total_group_count: 0,
+            partial: false,
+            failed_group_count: 0,
+        });
+    }
+    let requested_filter: Option<HashSet<&str>> = if group_ids_filter.is_empty() {
+        None
+    } else {
+        Some(group_ids_filter.iter().map(String::as_str).collect())
+    };
+    let target_groups: Vec<ConsumerGroupSummary> = listed
+        .groups
+        .into_iter()
+        .filter(|group| {
+            requested_filter
+                .as_ref()
+                .map(|set| set.contains(group.group_id.as_str()))
+                .unwrap_or(true)
+        })
+        .skip(offset)
+        .take(limit.unwrap_or(usize::MAX))
+        .collect();
+    if target_groups.is_empty() {
+        return Ok(ConsumerGroupOverviewData {
+            groups: Vec::new(),
+            simulated: false,
+            queried_at_ms: now_ms(),
+            total_group_count,
+            partial: false,
+            failed_group_count: 0,
+        });
+    }
+    let group_ids: Vec<String> = target_groups
+        .iter()
+        .map(|group| group.group_id.clone())
+        .collect();
+
+    // 1) DescribeGroups：按批拆分 + 有界并发；单批失败只影响该批 Group。
+    let describe_started = Instant::now();
+    let describe_chunks: Vec<Vec<String>> = group_ids
+        .chunks(GROUP_DESCRIBE_BATCH_SIZE)
+        .map(|chunk| chunk.to_vec())
+        .collect();
+    let describe_outcomes = parallel_map(&describe_chunks, GROUP_DESCRIBE_CONCURRENCY, |chunk| {
+        let result = match remaining_timeout_ms(deadline, timeout_ms) {
+            Some(remaining) => describe_groups_batch(admin, chunk, remaining, secrets)
+                .map_err(|err| redact_secrets(&err.message, secrets)),
+            None => Err("查询超时：未在本次概览时间预算内完成（可重试）".to_string()),
+        };
+        (chunk.clone(), result)
+    });
+    let mut described: HashMap<String, BatchGroupDescription> = HashMap::new();
+    let mut describe_errors: HashMap<String, String> = HashMap::new();
+    for (chunk, outcome) in describe_outcomes {
+        match outcome {
+            Ok(outcome) => {
+                for (group_id, description) in outcome.described {
+                    described.insert(group_id, description);
+                }
+                for (group_id, message) in outcome.errors {
+                    describe_errors.insert(group_id, message);
+                }
+                for group_id in chunk {
+                    if !described.contains_key(&group_id)
+                        && !describe_errors.contains_key(&group_id)
+                    {
+                        describe_errors.insert(
+                            group_id,
+                            "Broker 未返回该 Consumer Group 的描述".to_string(),
+                        );
+                    }
+                }
+            }
+            Err(message) => {
+                for group_id in chunk {
+                    describe_errors.insert(group_id, message.clone());
+                }
+            }
+        }
+    }
+
+    let describe_ms = describe_started.elapsed().as_millis() as u64;
+
+    // 2) ListConsumerGroupOffsets：librdkafka 限制单请求单 Group，有界并发 + 整体预算。
+    let offsets_started = Instant::now();
+    let offsets_by_group = list_groups_offsets_batch(
+        admin,
+        &group_ids,
+        timeout_ms,
+        deadline,
+        secrets,
+        GROUP_OFFSETS_CONCURRENCY,
+    );
+    let offsets_ms = offsets_started.elapsed().as_millis() as u64;
+
+    let mut assigned_by_group: HashMap<String, HashSet<PartitionKey>> = HashMap::new();
+    let mut needed: BTreeMap<PartitionKey, ()> = BTreeMap::new();
+    for group_id in &group_ids {
+        let mut assigned: HashSet<PartitionKey> = HashSet::new();
+        if let Some(description) = described.get(group_id) {
+            for member in &description.members {
+                for (topic, partition) in &member.assignments {
+                    assigned.insert((topic.clone(), *partition));
+                }
+            }
+        }
+        if let Some(offsets) = offsets_by_group.get(group_id) {
+            for key in offsets.committed.keys() {
+                needed.insert(key.clone(), ());
+            }
+            for key in offsets.errors.keys() {
+                needed.insert(key.clone(), ());
+            }
+        }
+        for key in &assigned {
+            needed.insert(key.clone(), ());
+        }
+        assigned_by_group.insert(group_id.clone(), assigned);
+    }
+
+    // 3) ListOffsets：按分区拆批并限制并发；失败分区不伪造 Lag。
+    let leo_started = Instant::now();
+    let latest = if needed.is_empty() {
+        HashMap::new()
+    } else {
+        let keys: Vec<PartitionKey> = needed.keys().cloned().collect();
+        latest_log_end_offsets_batched(admin, &keys, timeout_ms, deadline, secrets)
+    };
+    let leo_ms = leo_started.elapsed().as_millis() as u64;
+
+    let mut groups = Vec::with_capacity(target_groups.len());
+    let mut failed_group_count = 0usize;
+    for summary in target_groups {
+        let description = described.get(&summary.group_id);
+        let offsets = offsets_by_group.get(&summary.group_id);
+        let assigned = assigned_by_group
+            .get(&summary.group_id)
+            .cloned()
+            .unwrap_or_default();
+
+        let mut group_keys: BTreeSet<PartitionKey> = BTreeSet::new();
+        if let Some(offsets) = offsets {
+            for key in offsets.committed.keys() {
+                group_keys.insert(key.clone());
+            }
+            for key in offsets.errors.keys() {
+                group_keys.insert(key.clone());
+            }
+        }
+        for key in &assigned {
+            group_keys.insert(key.clone());
+        }
+
+        let empty_committed = HashMap::new();
+        let committed = offsets
+            .map(|entry| &entry.committed)
+            .unwrap_or(&empty_committed);
+        let stats = summarize_group_partitions(&group_keys, committed, &latest, &assigned);
+
+        let mut errors: Vec<String> = Vec::new();
+        if let Some(message) = describe_errors.get(&summary.group_id) {
+            errors.push(format!("DescribeGroup：{message}"));
+        }
+        if let Some(message) = offsets.and_then(|entry| entry.group_error.as_ref()) {
+            errors.push(format!("Offset：{message}"));
+        }
+        if let Some((_, Some(message))) = group_keys
+            .iter()
+            .find_map(|key| latest.get(key).filter(|(_, error)| error.is_some()))
+        {
+            errors.push(format!("ListOffsets：{message}"));
+        }
+        let error = if errors.is_empty() {
+            None
+        } else {
+            failed_group_count += 1;
+            Some(errors.join("；"))
+        };
+
+        groups.push(ConsumerGroupLagSummary {
+            group_id: summary.group_id,
+            state: description
+                .map(|value| value.state.clone())
+                .unwrap_or_else(|| summary.state.clone()),
+            simple_consumer_group: description
+                .map(|value| value.simple)
+                .unwrap_or(summary.simple_consumer_group),
+            group_type: description
+                .map(|value| value.group_type.clone())
+                .unwrap_or_else(|| summary.group_type.clone()),
+            member_count: description.map(|value| value.member_count).unwrap_or(0),
+            topic_count: stats.topic_count,
+            topics: stats.topics,
+            partition_count: stats.partition_count,
+            assigned_partition_count: stats.assigned_partition_count,
+            committed_partition_count: stats.committed_partition_count,
+            lag_known_partition_count: stats.lag_known_partition_count,
+            unassigned_partition_count: stats.unassigned_partition_count,
+            lagging_partition_count: stats.lagging_partition_count,
+            total_committed_offset: stats.total_committed_offset,
+            total_log_end_offset: stats.total_log_end_offset,
+            total_lag: stats.total_lag,
+            max_lag: stats.max_lag,
+            error,
+        });
+    }
+    groups.sort_by(|a, b| {
+        b.total_lag
+            .cmp(&a.total_lag)
+            .then(a.group_id.cmp(&b.group_id))
+    });
+    let partial = failed_group_count > 0;
+    tracing::info!(
+        total_group_count,
+        target_group_count = group_ids.len(),
+        describe_chunks = describe_chunks.len(),
+        offset_requests = group_ids.len(),
+        offset_concurrency = GROUP_OFFSETS_CONCURRENCY,
+        failed_group_count,
+        partial,
+        describe_ms,
+        offsets_ms,
+        leo_ms,
+        elapsed_ms = started.elapsed().as_millis() as u64,
+        "Consumer Group 概览查询完成"
+    );
+    Ok(ConsumerGroupOverviewData {
+        groups,
+        simulated: false,
+        queried_at_ms: now_ms(),
+        total_group_count,
+        partial,
+        failed_group_count,
+    })
+}
+
 /// 使用 Kafka ListOffsets 一次查询多个分区的最新 Log End Offset。
 fn latest_log_end_offsets(
     admin: &AdminClient<DefaultClientContext>,
@@ -816,14 +1372,22 @@ struct BatchGroupDescription {
     members: Vec<BatchGroupMember>,
 }
 
-/// 一次 Admin 请求描述多个 Consumer Group（成员、分配、状态）。
+#[derive(Default)]
+struct DescribeGroupsOutcome {
+    described: HashMap<String, BatchGroupDescription>,
+    errors: HashMap<String, String>,
+}
+
+/// 一次 Admin 请求描述少量多个 Consumer Group（成员、分配、状态），单个 Group
+/// 错误记录到 `errors`，不阻断同批其他 Group。
 fn describe_groups_batch(
     admin: &AdminClient<DefaultClientContext>,
     group_ids: &[String],
     timeout_ms: u64,
-) -> Result<HashMap<String, BatchGroupDescription>, OperationError> {
+    secrets: &crate::config::SecretBundle,
+) -> Result<DescribeGroupsOutcome, OperationError> {
     if group_ids.is_empty() {
-        return Ok(HashMap::new());
+        return Ok(DescribeGroupsOutcome::default());
     }
     let client = admin_client_ptr(admin);
     let cstrings: Vec<CString> = group_ids
@@ -865,27 +1429,30 @@ fn describe_groups_batch(
     let mut count: usize = 0;
     let descriptions =
         unsafe { rk::rd_kafka_DescribeConsumerGroups_result_groups(result, &mut count) };
-    let mut described = HashMap::new();
+    let mut outcome = DescribeGroupsOutcome::default();
     if descriptions.is_null() {
-        return Ok(described);
+        return Ok(outcome);
     }
     for index in 0..count {
         let description = unsafe { *descriptions.add(index) };
         if description.is_null() {
             continue;
         }
-        if let Some((code, _)) =
-            error_string(unsafe { rk::rd_kafka_ConsumerGroupDescription_error(description) })
-        {
-            if code != 0 {
-                continue;
-            }
-        }
         let group_id =
             unsafe { cstr_to_string(rk::rd_kafka_ConsumerGroupDescription_group_id(description)) }
                 .unwrap_or_default();
         if group_id.is_empty() {
             continue;
+        }
+        if let Some((code, reason)) =
+            error_string(unsafe { rk::rd_kafka_ConsumerGroupDescription_error(description) })
+        {
+            if code != 0 {
+                outcome
+                    .errors
+                    .insert(group_id, redact_secrets(&reason, secrets));
+                continue;
+            }
         }
         let state =
             group_state_name(unsafe { rk::rd_kafka_ConsumerGroupDescription_state(description) });
@@ -933,7 +1500,7 @@ fn describe_groups_batch(
                 assignments,
             });
         }
-        described.insert(
+        outcome.described.insert(
             group_id,
             BatchGroupDescription {
                 state,
@@ -944,7 +1511,7 @@ fn describe_groups_batch(
             },
         );
     }
-    Ok(described)
+    Ok(outcome)
 }
 
 /// 查询单个 Group 在指定 Topic 各 Partition 上的 committed offset。
@@ -954,11 +1521,16 @@ fn describe_groups_batch(
 fn list_group_topic_offsets(
     admin: &AdminClient<DefaultClientContext>,
     group_id: &str,
-    partitions: *const rk::rd_kafka_topic_partition_list_t,
+    topic: &str,
+    partitions: &[i32],
     timeout_ms: u64,
 ) -> Result<GroupTopicOffsets, OperationError> {
+    let mut partition_filter = TopicPartitionList::new(partitions.len())?;
+    for partition in partitions {
+        partition_filter.add_latest(topic, *partition)?;
+    }
     let client = admin_client_ptr(admin);
-    let request = ListGroupOffsetsRequest::with_partitions(group_id, partitions)?;
+    let request = ListGroupOffsetsRequest::with_partitions(group_id, partition_filter.0)?;
     let options = AdminOptions::new(
         client,
         rk::rd_kafka_admin_op_t::RD_KAFKA_ADMIN_OP_LISTCONSUMERGROUPOFFSETS,
@@ -1043,13 +1615,23 @@ pub(crate) fn topic_consumer_groups(
             "Topic 名称不能为空",
         ));
     }
-    let listed = list_consumer_groups(admin, timeout_ms, secrets)?;
+    let started = Instant::now();
+    let budget_ms = timeout_ms.clamp(1_000, GROUP_OVERVIEW_BUDGET_MS);
+    let deadline = started + Duration::from_millis(budget_ms);
+    let listed = list_consumer_groups(
+        admin,
+        remaining_timeout_ms(deadline, timeout_ms).unwrap_or(budget_ms),
+        secrets,
+    )?;
     if listed.groups.is_empty() {
         return Ok(crate::protocol::TopicConsumersData {
             topic: topic.to_string(),
             groups: Vec::new(),
             simulated: false,
             queried_at_ms: now_ms(),
+            partial: false,
+            failed_group_count: 0,
+            error: None,
         });
     }
     let group_ids: Vec<String> = listed
@@ -1057,7 +1639,42 @@ pub(crate) fn topic_consumer_groups(
         .iter()
         .map(|group| group.group_id.clone())
         .collect();
-    let described = describe_groups_batch(admin, &group_ids, timeout_ms)?;
+
+    // DescribeGroups 按批拆分 + 有界并发，避免大集群单请求响应过大。
+    let describe_chunks: Vec<Vec<String>> = group_ids
+        .chunks(GROUP_DESCRIBE_BATCH_SIZE)
+        .map(|chunk| chunk.to_vec())
+        .collect();
+    let describe_outcomes = parallel_map(&describe_chunks, GROUP_DESCRIBE_CONCURRENCY, |chunk| {
+        let result = match remaining_timeout_ms(deadline, timeout_ms) {
+            Some(remaining) => describe_groups_batch(admin, chunk, remaining, secrets)
+                .map_err(|err| redact_secrets(&err.message, secrets)),
+            None => Err("查询超时：未在本次查询时间预算内完成（可重试）".to_string()),
+        };
+        (chunk.clone(), result)
+    });
+    let mut described: HashMap<String, BatchGroupDescription> = HashMap::new();
+    let mut failed_group_ids: HashSet<String> = HashSet::new();
+    let mut first_error: Option<String> = None;
+    for (chunk, outcome) in describe_outcomes {
+        match outcome {
+            Ok(outcome) => {
+                for (group_id, description) in outcome.described {
+                    described.insert(group_id, description);
+                }
+                for (group_id, message) in outcome.errors {
+                    first_error.get_or_insert_with(|| message.clone());
+                    failed_group_ids.insert(group_id);
+                }
+            }
+            Err(message) => {
+                first_error.get_or_insert_with(|| message.clone());
+                for group_id in chunk {
+                    failed_group_ids.insert(group_id);
+                }
+            }
+        }
+    }
 
     // 只请求本 Topic 的分区，减少每个 Group 的 Offset 响应数据量。
     let topic_meta = crate::kafka::topic_detail_metadata(admin, topic, timeout_ms, secrets)?;
@@ -1074,11 +1691,40 @@ pub(crate) fn topic_consumer_groups(
             groups: Vec::new(),
             simulated: false,
             queried_at_ms: now_ms(),
+            partial: false,
+            failed_group_count: 0,
+            error: None,
         });
     }
-    let mut partition_filter = TopicPartitionList::new(topic_partitions.len())?;
-    for partition in &topic_partitions {
-        partition_filter.add_latest(topic, *partition)?;
+
+    // 每个 Group 一个受限范围 Offset 请求；Broker 限制单请求单 Group，使用有界并发。
+    let offset_outcomes = parallel_map(&group_ids, GROUP_OFFSETS_CONCURRENCY, |group_id| {
+        let outcome = match remaining_timeout_ms(deadline, timeout_ms) {
+            Some(remaining) => {
+                list_group_topic_offsets(admin, group_id, topic, &topic_partitions, remaining)
+                    .map_err(|err| (err.code, redact_secrets(&err.message, secrets)))
+            }
+            None => Err((
+                ErrorCode::RequestTimeout,
+                "查询超时：未在本次查询时间预算内完成（可重试）".to_string(),
+            )),
+        };
+        (group_id.clone(), outcome)
+    });
+    let mut offsets_by_group: HashMap<String, GroupTopicOffsets> = HashMap::new();
+    for (group_id, outcome) in offset_outcomes {
+        match outcome {
+            Ok(result) => {
+                offsets_by_group.insert(group_id, result);
+            }
+            Err((code, message)) => {
+                if code == ErrorCode::GroupNotFound {
+                    continue;
+                }
+                first_error.get_or_insert_with(|| message.clone());
+                failed_group_ids.insert(group_id);
+            }
+        }
     }
 
     struct GroupCandidate {
@@ -1090,7 +1736,14 @@ pub(crate) fn topic_consumer_groups(
     }
     let mut candidates: Vec<GroupCandidate> = Vec::new();
     for summary in listed.groups {
+        if failed_group_ids.contains(&summary.group_id) {
+            continue;
+        }
         let Some(description) = described.get(&summary.group_id) else {
+            failed_group_ids.insert(summary.group_id);
+            continue;
+        };
+        let Some((committed, errors)) = offsets_by_group.remove(&summary.group_id) else {
             continue;
         };
         let members: Vec<crate::protocol::TopicConsumerMember> = description
@@ -1115,16 +1768,6 @@ pub(crate) fn topic_consumer_groups(
                 })
             })
             .collect();
-        let (committed, errors) = match list_group_topic_offsets(
-            admin,
-            &summary.group_id,
-            partition_filter.0,
-            timeout_ms,
-        ) {
-            Ok(result) => result,
-            Err(err) if err.code == ErrorCode::GroupNotFound => continue,
-            Err(err) => return Err(err),
-        };
         if members.is_empty() && committed.is_empty() && errors.is_empty() {
             continue;
         }
@@ -1143,11 +1786,15 @@ pub(crate) fn topic_consumer_groups(
         });
     }
     if candidates.is_empty() {
+        let failed_group_count = failed_group_ids.len();
         return Ok(crate::protocol::TopicConsumersData {
             topic: topic.to_string(),
             groups: Vec::new(),
             simulated: false,
             queried_at_ms: now_ms(),
+            partial: failed_group_count > 0,
+            failed_group_count,
+            error: first_error,
         });
     }
 
@@ -1155,7 +1802,7 @@ pub(crate) fn topic_consumer_groups(
         .iter()
         .map(|partition| (topic.to_string(), *partition))
         .collect();
-    let latest = latest_log_end_offsets(admin, &needed, timeout_ms, secrets)?;
+    let latest = latest_log_end_offsets_batched(admin, &needed, timeout_ms, deadline, secrets);
 
     let mut groups = Vec::with_capacity(candidates.len());
     for candidate in candidates {
@@ -1224,11 +1871,28 @@ pub(crate) fn topic_consumer_groups(
         });
     }
     groups.sort_by(|a, b| b.max_lag.cmp(&a.max_lag).then(a.group_id.cmp(&b.group_id)));
+    let failed_group_count = failed_group_ids.len();
+    let partial = failed_group_count > 0;
+    tracing::info!(
+        topic,
+        listed_groups = group_ids.len(),
+        returned_groups = groups.len(),
+        describe_chunks = describe_chunks.len(),
+        offset_requests = group_ids.len(),
+        offset_concurrency = GROUP_OFFSETS_CONCURRENCY,
+        failed_group_count,
+        partial,
+        elapsed_ms = started.elapsed().as_millis() as u64,
+        "Topic Consumer Groups 查询完成"
+    );
     Ok(crate::protocol::TopicConsumersData {
         topic: topic.to_string(),
         groups,
         simulated: false,
         queried_at_ms: now_ms(),
+        partial,
+        failed_group_count,
+        error: first_error,
     })
 }
 
@@ -1292,4 +1956,65 @@ pub(crate) fn message_consumer_status(
         simulated: false,
         queried_at_ms: now_ms(),
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn summarize_group_partitions_counts_topics_lag_and_unassigned() {
+        let mut keys = BTreeSet::new();
+        for (topic, partition) in [("orders", 0), ("orders", 1), ("payments", 0), ("events", 2)] {
+            keys.insert((topic.to_string(), partition));
+        }
+        let mut committed = HashMap::new();
+        committed.insert(("orders".to_string(), 0), 10i64);
+        committed.insert(("orders".to_string(), 1), 20i64);
+        committed.insert(("payments".to_string(), 0), 5i64);
+        // ("events", 2) 没有 committed offset，不伪造 Lag。
+        let mut latest = HashMap::new();
+        latest.insert(("orders".to_string(), 0), (Some(15i64), None));
+        latest.insert(("orders".to_string(), 1), (Some(20i64), None));
+        latest.insert(("payments".to_string(), 0), (Some(30i64), None));
+        latest.insert(("events".to_string(), 2), (Some(7i64), None));
+        let mut assigned = HashSet::new();
+        assigned.insert(("orders".to_string(), 0));
+        assigned.insert(("orders".to_string(), 1));
+        assigned.insert(("events".to_string(), 2));
+
+        let stats = summarize_group_partitions(&keys, &committed, &latest, &assigned);
+        assert_eq!(stats.topic_count, 3);
+        assert_eq!(stats.topics, vec!["events", "orders", "payments"]);
+        assert_eq!(stats.partition_count, 4);
+        assert_eq!(stats.assigned_partition_count, 3);
+        assert_eq!(stats.committed_partition_count, 3);
+        assert_eq!(stats.lag_known_partition_count, 3);
+        assert_eq!(stats.unassigned_partition_count, 1);
+        assert_eq!(stats.lagging_partition_count, 2);
+        assert_eq!(stats.total_committed_offset, 35);
+        assert_eq!(stats.total_log_end_offset, 72);
+        assert_eq!(stats.total_lag, 30);
+        assert_eq!(stats.max_lag, 25);
+    }
+
+    #[test]
+    fn summarize_group_partitions_handles_empty_group() {
+        let mut keys = BTreeSet::new();
+        keys.insert(("orders".to_string(), 0));
+        keys.insert(("orders".to_string(), 1));
+        let mut committed = HashMap::new();
+        committed.insert(("orders".to_string(), 0), 4i64);
+        let mut latest = HashMap::new();
+        latest.insert(("orders".to_string(), 0), (Some(10i64), None));
+        latest.insert(("orders".to_string(), 1), (Some(3i64), None));
+        let assigned = HashSet::new();
+
+        let stats = summarize_group_partitions(&keys, &committed, &latest, &assigned);
+        assert_eq!(stats.topic_count, 1);
+        assert_eq!(stats.unassigned_partition_count, 2);
+        assert_eq!(stats.lag_known_partition_count, 1);
+        assert_eq!(stats.lagging_partition_count, 1);
+        assert_eq!(stats.total_lag, 6);
+    }
 }
