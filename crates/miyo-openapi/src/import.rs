@@ -1,5 +1,6 @@
 //! OpenAPI 3.0 导入（M7）。
 
+use std::cell::RefCell;
 use std::collections::HashMap;
 use std::str::FromStr;
 
@@ -7,7 +8,8 @@ use indexmap::IndexMap;
 use miyo_core::model::{BodySpec, HttpMethod, KeyValue, RequestSpec};
 use miyo_core::AppError;
 use openapiv3::{
-    MediaType, OpenAPI, Parameter, ReferenceOr, RequestBody, Schema, SchemaKind, Type,
+    Components, MediaType, OpenAPI, Parameter, ReferenceOr, RequestBody, Response, Schema,
+    SchemaKind, Type,
 };
 use serde::Serialize;
 
@@ -254,6 +256,7 @@ fn normalize_schema_node(value: &mut serde_json::Value) {
 /// 解析并导入 OpenAPI 文档，返回待落库的接口列表。
 pub fn import_endpoints(text: &str) -> Result<Vec<ImportedEndpoint>, AppError> {
     let spec = parse_openapi(text)?;
+    let resolver = RefResolver::new(spec.components.as_ref());
     let mut out = Vec::new();
     for (path, item) in &spec.paths.paths {
         let ReferenceOr::Item(path_item) = item else {
@@ -261,13 +264,151 @@ pub fn import_endpoints(text: &str) -> Result<Vec<ImportedEndpoint>, AppError> {
         };
         for (method_str, op) in path_item.iter() {
             let method = HttpMethod::from_str(method_str)?;
-            out.push(map_operation(path, method, op));
+            out.push(map_operation(path, method, op, &resolver));
         }
     }
     Ok(out)
 }
 
-fn map_operation(path: &str, method: HttpMethod, op: &openapiv3::Operation) -> ImportedEndpoint {
+// ---------- $ref 解析（issue #282）----------
+//
+// 旧实现遇到 `ReferenceOr::Reference` 一律当 `{}` / `None`，于是
+// `requestBody.content.application/json.schema.$ref`、`requestBody.$ref`、
+// `parameters[].$ref` 这类 OpenAPI 3.0 最标准的复用写法导入后参数/请求体全丢。
+// 这里把 `components` 传进映射链路，统一解 `#/components/<section>/<name>`。
+// 解析不到的（外部文件、非法指针、循环引用）仍按旧行为降级为空值，不 panic。
+
+/// `#/components/schemas/<name>` 前缀。
+const SCHEMA_REF_PREFIX: &str = "#/components/schemas/";
+/// `#/components/requestBodies/<name>` 前缀。
+const REQUEST_BODY_REF_PREFIX: &str = "#/components/requestBodies/";
+/// `#/components/parameters/<name>` 前缀。
+const PARAMETER_REF_PREFIX: &str = "#/components/parameters/";
+/// `#/components/responses/<name>` 前缀。
+const RESPONSE_REF_PREFIX: &str = "#/components/responses/";
+/// `#/components/examples/<name>` 前缀。
+const EXAMPLE_REF_PREFIX: &str = "#/components/examples/";
+/// 链式 `$ref`（components 内 A → B → C）最多跟随的跳数。
+const MAX_REF_HOPS: usize = 8;
+
+/// 把 `#/components/<section>/<name>` 形式的引用拆出 `<name>`。
+///
+/// 只支持本地组件引用；外部文件（`other.yaml#/...`）与更深层的指针
+/// （`#/components/schemas/A/properties/x`）返回 `None`，由调用方降级。
+/// 名称里的 JSON Pointer 转义（`~1` → `/`、`~0` → `~`）按规范还原。
+fn ref_name(reference: &str, prefix: &str) -> Option<String> {
+    let raw = reference.strip_prefix(prefix)?;
+    if raw.is_empty() || raw.contains('/') {
+        return None;
+    }
+    Some(raw.replace("~1", "/").replace("~0", "~"))
+}
+
+fn empty_object() -> serde_json::Value {
+    serde_json::Value::Object(serde_json::Map::new())
+}
+
+/// `$ref` 解析上下文：持有 `components`，把引用解到实体。
+struct RefResolver<'a> {
+    /// 文档可能没有 `components`（纯内联写法），此时所有引用都解析不到。
+    components: Option<&'a Components>,
+    /// 正在展开的 schema 引用名（循环引用保护：A → B → A 时返回 `{}`）。
+    visiting: RefCell<Vec<String>>,
+}
+
+impl<'a> RefResolver<'a> {
+    fn new(components: Option<&'a Components>) -> Self {
+        RefResolver {
+            components,
+            visiting: RefCell::new(Vec::new()),
+        }
+    }
+
+    /// `#/components/schemas/<name>` → 实体（支持 components 内链式引用）。
+    fn resolve_schema(&self, schema: &'a ReferenceOr<Schema>) -> Option<&'a Schema> {
+        let mut cur = schema;
+        for _ in 0..MAX_REF_HOPS {
+            match cur {
+                ReferenceOr::Item(s) => return Some(s),
+                ReferenceOr::Reference { reference } => {
+                    let name = ref_name(reference, SCHEMA_REF_PREFIX)?;
+                    cur = self.components?.schemas.get(&name)?;
+                }
+            }
+        }
+        None
+    }
+
+    /// `#/components/requestBodies/<name>` → 实体。
+    fn resolve_request_body(&self, rb: &'a ReferenceOr<RequestBody>) -> Option<&'a RequestBody> {
+        let mut cur = rb;
+        for _ in 0..MAX_REF_HOPS {
+            match cur {
+                ReferenceOr::Item(rb) => return Some(rb),
+                ReferenceOr::Reference { reference } => {
+                    let name = ref_name(reference, REQUEST_BODY_REF_PREFIX)?;
+                    cur = self.components?.request_bodies.get(&name)?;
+                }
+            }
+        }
+        None
+    }
+
+    /// `#/components/parameters/<name>` → 实体。
+    fn resolve_parameter(&self, p: &'a ReferenceOr<Parameter>) -> Option<&'a Parameter> {
+        let mut cur = p;
+        for _ in 0..MAX_REF_HOPS {
+            match cur {
+                ReferenceOr::Item(p) => return Some(p),
+                ReferenceOr::Reference { reference } => {
+                    let name = ref_name(reference, PARAMETER_REF_PREFIX)?;
+                    cur = self.components?.parameters.get(&name)?;
+                }
+            }
+        }
+        None
+    }
+
+    /// `#/components/responses/<name>` → 实体。
+    fn resolve_response(&self, r: &'a ReferenceOr<Response>) -> Option<&'a Response> {
+        let mut cur = r;
+        for _ in 0..MAX_REF_HOPS {
+            match cur {
+                ReferenceOr::Item(r) => return Some(r),
+                ReferenceOr::Reference { reference } => {
+                    let name = ref_name(reference, RESPONSE_REF_PREFIX)?;
+                    cur = self.components?.responses.get(&name)?;
+                }
+            }
+        }
+        None
+    }
+
+    /// `#/components/examples/<name>` 的 `value`。
+    fn resolve_example(
+        &self,
+        ex: &'a ReferenceOr<openapiv3::Example>,
+    ) -> Option<&'a serde_json::Value> {
+        let mut cur = ex;
+        for _ in 0..MAX_REF_HOPS {
+            match cur {
+                ReferenceOr::Item(ex) => return ex.value.as_ref(),
+                ReferenceOr::Reference { reference } => {
+                    let name = ref_name(reference, EXAMPLE_REF_PREFIX)?;
+                    cur = self.components?.examples.get(&name)?;
+                }
+            }
+        }
+        None
+    }
+}
+
+fn map_operation<'a>(
+    path: &str,
+    method: HttpMethod,
+    op: &'a openapiv3::Operation,
+    resolver: &RefResolver<'a>,
+) -> ImportedEndpoint {
     // tags 是扁平分组，只对应一级文件夹。
     let folder_path: Vec<String> = op
         .tags
@@ -280,19 +421,19 @@ fn map_operation(path: &str, method: HttpMethod, op: &openapiv3::Operation) -> I
     let mut headers = Vec::new();
     let mut path_variables = Vec::new();
     for p in &op.parameters {
-        let ReferenceOr::Item(Parameter::Query { parameter_data, .. }) = p else {
+        let Some(Parameter::Query { parameter_data, .. }) = resolver.resolve_parameter(p) else {
             continue;
         };
         params.push(kv_from_data(parameter_data));
     }
     for p in &op.parameters {
-        let ReferenceOr::Item(Parameter::Header { parameter_data, .. }) = p else {
+        let Some(Parameter::Header { parameter_data, .. }) = resolver.resolve_parameter(p) else {
             continue;
         };
         headers.push(kv_from_data(parameter_data));
     }
     for p in &op.parameters {
-        let ReferenceOr::Item(Parameter::Path { parameter_data, .. }) = p else {
+        let Some(Parameter::Path { parameter_data, .. }) = resolver.resolve_parameter(p) else {
             continue;
         };
         path_variables.push(kv_from_data(parameter_data));
@@ -305,16 +446,13 @@ fn map_operation(path: &str, method: HttpMethod, op: &openapiv3::Operation) -> I
     let body = op
         .request_body
         .as_ref()
-        .and_then(|rb| match rb {
-            ReferenceOr::Item(rb) => Some(rb),
-            ReferenceOr::Reference { .. } => None,
-        })
-        .map(body_from_request_body)
+        .and_then(|rb| resolver.resolve_request_body(rb))
+        .map(|rb| body_from_request_body(rb, resolver))
         .unwrap_or(BodySpec::None);
 
     let mut examples = Vec::new();
     for (status, resp) in &op.responses.responses {
-        let ReferenceOr::Item(r) = resp else {
+        let Some(r) = resolver.resolve_response(resp) else {
             continue;
         };
         let status_str = status.to_string();
@@ -412,13 +550,13 @@ pub(crate) fn supplement_path_variables(path: &str, path_variables: &mut Vec<Key
     }
 }
 
-fn body_from_request_body(rb: &RequestBody) -> BodySpec {
+fn body_from_request_body<'a>(rb: &'a RequestBody, resolver: &RefResolver<'a>) -> BodySpec {
     for (content_type, media) in &rb.content {
         if content_type.contains("json") {
             // 显式 example 优先；缺失时由 schema 合成占位体。
             // 只给 schema（无 example）是 OpenAPI 3.0 最常见的写法，
             // 旧实现一律落成 `{}`，等于把整个请求体参数丢掉。
-            let synthesized = example_from_media(media);
+            let synthesized = example_from_media(media, resolver);
             let raw = match synthesized {
                 Some(v) => value_to_string(&v),
                 None => "{}".into(),
@@ -429,7 +567,7 @@ fn body_from_request_body(rb: &RequestBody) -> BodySpec {
     for (content_type, media) in &rb.content {
         if content_type.contains("x-www-form-urlencoded") {
             // 同样：fields 由 example 或 schema.properties 得来。
-            let fields = urlencoded_fields(media);
+            let fields = urlencoded_fields(media, resolver);
             return BodySpec::UrlEncoded { fields };
         }
     }
@@ -439,36 +577,70 @@ fn body_from_request_body(rb: &RequestBody) -> BodySpec {
 /// 合成 JSON 体：显式 `example` → 集合式 `examples` 首值 → schema 推导。
 ///
 /// 返回 `None` 表示连 schema 都没有，调用方回退到 `{}`。
-fn example_from_media(media: &MediaType) -> Option<serde_json::Value> {
+fn example_from_media<'a>(
+    media: &'a MediaType,
+    resolver: &RefResolver<'a>,
+) -> Option<serde_json::Value> {
     if let Some(ex) = &media.example {
         return Some(ex.clone());
     }
     // `examples` 是 `media.example` 的互斥替代（Map<String, Example|Ref>）；
-    // 取第一个带 value 的，顺序即文档顺序。
+    // 取第一个带 value 的，顺序即文档顺序（`$ref` 指向 components.examples）。
     for (_, ex) in &media.examples {
-        let ReferenceOr::Item(ex) = ex else { continue };
-        if let Some(v) = &ex.value {
+        if let Some(v) = resolver.resolve_example(ex) {
             return Some(v.clone());
         }
     }
     let schema = media.schema.as_ref()?;
-    Some(example_from_schema_inner(schema, 0))
+    Some(example_from_schema_ref(schema, resolver, 0))
 }
 
 /// `&ReferenceOr<Box<Schema>>`（properties / items 的形状）→ 值。
-fn example_from_boxed(schema: &ReferenceOr<Box<Schema>>, depth: usize) -> serde_json::Value {
+fn example_from_boxed<'a>(
+    schema: &'a ReferenceOr<Box<Schema>>,
+    resolver: &RefResolver<'a>,
+    depth: usize,
+) -> serde_json::Value {
     match schema {
-        ReferenceOr::Item(b) => example_from_schema(b, depth),
-        ReferenceOr::Reference { .. } => serde_json::Value::Object(serde_json::Map::new()),
+        ReferenceOr::Item(b) => example_from_schema(b, resolver, depth),
+        ReferenceOr::Reference { reference } => example_from_ref_name(reference, resolver, depth),
     }
+}
+
+/// 按引用名展开 `#/components/schemas/<name>`。
+///
+/// 循环引用保护：引用名已在当前展开链上（A → B → A）直接返回 `{}`，
+/// 避免把自引用 schema 展开成十几层嵌套对象。
+fn example_from_ref_name(
+    reference: &str,
+    resolver: &RefResolver<'_>,
+    depth: usize,
+) -> serde_json::Value {
+    let Some(name) = ref_name(reference, SCHEMA_REF_PREFIX) else {
+        return empty_object();
+    };
+    if resolver.visiting.borrow().iter().any(|n| n == &name) {
+        return empty_object();
+    }
+    let Some(target) = resolver.components.and_then(|c| c.schemas.get(&name)) else {
+        return empty_object();
+    };
+    resolver.visiting.borrow_mut().push(name);
+    let value = example_from_schema_ref(target, resolver, depth);
+    resolver.visiting.borrow_mut().pop();
+    value
 }
 
 /// 由 schema 推导一份占位示例值（结构化字段导入的核心）。
 ///
 /// 优先级：`example` > `default` > `enum[0]` > 按类型骨架。
-/// `$ref` 不解析（本函数拿不到 components，且导入对 schema 无损要求低），
-/// 走 `{}` 兜底，与旧行为一致，不会更差。
-fn example_from_schema(schema: &Schema, depth: usize) -> serde_json::Value {
+/// 遇到 `$ref` 会解析到 `components.schemas` 继续推导（issue #282）；
+/// 解析不到时仍按旧行为走 `{}` 兜底。
+fn example_from_schema(
+    schema: &Schema,
+    resolver: &RefResolver<'_>,
+    depth: usize,
+) -> serde_json::Value {
     if let Some(ex) = &schema.schema_data.example {
         return ex.clone();
     }
@@ -477,13 +649,13 @@ fn example_from_schema(schema: &Schema, depth: usize) -> serde_json::Value {
     }
     // 深度上限：自引用 schema 防爆栈（顺带封顶嵌套对象体积）。
     if depth >= MAX_SCHEMA_DEPTH {
-        return serde_json::Value::Object(serde_json::Map::new());
+        return empty_object();
     }
     match &schema.schema_kind {
         SchemaKind::Type(Type::Object(obj)) => {
             let mut map = serde_json::Map::new();
             for (name, prop) in &obj.properties {
-                map.insert(name.clone(), example_from_boxed(prop, depth + 1));
+                map.insert(name.clone(), example_from_boxed(prop, resolver, depth + 1));
             }
             serde_json::Value::Object(map)
         }
@@ -491,7 +663,7 @@ fn example_from_schema(schema: &Schema, depth: usize) -> serde_json::Value {
             let item = arr
                 .items
                 .as_ref()
-                .map(|i| example_from_boxed(i, depth + 1))
+                .map(|i| example_from_boxed(i, resolver, depth + 1))
                 .unwrap_or(serde_json::Value::Null);
             serde_json::Value::Array(vec![item])
         }
@@ -504,25 +676,29 @@ fn example_from_schema(schema: &Schema, depth: usize) -> serde_json::Value {
         }
         SchemaKind::Type(Type::Boolean(_)) => serde_json::Value::Bool(false),
         // 组合类型：取分支第一个可用示例，比 {} 更接近真实请求体。
-        SchemaKind::AllOf { all_of } => merge_all_of(all_of, depth),
+        SchemaKind::AllOf { all_of } => merge_all_of(all_of, resolver, depth),
         SchemaKind::OneOf { one_of } => one_of
             .first()
-            .map(|s| example_from_schema_inner(s, depth + 1))
+            .map(|s| example_from_schema_ref(s, resolver, depth + 1))
             .unwrap_or(serde_json::Value::Null),
         SchemaKind::AnyOf { any_of } => any_of
             .first()
-            .map(|s| example_from_schema_inner(s, depth + 1))
+            .map(|s| example_from_schema_ref(s, resolver, depth + 1))
             .unwrap_or(serde_json::Value::Null),
-        _ => serde_json::Value::Object(serde_json::Map::new()),
+        _ => empty_object(),
     }
 }
 
 /// `allOf` 合并：所有分支同上时并入同一个对象（典型 `allOf: [Obj, {required}]`）。
-fn merge_all_of(branches: &[ReferenceOr<Schema>], depth: usize) -> serde_json::Value {
+fn merge_all_of(
+    branches: &[ReferenceOr<Schema>],
+    resolver: &RefResolver<'_>,
+    depth: usize,
+) -> serde_json::Value {
     let mut map = serde_json::Map::new();
     let mut merged_any = false;
     for b in branches {
-        if let serde_json::Value::Object(part) = example_from_schema_inner(b, depth + 1) {
+        if let serde_json::Value::Object(part) = example_from_schema_ref(b, resolver, depth + 1) {
             for (k, v) in part {
                 map.insert(k, v);
             }
@@ -532,15 +708,19 @@ fn merge_all_of(branches: &[ReferenceOr<Schema>], depth: usize) -> serde_json::V
     if merged_any {
         serde_json::Value::Object(map)
     } else {
-        serde_json::Value::Object(serde_json::Map::new())
+        empty_object()
     }
 }
 
-/// `allOf` 的分支是 `ReferenceOr<Schema>`（非 Box）。
-fn example_from_schema_inner(schema: &ReferenceOr<Schema>, depth: usize) -> serde_json::Value {
+/// `allOf` 的分支是 `ReferenceOr<Schema>`（非 Box）；`$ref` 会解析到 components。
+fn example_from_schema_ref(
+    schema: &ReferenceOr<Schema>,
+    resolver: &RefResolver<'_>,
+    depth: usize,
+) -> serde_json::Value {
     match schema {
-        ReferenceOr::Item(s) => example_from_schema(s, depth),
-        ReferenceOr::Reference { .. } => serde_json::Value::Object(serde_json::Map::new()),
+        ReferenceOr::Item(s) => example_from_schema(s, resolver, depth),
+        ReferenceOr::Reference { reference } => example_from_ref_name(reference, resolver, depth),
     }
 }
 
@@ -552,14 +732,18 @@ fn first_enum_string(enumeration: &[Option<String>]) -> Option<String> {
 const MAX_SCHEMA_DEPTH: usize = 12;
 
 /// x-www-form-urlencoded 字段：example 对象优先，其次 schema.properties。
-fn urlencoded_fields(media: &MediaType) -> Vec<KeyValue> {
+fn urlencoded_fields<'a>(media: &'a MediaType, resolver: &RefResolver<'a>) -> Vec<KeyValue> {
     if let Some(serde_json::Value::Object(map)) = &media.example {
         return map
             .iter()
             .map(|(k, v)| KeyValue::new(k.clone(), value_to_string(v)))
             .collect();
     }
-    let Some(ReferenceOr::Item(schema)) = &media.schema else {
+    let Some(schema) = media
+        .schema
+        .as_ref()
+        .and_then(|s| resolver.resolve_schema(s))
+    else {
         return Vec::new();
     };
     let SchemaKind::Type(Type::Object(obj)) = &schema.schema_kind else {
@@ -568,7 +752,7 @@ fn urlencoded_fields(media: &MediaType) -> Vec<KeyValue> {
     obj.properties
         .iter()
         .map(|(name, prop)| {
-            let v = example_from_boxed(prop, 0);
+            let v = example_from_boxed(prop, resolver, 0);
             KeyValue::new(name.clone(), value_to_string(&v))
         })
         .collect()
@@ -1021,17 +1205,194 @@ mod tests {
         assert_eq!(v["userId"], 1);
     }
 
+    // ---------- $ref 解析（issue #282 回归）----------
+    //
+    // 旧 bug：`ReferenceOr::Reference` 一律当 `{}` / `None`，`schema.$ref`
+    // 这种最常见的复用写法导入后请求体参数全丢。
+
     #[test]
-    fn request_body_reference_degrades_gracefully() {
-        // `$ref` 不解析（拿不到 components），但不能 panic，且不返回字段。
+    fn schema_ref_in_request_body_resolves_from_components() {
+        // issue #282 原样：requestBody.content.application/json.schema.$ref。
+        let spec = r##"{
+          "openapi": "3.0.0", "info": { "title": "t", "version": "1" },
+          "paths": { "/posts": { "post": {
+            "requestBody": { "required": true, "content": { "application/json": {
+              "schema": { "$ref": "#/components/schemas/Post" }
+            } } },
+            "responses": { "200": { "description": "ok" } } } } },
+          "components": { "schemas": { "Post": {
+            "type": "object",
+            "properties": {
+              "title": { "type": "string", "example": "小秦技术" },
+              "userId": { "type": "integer" },
+              "published": { "type": "boolean" }
+            }
+          } } }
+        }"##;
+        let body = json_body(spec);
+        assert_eq!(
+            body,
+            serde_json::json!({ "title": "小秦技术", "userId": 0, "published": false }),
+            "$ref 指向的 schema 字段应完整导入"
+        );
+    }
+
+    #[test]
+    fn request_body_ref_resolves_from_components() {
+        // requestBody 本身是 $ref（`#/components/requestBodies/<name>`）。
+        let spec = r##"{
+          "openapi": "3.0.0", "info": { "title": "t", "version": "1" },
+          "paths": { "/posts": { "post": {
+            "requestBody": { "$ref": "#/components/requestBodies/PostBody" },
+            "responses": { "200": { "description": "ok" } } } } },
+          "components": { "requestBodies": { "PostBody": {
+            "content": { "application/json": {
+              "schema": { "type": "object", "properties": { "name": { "type": "string", "example": "n" } } }
+            } }
+          } } }
+        }"##;
+        assert_eq!(json_body(spec), serde_json::json!({ "name": "n" }));
+    }
+
+    #[test]
+    fn nested_property_refs_arrays_and_allof_resolve() {
+        // properties / items / allOf 分支里的 $ref 都要递归解析。
+        let spec = r##"{
+          "openapi": "3.0.0", "info": { "title": "t", "version": "1" },
+          "paths": { "/orders": { "post": {
+            "requestBody": { "content": { "application/json": {
+              "schema": { "allOf": [
+                { "$ref": "#/components/schemas/Base" },
+                { "type": "object", "properties": {
+                    "items": { "type": "array", "items": { "$ref": "#/components/schemas/Item" } }
+                } }
+              ] }
+            } } },
+            "responses": { "200": { "description": "ok" } } } } },
+          "components": { "schemas": {
+            "Base": { "type": "object", "properties": { "id": { "type": "integer" } } },
+            "Item": { "type": "object", "properties": { "sku": { "type": "string", "example": "A-1" } } }
+          } }
+        }"##;
+        assert_eq!(
+            json_body(spec),
+            serde_json::json!({ "id": 0, "items": [{ "sku": "A-1" }] })
+        );
+    }
+
+    #[test]
+    fn cyclic_schema_ref_terminates() {
+        // 自引用 schema（Node.children → Node）不能爆栈，也不能展开成深嵌套。
+        let spec = r##"{
+          "openapi": "3.0.0", "info": { "title": "t", "version": "1" },
+          "paths": { "/nodes": { "post": {
+            "requestBody": { "content": { "application/json": {
+              "schema": { "$ref": "#/components/schemas/Node" }
+            } } },
+            "responses": { "200": { "description": "ok" } } } } },
+          "components": { "schemas": { "Node": {
+            "type": "object",
+            "properties": {
+              "name": { "type": "string" },
+              "children": { "type": "array", "items": { "$ref": "#/components/schemas/Node" } }
+            }
+          } } }
+        }"##;
+        let body = json_body(spec);
+        assert_eq!(body, serde_json::json!({ "name": "", "children": [{}] }));
+    }
+
+    #[test]
+    fn unknown_or_external_ref_degrades_gracefully() {
+        // 解析不到的引用（components 缺失 / 外部文件）仍按旧行为落 {}，不 panic。
         let spec = r##"{
           "openapi": "3.0.0", "info": { "title": "t", "version": "1" },
           "paths": { "/a": { "post": {
             "requestBody": { "content": { "application/json": {
-              "schema": { "$ref": "#/components/schemas/Post" }
+              "schema": { "$ref": "#/components/schemas/Missing" }
             } } },
             "responses": { "200": { "description": "ok" } } } } }
         }"##;
         assert_eq!(json_body(spec), serde_json::json!({}));
+    }
+
+    #[test]
+    fn urlencoded_body_with_ref_schema_and_property_ref() {
+        let spec = r##"{
+          "openapi": "3.0.0", "info": { "title": "t", "version": "1" },
+          "paths": { "/login": { "post": {
+            "requestBody": { "content": { "application/x-www-form-urlencoded": {
+              "schema": { "$ref": "#/components/schemas/LoginForm" }
+            } } },
+            "responses": { "200": { "description": "ok" } } } } },
+          "components": { "schemas": {
+            "LoginForm": { "type": "object", "properties": {
+              "user": { "type": "string", "example": "admin" },
+              "pass": { "type": "string" }
+            } }
+          } }
+        }"##;
+        let eps = import_endpoints(spec).unwrap();
+        let BodySpec::UrlEncoded { fields } = &eps[0].request.body else {
+            panic!("expected urlencoded, got {:?}", eps[0].request.body);
+        };
+        assert_eq!(fields.len(), 2);
+        let by_key = |k: &str| fields.iter().find(|f| f.key == k).expect("字段缺失");
+        assert_eq!(by_key("user").value, "admin");
+        assert_eq!(by_key("pass").value, "");
+    }
+
+    #[test]
+    fn parameter_response_and_example_refs_resolve() {
+        let spec = r##"{
+          "openapi": "3.0.0", "info": { "title": "t", "version": "1" },
+          "paths": { "/users/{id}": { "get": {
+            "parameters": [
+              { "$ref": "#/components/parameters/UserId" },
+              { "$ref": "#/components/parameters/Page" }
+            ],
+            "responses": { "200": { "$ref": "#/components/responses/UserResp" } } } } },
+          "components": {
+            "parameters": {
+              "UserId": { "name": "id", "in": "path", "required": true,
+                          "schema": { "type": "integer" }, "example": 7 },
+              "Page": { "name": "page", "in": "query", "schema": { "type": "integer" } }
+            },
+            "responses": {
+              "UserResp": { "description": "ok", "content": { "application/json": {
+                "examples": { "one": { "$ref": "#/components/examples/UserEx" } }
+              } } }
+            },
+            "examples": { "UserEx": { "value": { "id": 7 } } }
+          }
+        }"##;
+        let eps = import_endpoints(spec).unwrap();
+        let ep = &eps[0];
+        assert_eq!(ep.request.path_variables.len(), 1);
+        assert_eq!(ep.request.path_variables[0].key, "id");
+        assert_eq!(ep.request.path_variables[0].value, "7");
+        assert_eq!(ep.request.params.len(), 1);
+        assert_eq!(ep.request.params[0].key, "page");
+        // responses 的 examples 里是 $ref，目前响应示例只读 media.example，
+        // 这里只断言 responses.$ref 被解开（产生了 200 示例）。
+        assert_eq!(ep.examples.len(), 1);
+        assert_eq!(ep.examples[0].status, 200);
+    }
+
+    #[test]
+    fn json_pointer_escaped_ref_name_resolves() {
+        // 组件名里的 `/` 在 JSON Pointer 中写作 `~1`。
+        let spec = r##"{
+          "openapi": "3.0.0", "info": { "title": "t", "version": "1" },
+          "paths": { "/a": { "post": {
+            "requestBody": { "content": { "application/json": {
+              "schema": { "$ref": "#/components/schemas/a~1b" }
+            } } },
+            "responses": { "200": { "description": "ok" } } } } },
+          "components": { "schemas": { "a/b": {
+            "type": "object", "properties": { "ok": { "type": "boolean" } }
+          } } }
+        }"##;
+        assert_eq!(json_body(spec), serde_json::json!({ "ok": false }));
     }
 }
