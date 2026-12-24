@@ -11,16 +11,16 @@
 
 ## 2. UI 插件最小工程
 
-参考：`examples/plugins/hello-world/`（两文件：manifest.json + index.html）。
+最小工程只有两个文件：`manifest.json` + `index.html`。
 
 - 入口 HTML **自包含**（内联 CSS/JS——blob URL 无法相对引用资源）；
 - 沙箱属性 `allow-scripts`（无 same-origin）：无 DOM / 存储 / 父窗口访问；
-- RPC 客户端自备（~20 行，见示例）——方法白名单见 SDK.md；
+- RPC 客户端自备（~20 行，帧协议见 `frontend/src/plugins/host/protocol.ts`）——方法白名单见 SDK.md；
 - 主程序 i18n / 主题不进沙箱：文案样式插件自持。
 
 ## 3. UI+Sidecar 插件
 
-参考：`examples/plugins/echo-sidecar/`。sidecar 可用任意语言实现 stdio 协议
+sidecar 可用任意语言实现 stdio 协议
 （4 字节 LE 长度前缀 + JSON 帧；`hello`/`ping`/`req` 入、`hello_ack`/`pong`/
 `res`/`evt`/`log` 出，帧 ≤ 8 MiB）——Rust 参考实现
 `crates/miyo-sidecar/src/bin/echo-sidecar.rs`。
@@ -73,10 +73,9 @@ runtime.process.start / database.*）在安装确认页单独着色明示。声�
 
 1. Fork 仓库 → 在 `docs/market/index.json` 追加条目，`download_url` 填
    `https://github.com/weihubeats/Miyo/releases/latest/download/<id>-<version>.miyo`；
-2. 平台无关插件（纯 UI）由 release.yml 自动打包上传（`scripts/
-   pack_market_plugins.sh`）；含平台二进制、需要独立发版的官方插件登记到
-   `.github/plugin-release.json`，由共用 `plugin-release.yml` 构建，不要为每个
-   插件再复制一份 workflow。详见 [RELEASE.md](RELEASE.md)；
+2. 含平台二进制、需要独立发版的官方插件登记到 `.github/plugin-release.json`，
+   由共用 `plugin-release.yml` 构建、签名并上传附件，不要为每个插件再复制一份
+   workflow；第三方插件自行托管 `.miyo` 包下载地址。详见 [RELEASE.md](RELEASE.md)；
 3. 用户在市场点「远程安装」→ 后端下载检视（https + 64MiB 限额）→ 确认后
    从缓存字节安装；签名包免信任勾选。
 4. 发版前自查：附件名与索引一致（版本变化 = 文件名变化 = 索引同步更新）。

@@ -125,7 +125,6 @@ frontend/src/domains/plugins/       # 插件管理中心 UI
 ├── views/PluginsView.vue           # /plugins（市场 / 已安装 / 安装确认）
 └── components/                     # 详情抽屉 / 配置表单
 frontend/src/domains/java-debug/plugin.ts   # Java 插件入口（PluginFactory）
-examples/plugins/hello-world/       # 第三方插件最小示例（manifest + index.html）
 scripts/pack_plugin.sh              # 目录 → .miyo（tar.gz）打包
 docs/PLUGIN-SYSTEM.md               # 本文档
 ```
@@ -361,8 +360,7 @@ audit 级插件日志。
 ```bash
 mkdir my-plugin && cd my-plugin
 # 1. 写 manifest.json（字段规范见 §4；第三方用 label 字面量 + entry: "index.html"）
-# 2. 写 index.html：自持样式 + 一段 RPC 客户端（复制 examples/plugins/hello-world/
-#    index.html 里的 rpc() 函数即可，~20 行）
+# 2. 写 index.html：自持样式 + 一段 RPC 客户端（~20 行，帧协议见 host/protocol.ts）
 # 3. 打包安装
 ../../scripts/pack_plugin.sh .          # 产出 my-plugin.miyo
 # 插件中心 → 右上「从本地 .miyo 包安装」→ 检视确认（权限清单 + 未签名信任勾选）
