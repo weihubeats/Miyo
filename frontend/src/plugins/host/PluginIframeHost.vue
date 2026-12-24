@@ -17,11 +17,13 @@ import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import PageHeader from '@/components/navigation/PageHeader.vue'
 import { useLocaleStore } from '@/stores/locale'
+import { useThemeStore } from '@/stores/theme'
 import { useToast } from '@/composables/useToast'
 import { usePluginManager } from '@/plugins/manager'
 import { HostRpcBridge } from '@/plugins/host/bridge'
 import { loadPluginEntry } from '@/plugins/host/entryCache'
-import type { RpcOutboundFrame } from '@/plugins/host/protocol'
+import { injectHostTheme } from '@/plugins/host/themeInjection'
+import { RPC_VERSION, type RpcOutboundFrame } from '@/plugins/host/protocol'
 import { errorText } from '@/utils/errorText'
 
 const route = useRoute()
@@ -29,6 +31,24 @@ const router = useRouter()
 const t = useLocaleStore().t
 const toast = useToast()
 const manager = usePluginManager()
+const themeStore = useThemeStore()
+
+/** 宿主生效深浅基调（dark | light）；插件 iframe 是 opaque origin，无法自行读取。 */
+const hostThemeMode = computed<'dark' | 'light'>(() => (themeStore.resolved === 'light' ? 'light' : 'dark'))
+
+/** 宿主主题切换时通过 evt 帧实时同步给已就绪的插件 iframe。 */
+function pushHostTheme(): void {
+  const target = iframeRef.value?.contentWindow
+  if (!target || !bridge) return
+  const frame: RpcOutboundFrame = {
+    v: RPC_VERSION,
+    type: 'evt',
+    event: 'host.theme',
+    payload: { mode: hostThemeMode.value },
+  }
+  target.postMessage(frame, '*')
+}
+watch(hostThemeMode, () => pushHostTheme())
 
 const pluginId = computed(() => (route.meta?.pluginId as string | undefined) ?? null)
 const entry = computed(() => (pluginId.value ? manager.entries.get(pluginId.value) : undefined))
@@ -106,7 +126,10 @@ async function loadPlugin(): Promise<void> {
       .map((b) => b.toString(16).padStart(2, '0'))
       .join('')
     // Blob URL：frame-src 'blob:' 已在 CSP 放行；沙箱属性见模板。
-    htmlUrl.value = URL.createObjectURL(new Blob([html], { type: 'text/html' }))
+    // 注入宿主主题，让插件「跟随系统」时与 Miyo 深/浅基调一致（不污染缓存原文）。
+    htmlUrl.value = URL.createObjectURL(
+      new Blob([injectHostTheme(html, hostThemeMode.value)], { type: 'text/html' }),
+    )
     loadState.value = 'ready'
   } catch (e) {
     loadState.value = 'error'
@@ -150,6 +173,8 @@ function onIframeLoad(): void {
     bridge?.handleMessage(event.data)
   }
   window.addEventListener('message', onMessage)
+  // 桥建立后补推一次当前宿主主题（覆盖 iframe 加载期间发生的主题切换）。
+  pushHostTheme()
 }
 
 /** 当前插件的主路由（iframe 页面对应的路由路径）。 */

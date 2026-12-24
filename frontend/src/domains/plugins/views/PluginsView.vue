@@ -27,7 +27,11 @@ import { useLocaleStore } from '@/stores/locale'
 import { useToast } from '@/composables/useToast'
 import { usePluginManager } from '@/plugins/manager'
 import { highRiskPermissions, lookupPermission } from '@/plugins/permissions'
+import { isCompatible, isSdkSupported } from '@/plugins/compatibility'
+import { isMarketPlatformSupported, resolveMarketDownloadUrl } from '@/plugins/market'
 import { errorText } from '@/utils/errorText'
+import type { MarketEntryView } from '@/types/generated/MarketEntryView'
+import type { MarketIndexView } from '@/types/generated/MarketIndexView'
 import type { PluginCatalogView } from '@/types/generated/PluginCatalogView'
 import type { PluginManifest } from '@/types/generated/PluginManifest'
 import type { PluginView } from '@/types/generated/PluginView'
@@ -89,31 +93,11 @@ async function loadCatalog(): Promise<void> {
 
 // ---------- 官方市场索引（静态；与内置目录合并展示） ----------
 
-/** 市场索引视图（Rust MarketIndexView 镜像：plugins + 签名信任级）。 */
-interface MarketIndexView {
-  schemaVersion: number
-  updatedAt: string
-  trust: 'official' | 'unsigned'
-  plugins: MarketEntryView[]
-}
-
-interface MarketEntryView {
-  id: string
-  name: string
-  version: string
-  authors: string[]
-  description: string
-  category: string
-  permissions: string[]
-  min_app_version: string
-  sdk_version: number
-  changelog: string
-  download_url: string
-}
-
 const marketEntries = ref<MarketEntryView[]>([])
 /** 市场索引信任级：official（官方签名）/ unsigned（随应用静态分发）。 */
 const marketTrust = ref<'official' | 'unsigned'>('unsigned')
+/** 宿主平台键（后端下发，与 manifest.platforms 同口径）。 */
+const hostPlatform = ref('')
 const marketQuery = ref('')
 const marketCategory = ref('all')
 const categories = computed(() => {
@@ -127,15 +111,18 @@ async function loadMarketIndex(): Promise<void> {
     const view = await invoke<MarketIndexView>(`${IPC_PREFIX}plugin_market_index`)
     marketEntries.value = view.plugins
     marketTrust.value = view.trust === 'official' ? 'official' : 'unsigned'
+    hostPlatform.value = view.platform ?? ''
   } catch {
     marketEntries.value = [] // 索引缺失不阻塞市场页（内置目录仍可用）
     marketTrust.value = 'unsigned'
+    hostPlatform.value = ''
   }
 }
 
 /** 市场渲染模型：索引条目优先，命中内置目录时用目录卡片（可安装/更新）。 */
 const marketItems = computed(() => {
   const q = marketQuery.value.trim().toLowerCase()
+  const installedList = manager.installedList
   return marketEntries.value
     .filter((e) => marketCategory.value === 'all' || e.category === marketCategory.value)
     .filter((e) => {
@@ -146,13 +133,22 @@ const marketItems = computed(() => {
         e.description.toLowerCase().includes(q)
       )
     })
-    .map((entry) => ({
-      entry,
-      catalogEntry: catalog.value.find((c) => c.manifest.id === entry.id) ?? null,
-      installed: catalog.value.some((c) => c.manifest.id === entry.id),
-      compatible:
-        catalog.value.find((c) => c.manifest.id === entry.id)?.compatible ?? true,
-    }))
+    .map((entry) => {
+      const catalogEntry = catalog.value.find((c) => c.manifest.id === entry.id) ?? null
+      const installedView = installedList.find((e) => e.view.id === entry.id) ?? null
+      const compatible =
+        catalogEntry?.compatible ??
+        (isCompatible(entry.min_app_version, manager.appVersionCached()) &&
+          isSdkSupported(entry.sdk_version))
+      return {
+        entry,
+        catalogEntry,
+        installed: Boolean(installedView) || Boolean(catalogEntry?.installed),
+        compatible,
+        platformSupported: isMarketPlatformSupported(entry, hostPlatform.value),
+        downloadUrl: resolveMarketDownloadUrl(entry, hostPlatform.value),
+      }
+    })
 })
 
 async function copyDownloadUrl(url: string): Promise<void> {
@@ -264,6 +260,8 @@ const inspection = ref<{
   path: string
 } | null>(null)
 const trustUnsigned = ref(false)
+/** 本地 / 远程包安装后是否立即启用（默认开启；与「安装并启用」口径一致）。 */
+const enableAfterInstall = ref(true)
 const inspecting = ref(false)
 /** 检视用途：install（本地新装）/ update（本地包更新）/ remote（市场远程）。 */
 const inspectMode = ref<'install' | 'update' | 'remote'>('install')
@@ -276,13 +274,8 @@ const inspectionHighRisk = computed(() =>
 )
 
 /** 市场远程安装：下载 → 检视缓存（后端）→ 复用确认弹窗 → 确认后从缓存安装。 */
-async function onRemoteInstall(entry: {
-  id: string
-  name: string
-  version: string
-  download_url: string
-  permissions: string[]
-}): Promise<void> {
+async function onRemoteInstall(entry: MarketEntryView, url: string): Promise<void> {
+  if (!url) return
   remoteInspecting.value = entry.id
   try {
     const info = await invoke<{
@@ -290,9 +283,11 @@ async function onRemoteInstall(entry: {
       integrity: string
       signed: boolean
       origin: string
-    }>(`${IPC_PREFIX}plugin_inspect_from_url`, { url: entry.download_url })
-    inspection.value = { ...info, path: entry.download_url }
+    }>(`${IPC_PREFIX}plugin_inspect_from_url`, { url })
+    inspectMode.value = 'remote'
+    inspection.value = { ...info, path: url }
     trustUnsigned.value = false
+    enableAfterInstall.value = true
     highRiskConfirmed.value = false
   } catch (e) {
     toast.error(t('plugins.downloadFailed'), { message: errorText(e) })
@@ -319,6 +314,7 @@ async function pickAndInspect(mode: 'install' | 'update' = 'install'): Promise<v
     }>(`${IPC_PREFIX}plugin_inspect_package`, { path: picked })
     inspection.value = { ...info, path: picked }
     trustUnsigned.value = false
+    enableAfterInstall.value = true
     highRiskConfirmed.value = false
   } catch (e) {
     toast.error(t('plugins.inspectFailed'), { message: errorText(e) })
@@ -335,42 +331,67 @@ async function confirmInstallFile(): Promise<void> {
   // High 风险权限单独确认（PERMISSIONS.md 口径：确认页明示 + High 单独勾选）
   if (inspectionHighRisk.value.length > 0 && !highRiskConfirmed.value) return
   installFileBusy.value = true
+  const mode = inspectMode.value
+  const name = displayNameOf(pkg.manifest)
   try {
-    if (inspectMode.value === 'remote') {
-      await invoke(`${IPC_PREFIX}plugin_install_from_cached`, {
+    let view: PluginView
+    if (mode === 'remote') {
+      view = await invoke<PluginView>(`${IPC_PREFIX}plugin_install_from_cached`, {
         url: pkg.path,
-        trustUnsigned: pkg.signed ? undefined : true,
+        trustUnsigned: !pkg.signed,
       })
-      toast.success(t('plugins.installedToast', { name: displayNameOf(pkg.manifest) }))
-    } else if (inspectMode.value === 'update') {
-      await invoke(`${IPC_PREFIX}plugin_update_from_path`, {
+    } else if (mode === 'update') {
+      view = await invoke<PluginView>(`${IPC_PREFIX}plugin_update_from_path`, {
         path: pkg.path,
-        trustUnsigned: pkg.signed ? undefined : true,
+        trustUnsigned: !pkg.signed,
       })
-      toast.success(t('plugins.updatedToast', { name: displayNameOf(pkg.manifest) }))
     } else {
-      await invoke(`${IPC_PREFIX}plugin_install_from_path`, {
+      view = await invoke<PluginView>(`${IPC_PREFIX}plugin_install_from_path`, {
         path: pkg.path,
-        trustUnsigned: pkg.signed ? undefined : true,
+        trustUnsigned: !pkg.signed,
       })
-      toast.success(t('plugins.installedToast', { name: displayNameOf(pkg.manifest) }))
     }
     inspection.value = null
     await manager.refreshInstalled()
     tab.value = 'installed'
+    if (mode === 'update') {
+      toast.success(t('plugins.updatedToast', { name }))
+      return
+    }
+    // 后端安装命令只落 installed 态（启用需过兼容性 / 完整性 / 依赖复核并激活）；
+    // 默认勾选「安装后立即启用」时在此补齐启用，保证 Toast 与真实状态一致。
+    if (!enableAfterInstall.value) {
+      toast.success(t('plugins.installedOnlyToast', { name }))
+      return
+    }
+    try {
+      await manager.enable(view.id)
+      await manager.refreshInstalled()
+      toast.success(t('plugins.installedToast', { name }))
+    } catch (e) {
+      toast.warning(t('plugins.installEnableFailedToast', { name }), {
+        message: errorText(e),
+        duration: 6000,
+        action: { label: t('plugins.enableAction'), run: () => void retryEnable(view.id, name) },
+      })
+    }
   } catch (e) {
-    toast.error(
-      t(
-        inspectMode.value === 'update'
-          ? 'plugins.updateFailed'
-          : inspectMode.value === 'remote'
-            ? 'plugins.installFailed'
-            : 'plugins.installFailed',
-      ),
-      { message: errorText(e) },
-    )
+    toast.error(t(mode === 'update' ? 'plugins.updateFailed' : 'plugins.installFailed'), {
+      message: errorText(e),
+    })
   } finally {
     installFileBusy.value = false
+  }
+}
+
+/** 安装成功但启用失败后的一键重试（Toast 动作按钮）。 */
+async function retryEnable(id: string, name: string): Promise<void> {
+  try {
+    await manager.enable(id)
+    await manager.refreshInstalled()
+    toast.success(t('plugins.installedToast', { name }))
+  } catch (e) {
+    toast.error(t('plugins.enableFailed'), { message: errorText(e) })
   }
 }
 
@@ -575,12 +596,17 @@ function closeDetail(): void {
                 <StatusBadge
                   v-if="item.installed"
                   tone="ok"
-                  :label="t('plugins.upToDate')"
+                  :label="t('plugins.installedBadge')"
                 />
                 <StatusBadge
                   v-else-if="!item.compatible"
                   tone="fail"
                   :label="t('plugins.incompatible', { v: item.entry.min_app_version })"
+                />
+                <StatusBadge
+                  v-else-if="!item.platformSupported"
+                  tone="fail"
+                  :label="t('plugins.platformUnsupported')"
                 />
               </div>
               <p class="pg-desc">{{ item.entry.description }}</p>
@@ -623,12 +649,27 @@ function closeDetail(): void {
                 <StatusBadge v-else tone="ok" :label="t('plugins.upToDate')" />
               </template>
             </template>
+            <template v-else-if="item.installed">
+              <StatusBadge tone="ok" :label="t('plugins.installedBadge')" />
+              <IconButton
+                name="copy"
+                :size="15"
+                :title="t('plugins.copyDownloadUrl')"
+                :disabled="!item.downloadUrl"
+                @click="copyDownloadUrl(item.downloadUrl)"
+              />
+            </template>
             <template v-else>
               <button
                 class="miyo-btn miyo-btn-sm miyo-btn-primary"
                 type="button"
-                :disabled="remoteInspecting !== null"
-                @click="onRemoteInstall(item.entry)"
+                :disabled="
+                  remoteInspecting !== null ||
+                  !item.downloadUrl ||
+                  !item.compatible ||
+                  !item.platformSupported
+                "
+                @click="onRemoteInstall(item.entry, item.downloadUrl)"
               >
                 {{
                   remoteInspecting === item.entry.id
@@ -640,7 +681,8 @@ function closeDetail(): void {
                 name="copy"
                 :size="15"
                 :title="t('plugins.copyDownloadUrl')"
-                @click="copyDownloadUrl(item.entry.download_url)"
+                :disabled="!item.downloadUrl"
+                @click="copyDownloadUrl(item.downloadUrl)"
               />
             </template>
           </div>
@@ -745,6 +787,10 @@ function closeDetail(): void {
           <input v-model="trustUnsigned" type="checkbox" />
           <span>{{ t('plugins.trustUnsigned') }}</span>
         </label>
+        <label v-if="inspectMode !== 'update'" class="pg-trust">
+          <input v-model="enableAfterInstall" type="checkbox" />
+          <span>{{ t('plugins.enableAfterInstall') }}</span>
+        </label>
         <p class="pg-integrity" :title="inspection.integrity">
           {{ t('plugins.integrityLabel') }}: {{ inspection.integrity.slice(0, 16) }}…
         </p>
@@ -763,7 +809,15 @@ function closeDetail(): void {
           "
           @click="confirmInstallFile"
         >
-          {{ t(inspectMode === 'update' ? 'plugins.updateFromPath' : 'plugins.installConfirm') }}
+          {{
+            t(
+              inspectMode === 'update'
+                ? 'plugins.updateFromPath'
+                : enableAfterInstall
+                  ? 'plugins.installConfirm'
+                  : 'plugins.installOnlyConfirm',
+            )
+          }}
         </button>
       </template>
     </Modal>

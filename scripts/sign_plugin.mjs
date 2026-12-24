@@ -270,7 +270,11 @@ function cmdSignIndex(indexPath) {
   const index = JSON.parse(fs.readFileSync(indexPath, 'utf8'))
   const { MIYO_PLUGIN_SIGNING_SEED } = process.env
   if (!MIYO_PLUGIN_SIGNING_SEED) fail('需要环境变量 MIYO_PLUGIN_SIGNING_SEED（64 位 hex）')
-  const payload = Buffer.from(canonicalize({ ...index, signature: undefined }), 'utf8')
+  // 与 Rust verify_market_index 同口径：payload 是「移除 signature 键后」的规范化 JSON
+  //（不能用 signature: undefined——canonicalize 会把该键序列化成 undefined 字符串）。
+  const unsigned = { ...index }
+  delete unsigned.signature
+  const payload = Buffer.from(canonicalize(unsigned), 'utf8')
   const signature = crypto.sign(null, payload, seedToPrivateKey(MIYO_PLUGIN_SIGNING_SEED))
   index.signature = signature.toString('hex')
   fs.writeFileSync(indexPath, Buffer.from(canonicalize(index), 'utf8') + '\n')

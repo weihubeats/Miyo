@@ -27,4 +27,21 @@ describe('plugin release registry', () => {
     assert.throws(() => resolvePluginRelease('kafka-v', plugins), /不是 X.Y.Z/)
     assert.throws(() => resolvePluginRelease('v0.0.86', plugins), /未登记的插件 tag/)
   })
+
+  it('market index kafka entry stays in sync with manifest and platform downloads', () => {
+    const manifest = JSON.parse(readFileSync('plugins/kafka/manifest.json', 'utf8'))
+    const index = JSON.parse(readFileSync('docs/market/index.json', 'utf8'))
+    const entry = index.plugins.find((plugin) => plugin.id === manifest.id)
+    assert.ok(entry, 'docs/market/index.json 缺少 com.miyo.kafka')
+    assert.equal(entry.version, manifest.version)
+    assert.equal(entry.min_app_version, manifest.min_app_version)
+    assert.equal(entry.sdk_version, manifest.sdk_version)
+    assert.deepEqual(entry.permissions, manifest.permissions)
+    for (const platform of ['macos-arm64', 'macos-x64', 'linux-x64', 'windows-x64']) {
+      assert.equal(
+        entry.downloads[platform],
+        `https://github.com/weihubeats/Miyo/releases/download/kafka-v${manifest.version}/com.miyo.kafka-${manifest.version}-${platform}.miyo`,
+      )
+    }
+  })
 })

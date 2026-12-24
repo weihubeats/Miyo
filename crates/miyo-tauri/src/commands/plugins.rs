@@ -1216,6 +1216,9 @@ pub struct MarketEntryView {
     pub sdk_version: u32,
     pub changelog: String,
     pub download_url: String,
+    /// 按平台下载地址（平台键 → https URL；含平台二进制的插件使用）。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub downloads: Option<std::collections::BTreeMap<String, String>>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -1236,19 +1239,31 @@ pub struct MarketIndexView {
     pub updated_at: String,
     /// unsigned / official（signed-but-foreign 在命令层硬失败，不会到达前端）。
     pub trust: String,
+    /// 当前宿主平台键（与 manifest.platforms / downloads 键同口径）。
+    pub platform: String,
     pub plugins: Vec<MarketEntryView>,
 }
 
-/// 官方市场索引（静态；与已安装状态合并由前端完成）。
-///
-/// 签名口径（ROADMAP §4）：签名存在但未命中 keyring → 硬失败（索引被篡改）；
-/// 未签名 → trust=unsigned 放行（与未签名插件包需显式信任同构——索引由
-/// 随应用分发的静态 JSON 承载，篡改面等于改二进制）。
-#[tauri::command(rename_all = "camelCase")]
-pub async fn plugin_market_index() -> CommandResult<MarketIndexView> {
-    const INDEX_JSON: &str = include_str!("../../../../docs/market/index.json");
+/// 当前宿主平台键（`windows/macos/linux` + `-arm64/-x64`）。
+pub(crate) fn host_platform_key() -> &'static str {
+    match (
+        cfg!(target_os = "windows"),
+        cfg!(target_os = "macos"),
+        cfg!(target_arch = "aarch64"),
+    ) {
+        (true, _, true) => "windows-arm64",
+        (true, _, false) => "windows-x64",
+        (_, true, true) => "macos-arm64",
+        (_, true, false) => "macos-x64",
+        (_, _, true) => "linux-arm64",
+        (_, _, false) => "linux-x64",
+    }
+}
+
+/// 解析并校验市场索引（命令与测试共用）。
+fn build_market_index(json: &str, platform: &str) -> CommandResult<MarketIndexView> {
     let verification = miyo_plugin::market::verify_market_index(
-        INDEX_JSON.as_bytes(),
+        json.as_bytes(),
         miyo_plugin::OFFICIAL_SIGNING_PUBKEYS,
     )
     .map_err(|e| CommandError::with_code(CommandErrorCode::Internal, e.to_string()))?;
@@ -1258,7 +1273,7 @@ pub async fn plugin_market_index() -> CommandResult<MarketIndexView> {
             "市场索引签名验证失败（可能被篡改），已拒绝展示",
         ));
     }
-    let index: MarketIndexFile = serde_json::from_str(INDEX_JSON).map_err(|e| {
+    let index: MarketIndexFile = serde_json::from_str(json).map_err(|e| {
         CommandError::with_code(CommandErrorCode::Internal, format!("市场索引损坏：{e}"))
     })?;
     Ok(MarketIndexView {
@@ -1270,8 +1285,20 @@ pub async fn plugin_market_index() -> CommandResult<MarketIndexView> {
             "unsigned"
         }
         .to_string(),
+        platform: platform.to_string(),
         plugins: index.plugins,
     })
+}
+
+/// 官方市场索引（静态；与已安装状态合并由前端完成）。
+///
+/// 签名口径（ROADMAP §4）：签名存在但未命中 keyring → 硬失败（索引被篡改）；
+/// 未签名 → trust=unsigned 放行（与未签名插件包需显式信任同构——索引由
+/// 随应用分发的静态 JSON 承载，篡改面等于改二进制）。
+#[tauri::command(rename_all = "camelCase")]
+pub async fn plugin_market_index() -> CommandResult<MarketIndexView> {
+    const INDEX_JSON: &str = include_str!("../../../../docs/market/index.json");
+    build_market_index(INDEX_JSON, host_platform_key())
 }
 
 /// 插件版本历史条目（回滚选择列表；不含 manifest 原文）。
@@ -1847,6 +1874,43 @@ mod tests {
         assert_eq!(state_name("other"), "unknown");
     }
 
+    /// 市场索引必须包含 Kafka 独立插件，且元数据与 manifest 同源、四平台
+    /// 下载地址指向对应 kafka-v<version> Release 附件。
+    #[test]
+    fn market_index_includes_kafka_with_platform_downloads() {
+        let manifest =
+            PluginManifest::parse(include_bytes!("../../../../plugins/kafka/manifest.json"))
+                .unwrap();
+        let view = build_market_index(
+            include_str!("../../../../docs/market/index.json"),
+            host_platform_key(),
+        )
+        .unwrap();
+        assert_eq!(view.platform, host_platform_key());
+        let kafka = view
+            .plugins
+            .iter()
+            .find(|p| p.id == "com.miyo.kafka")
+            .expect("市场索引缺少 com.miyo.kafka");
+        assert_eq!(kafka.version, manifest.version);
+        assert_eq!(kafka.min_app_version, manifest.min_app_version);
+        assert_eq!(kafka.sdk_version, manifest.sdk_version);
+        assert_eq!(kafka.permissions, manifest.permissions);
+        let downloads = kafka.downloads.as_ref().expect("缺少 downloads 平台映射");
+        for platform in ["macos-arm64", "macos-x64", "linux-x64", "windows-x64"] {
+            let url = downloads
+                .get(platform)
+                .unwrap_or_else(|| panic!("缺少 {platform}"));
+            assert_eq!(
+                url,
+                &format!(
+                    "https://github.com/weihubeats/Miyo/releases/download/kafka-v{}/com.miyo.kafka-{}-{}.miyo",
+                    manifest.version, manifest.version, platform
+                )
+            );
+        }
+    }
+
     #[tokio::test]
     async fn uninstall_keep_data_archives_kv_and_restores_on_install() {
         let (_dir, db) = test_db().await;
@@ -2417,6 +2481,24 @@ mod tests {
         let url = spawn_http_mock("HTTP/1.1 404 Not Found", "", b"not found").await;
         let err = download_package(&url).await.unwrap_err();
         assert!(err.message.contains("404"), "{err:?}");
+    }
+
+    #[tokio::test]
+    async fn install_over_stale_directory_without_db_row_succeeds() {
+        let (_dir, db) = test_db().await;
+        let id = "com.e2e.stale.dir";
+        let dest = plugins_root().join(id);
+        let _ = std::fs::remove_dir_all(&dest);
+        std::fs::create_dir_all(dest.join("bin")).unwrap();
+        std::fs::write(dest.join("manifest.json"), b"stale").unwrap();
+        std::fs::write(dest.join("bin/kafka-sidecar"), b"old").unwrap();
+        let pkg = build_package_for(id, "1.0.0", b"<html>fresh</html>");
+        let view = install_package_bytes(&db, &pkg, true, "0.0.60", "remote")
+            .await
+            .expect("覆盖残留目录安装应成功");
+        assert_eq!(view.version, "1.0.0");
+        assert!(dest.join("index.html").exists());
+        let _ = std::fs::remove_dir_all(&dest);
     }
 
     #[tokio::test]

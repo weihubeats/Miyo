@@ -56,7 +56,17 @@
       "min_app_version": "0.0.60",
       "sdk_version": 1,
       "changelog": "…",
-      "download_url": "https://github.com/…"
+      "download_url": "https://github.com/…",
+      // 可选：按平台下载（含原生二进制的插件）。键与 manifest.platforms 同口径
+      // （macos-arm64 / macos-x64 / linux-x64 / windows-x64 等）；宿主通过
+      // plugin_market_index 下发当前平台键，前端优先取 downloads[platform]，
+      // 缺失时回退 download_url；均无则标记「当前平台不支持」。
+      "downloads": {
+        "macos-arm64": "https://github.com/…",
+        "macos-x64": "https://github.com/…",
+        "linux-x64": "https://github.com/…",
+        "windows-x64": "https://github.com/…"
+      }
     }
   ]
 }

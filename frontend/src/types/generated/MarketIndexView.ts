@@ -8,4 +8,8 @@ export type MarketIndexView = { schemaVersion: number, updated_at: string,
 /**
  * unsigned / official（signed-but-foreign 在命令层硬失败，不会到达前端）。
  */
-trust: string, plugins: Array<MarketEntryView>, };
+trust: string, 
+/**
+ * 当前宿主平台键（与 manifest.platforms / downloads 键同口径）。
+ */
+platform: string, plugins: Array<MarketEntryView>, };

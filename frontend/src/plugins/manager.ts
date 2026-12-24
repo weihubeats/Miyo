@@ -658,5 +658,6 @@ export const usePluginManager = defineStore('pluginManager', () => {
     sidecarStateOf,
     restartSidecar,
     permissionMeta,
+    appVersionCached,
   }
 })

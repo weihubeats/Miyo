@@ -4,4 +4,8 @@
  * 官方静态市场索引条目（编译期嵌入 docs/market/index.json；远端索引为
  * 路线图——本期不做服务端）。
  */
-export type MarketEntryView = { id: string, name: string, version: string, authors: Array<string>, description: string, category: string, permissions: Array<string>, min_app_version: string, sdk_version: number, changelog: string, download_url: string, };
+export type MarketEntryView = { id: string, name: string, version: string, authors: Array<string>, description: string, category: string, permissions: Array<string>, min_app_version: string, sdk_version: number, changelog: string, download_url: string, 
+/**
+ * 按平台下载地址（平台键 → https URL；含平台二进制的插件使用）。
+ */
+downloads?: { [key in string]: string } | null, };
