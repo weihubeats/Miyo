@@ -35,3 +35,6 @@ java/dist/
 .openchamber/
 .zcode/
 /dist/
+
+# 本地 AI 工作区数据（memory 等）
+.workbuddy/
