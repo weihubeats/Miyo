@@ -118,7 +118,7 @@ jobs:
           bash "${{ needs.resolve.outputs.package_script }}" --skip-build
 
       - name: Upload platform package
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: ${{ needs.resolve.outputs.plugin_id }}-${{ matrix.name }}
           path: ${{ needs.resolve.outputs.packages_dir }}/*.miyo
