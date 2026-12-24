@@ -282,8 +282,11 @@ SDK），方法白名单在目标应用侧显式注册——这是比「Miyo 分
 - 唯一通道是 postMessage RPC（`host/protocol.ts`）：方法白名单 + 参数形状校验 +
   未知帧静默丢弃；桥校验消息源窗口 === 宿主 iframe 的 contentWindow；
 - 权限在 SDK 会话层强制（与内置插件同一套门禁）；
-- 插件页面文件经 `read_text_file` 读入 → Blob URL 加载（CSP `frame-src` 已放行
-  `blob:`），目录内容只读；
+- 插件页面文件经 `plugin_read_asset` 读入 → Blob URL 加载（CSP `frame-src` 已放行
+  `blob:`），目录内容只读；Blob URL 继承宿主 CSP（`script-src 'self' data:`，无
+  `'unsafe-inline'`），因此宿主 `PluginIframeHost` 会把单文件插件的内联脚本改写为
+  `data:text/javascript;base64,…` 外链（`host/rewriteInlineScripts.ts`），兼顾
+  单文件交付与不开 `'unsafe-inline'` 的安全基线；
 - **Worker 不是安全沙箱**（同 origin、可访问部分宿主 API）——本项目不用 Worker
   做隔离，也不用 `import()` 把第三方代码拉进主 WebView。
 - 已知边界（诚实声明）：沙箱 iframe 与主 WebView 同进程（WKWebView/Chromium 的

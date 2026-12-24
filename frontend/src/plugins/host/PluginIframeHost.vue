@@ -23,6 +23,7 @@ import { usePluginManager } from '@/plugins/manager'
 import { HostRpcBridge } from '@/plugins/host/bridge'
 import { loadPluginEntry } from '@/plugins/host/entryCache'
 import { injectHostTheme } from '@/plugins/host/themeInjection'
+import { rewriteInlineScripts } from '@/plugins/host/rewriteInlineScripts'
 import { RPC_VERSION, type RpcOutboundFrame } from '@/plugins/host/protocol'
 import { errorText } from '@/utils/errorText'
 
@@ -126,10 +127,12 @@ async function loadPlugin(): Promise<void> {
       .map((b) => b.toString(16).padStart(2, '0'))
       .join('')
     // Blob URL：frame-src 'blob:' 已在 CSP 放行；沙箱属性见模板。
-    // 注入宿主主题，让插件「跟随系统」时与 Miyo 深/浅基调一致（不污染缓存原文）。
-    htmlUrl.value = URL.createObjectURL(
-      new Blob([injectHostTheme(html, hostThemeMode.value)], { type: 'text/html' }),
-    )
+    // 注入宿主主题（跟随系统时与 Miyo 深/浅基调一致），并把插件内联脚本改写为
+    // data: 外链：Blob 文档继承宿主 CSP（script-src 'self' data:，无 'unsafe-inline'），
+    // 内联脚本会被拦截导致白屏（正式版远程安装必现，见 issue / 单测）。
+    // 两步都只作用于本次 Blob 内容，不污染 entryCache 里的原文。
+    const prepared = rewriteInlineScripts(injectHostTheme(html, hostThemeMode.value))
+    htmlUrl.value = URL.createObjectURL(new Blob([prepared], { type: 'text/html' }))
     loadState.value = 'ready'
   } catch (e) {
     loadState.value = 'error'
