@@ -32,6 +32,8 @@
 - **压测** — 并发、QPS、P50/P90/P99 分位耗时，内置
 - **本地优先安全** — 数据全在本地 SQLite，敏感值 AES-256-GCM 加密，密钥不出本机
 - **AI Agent 集成** — 内置 MCP Server，在 Claude Code / Cursor 里一句话把 cURL 存成接口
+- **Java 方法实时调试** — 零源码侵入 Attach 本机 JVM，浏览类 / Spring Bean 并安全调用方法
+- **Kafka 调试工作台** — 独立签名插件，多集群 Topics / Brokers / Consumer Groups / 生产消费一站式管理
 - **团队同步** — 项目快照推 git / S3 / 数据库远端，敏感值自动脱敏
 - **导入** — OpenAPI 3 / Swagger 2 / Postman v2.1 / cURL；删除撤销、快捷键帮助、深浅主题
 
@@ -106,6 +108,28 @@ Rust LTO 优化 + 单一进程模型 + SQLite 零拷贝本地存储——秒开�
 - 备份（JSON）与恢复（ID 全量重映射，绝不覆盖现有数据）
 - 数据目录可配置（设置页更改或 `MIYO_DATA_DIR` 覆盖，重启生效）
 - 无头测试运行器（`miyo-cli`）：在 CI 运行 API 集合并输出 JUnit 报告
+
+## 插件与开发者工作台
+
+### Java 方法实时调试（Attach 2.0）
+
+自动发现本机 Java 进程 → 用户确认后动态注入调试 Agent → 浏览已加载类 / Spring Bean / 方法 → 受控反射调用。目标应用**零源码修改**——不引入 SDK、不改 `pom.xml` / `build.gradle`、不重启；方法按风险分级，Agent 仅监听回环地址并做 token 鉴权，同时保留 v1 Runtime SDK 兼容模式供旧项目 / 远程调试使用。
+
+![Java 方法实时调试工作台](docs/imags/java-debug.png)
+
+完整架构、协议与兼容性矩阵见 **[docs/JAVA-DEBUG.md](docs/JAVA-DEBUG.md)**；官网图文指南见 **[插件与工作台](https://weihubeats.github.io/Miyo/docs/plugins/)**。
+
+### Kafka 调试工作台（`com.miyo.kafka`）
+
+独立构建、独立发布的 `ui-sidecar` 插件，自带 `rdkafka` 原生 Sidecar（无需另装 Java、Kafka CLI 或 librdkafka）。最低 Miyo 版本 **0.0.86**，当前版本 **0.1.2**。支持多集群切换、Topic / Broker 管理、消息生产与调试消费、Consumer Group 只读观察与 Lag 排障、按业务 `messageId` 或 `Partition + Offset` 检索消息。调试消费使用独立 Group 且**不提交 Offset**，不影响业务消费组；密码与客户端私钥 AES-256-GCM 加密落盘。
+
+![Kafka 调试工作台概览](docs/imags/kafka-overview.png)
+
+![Kafka Consumer Groups 消费积压观察](docs/imags/kafka-groups.png)
+
+在 [Kafka 插件 Release](https://github.com/weihubeats/Miyo/releases/tag/kafka-v0.1.2) 下载对应平台的 `com.miyo.kafka-<version>-<platform>.miyo`，通过「插件管理 → 安装本地插件」安装并启用。完整说明见 **[plugins/kafka/README.md](plugins/kafka/README.md)**；官网图文指南见 **[插件与工作台](https://weihubeats.github.io/Miyo/docs/plugins/)**。
+
+> 以上截图均为真实插件界面，使用虚构样例数据展示布局。
 
 ## AI Agent 集成
 
@@ -225,6 +249,10 @@ scripts/package-tauri.sh                # 一键打包分发包
 | [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | 架构总览（Tauri 2 + Vue 3，含架构图与界面布局图） |
 | [docs/USER_GUIDE.md](docs/USER_GUIDE.md) | 用户手册 |
 | [docs/AGENT.md](docs/AGENT.md) | AI Agent 集成（MCP / HTTP 控制面） |
+| [docs/PLUGINS.md](docs/PLUGINS.md) | 插件与工作台：Java 实时调试 + Kafka 调试（含截图） |
+| [docs/en/PLUGINS.md](docs/en/PLUGINS.md) | Plugins & Workbenches (English, with screenshots) |
+| [docs/JAVA-DEBUG.md](docs/JAVA-DEBUG.md) | Java Attach 2.0 架构与实测 |
+| [plugins/kafka/README.md](plugins/kafka/README.md) | Kafka 插件说明、安装与配置 |
 | [docs/MIGRATION.md](docs/MIGRATION.md) | 从 Apifox / Postman 迁移 |
 | [CHANGELOG.md](CHANGELOG.md) | 版本变化速览 |
 | [docs/SPEC.md](docs/SPEC.md) | 历史规范（已冻结，仅追溯用） |

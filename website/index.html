@@ -27,7 +27,7 @@
 <link rel="icon" type="image/png" href="./assets/favicon.png">
 <link rel="manifest" href="./manifest.json">
 <script type="application/ld+json">
-{"@context":"https://schema.org","@type":"SoftwareApplication","name":"Miyo","softwareVersion":"0.0.26","applicationCategory":"DeveloperApplication","operatingSystem":"Windows, macOS, Linux","inLanguage":"en","url":"https://weihubeats.github.io/Miyo/","screenshot":"https://weihubeats.github.io/Miyo/assets/home.png","featureList":["~10 MB installer","Requests & mock server","Automated testing & load testing","Realtime WebSocket / SSE debugging","Cookie management, undo & shortcuts","Local-first AES-256-GCM encrypted storage","AI Agent / MCP integration"],"offers":{"@type":"Offer","price":"0","priceCurrency":"USD"},"license":"https://github.com/weihubeats/Miyo/blob/main/LICENSE"}
+{"@context":"https://schema.org","@type":"SoftwareApplication","name":"Miyo","softwareVersion":"0.0.26","applicationCategory":"DeveloperApplication","operatingSystem":"Windows, macOS, Linux","inLanguage":"en","url":"https://weihubeats.github.io/Miyo/","screenshot":"https://weihubeats.github.io/Miyo/assets/home.png","featureList":["~10 MB installer","Requests & mock server","Automated testing & load testing","Realtime WebSocket / SSE debugging","Java live method debugging (Attach 2.0)","Kafka dashboard plugin","Cookie management, undo & shortcuts","Local-first AES-256-GCM encrypted storage","AI Agent / MCP integration"],"offers":{"@type":"Offer","price":"0","priceCurrency":"USD"},"license":"https://github.com/weihubeats/Miyo/blob/main/LICENSE"}
 </script>
 <script type="application/ld+json">
 {"@context":"https://schema.org","@type":"FAQPage","mainEntity":[{"@type":"Question","name":"macOS says the app is damaged?","acceptedAnswer":{"@type":"Answer","text":"Not damaged — Gatekeeper blocks un-notarized apps. Run xattr -cr /Applications/Miyo.app then right-click → Open."}},{"@type":"Question","name":"Windows SmartScreen warning?","acceptedAnswer":{"@type":"Answer","text":"Click More info → Run anyway. The installer has no code-signing certificate yet — normal for open-source projects."}},{"@type":"Question","name":"Environment variables show garbled text?","acceptedAnswer":{"@type":"Answer","text":"The master.key in the data directory was lost, so values cannot be decrypted. Restore from a backup JSON (Settings → Restore)."}},{"@type":"Question","name":"MCP reports spawn ENOENT?","acceptedAnswer":{"@type":"Answer","text":"The binary is not on PATH. Since v0.0.10 use the absolute path bundled inside the installer (macOS: /Applications/Miyo.app/Contents/MacOS/miyo-mcp)."}},{"@type":"Question","name":"dev build cannot see release data?","acceptedAnswer":{"@type":"Answer","text":"Expected — dev uses the Miyo-dev data directory. Export/import a backup JSON to move data between them."}},{"@type":"Question","name":"How do I report a bug?","acceptedAnswer":{"@type":"Answer","text":"Use the Feedback button in the top bar to generate a local diagnostic report and attach it to a GitHub Issue."}}]}
@@ -179,6 +179,7 @@ footer a:hover { color: var(--text); }
         <a href="#features">Features</a>
         <a href="#compare">Compare</a>
         <a href="#agent">AI integration</a>
+        <a href="#plugins">Plugins</a>
         <a href="#screenshots">Screenshots</a>
         <a href="#faq">FAQ</a>
         <a href="#docs">Docs</a>
@@ -192,6 +193,7 @@ footer a:hover { color: var(--text); }
           <a href="#features">Features</a>
           <a href="#compare">Compare</a>
           <a href="#agent">AI integration</a>
+          <a href="#plugins">Plugins</a>
           <a href="#screenshots">Screenshots</a>
           <a href="#faq">FAQ</a>
           <a href="#download">Download</a>
@@ -253,6 +255,8 @@ footer a:hover { color: var(--text); }
       <div class="feature"><div class="icon">🔁</div><h3>Environment interop</h3><p>Environment import/export (native / Postman); OpenAPI 3.1 auto-normalized on import; Rust / PHP snippets importable too.</p></div>
       <div class="feature"><div class="icon">🔄</div><h3>Import / export</h3><p>OpenAPI 3.x / Swagger 2.0 / Postman v2.1 interop; Markdown docs; client code in cURL / JavaScript / Java / Go / Rust / Python / PHP with syntax highlighting.</p></div>
       <div class="feature"><div class="icon">🤖</div><h3>AI Agent integration</h3><p>Built-in MCP server and local HTTP control plane: save a cURL or a Java method as an endpoint with one sentence.</p></div>
+      <div class="feature"><div class="icon">☕</div><h3>Java live debugging</h3><p>Attach to a local JVM with zero source changes: discover processes, browse classes / Spring Beans and invoke methods under risk grading.</p></div>
+      <div class="feature"><div class="icon">🛰️</div><h3>Kafka dashboard plugin</h3><p>Signed <code>ui-sidecar</code> plugin with bundled rdkafka: multi-cluster Topics, Brokers, Consumer Groups, Produce / Consume and message search.</p></div>
     </div>
   </div>
 </section>
@@ -294,6 +298,36 @@ footer a:hover { color: var(--text); }
     "miyo": { "command": "/Applications/Miyo.app/Contents/MacOS/miyo-mcp" }
   }
 }</div>
+  </div>
+</section>
+
+<section id="plugins">
+  <div class="container">
+    <h2>Plugins &amp; developer workbenches</h2>
+    <p class="section-sub">Java live debugging built in, Kafka management as an independent signed plugin. Full guide: <a href="./docs/en/plugins/">Plugins &amp; Workbenches</a>.</p>
+    <div class="features">
+      <div class="feature"><div class="icon">☕</div><h3>Java method debugging 2.0</h3><p>Discover local JVMs, inject a loopback-only debugging Agent after your confirmation, browse loaded classes / Spring Beans / methods and invoke them via controlled reflection. No SDK, no source edits, no restart. Risk-graded calls, plus v1 Runtime SDK compatibility. <a href="https://github.com/weihubeats/Miyo/blob/main/docs/JAVA-DEBUG.md">Architecture docs</a>.</p></div>
+      <div class="feature"><div class="icon">🛰️</div><h3>Kafka dashboard (<code>com.miyo.kafka</code>)</h3><p>Independent <code>ui-sidecar</code> plugin (v0.1.2, Miyo ≥ 0.0.86) with its own <code>rdkafka</code> sidecar — no Java or Kafka CLI needed. Multi-cluster Topics / Brokers / Consumer Groups, Produce &amp; Consume, message search by <code>messageId</code> or <code>Partition + Offset</code>, and Lag history. Debug consumption never commits offsets; credentials are AES-256-GCM encrypted. <a href="https://github.com/weihubeats/Miyo/blob/main/plugins/kafka/README.md">Plugin docs</a>.</p></div>
+    </div>
+    <div class="screenshots" style="margin-top:24px">
+      <figure class="shot">
+        <img src="./assets/java-debug.png" alt="Miyo Java live debugging workbench" loading="lazy" width="2880" height="1800">
+        <figcaption>Java debugging — process discovery, Attach session, business-class browser and method list</figcaption>
+      </figure>
+      <figure class="shot">
+        <img src="./assets/kafka-overview.png" alt="Miyo Kafka plugin overview" loading="lazy" width="2880" height="1800">
+        <figcaption>Kafka overview — cluster health, partition / ISR status and Sidecar runtime</figcaption>
+      </figure>
+      <figure class="shot">
+        <img src="./assets/kafka-groups.png" alt="Miyo Kafka Consumer Groups" loading="lazy" width="2880" height="1800">
+        <figcaption>Kafka Consumer Groups — read-only lag diagnostics by Group / Topic / Partition</figcaption>
+      </figure>
+      <figure class="shot">
+        <img src="./assets/kafka-produce.png" alt="Miyo Kafka message producer" loading="lazy" width="2880" height="1800">
+        <figcaption>Kafka producer — Key / Value / Headers with real delivery report preview</figcaption>
+      </figure>
+    </div>
+    <p class="note">Screenshots show real plugin UIs rendered with fictional sample data.</p>
   </div>
 </section>
 
@@ -392,6 +426,10 @@ footer a:hover { color: var(--text); }
         <h3>CLI test runner</h3>
         <p>Run API collections headlessly in CI with JUnit reports — fail the pipeline on regressions.</p>
       </a>
+      <a class="dl-card" href="./docs/en/plugins/">
+        <div class="os">🧩</div><h3>Plugins &amp; Workbenches</h3>
+        <p>Java live debugging + Kafka dashboard: screenshots, features and install guides</p>
+      </a>
       <a class="dl-card" href="./docs/changelog/">
         <div class="os">📗</div><h3>Changelog</h3><p>What's new in each version</p>
       </a>
@@ -401,7 +439,7 @@ footer a:hover { color: var(--text); }
 
 <footer>
   <div class="container">
-    <p><a href="https://github.com/weihubeats/Miyo">GitHub</a> · <a href="https://github.com/weihubeats/Miyo/releases">Releases</a> · <a href="./docs/en/user-guide/">User Guide</a> · <a href="./docs/en/migration/">Migration Guide</a> · <a href="./docs/en/agent/">Agent Integration</a> · <a href="./docs/changelog/">Changelog</a> · <a href="https://github.com/weihubeats/Miyo/blob/main/LICENSE">Apache-2.0 License</a></p>
+    <p><a href="https://github.com/weihubeats/Miyo">GitHub</a> · <a href="https://github.com/weihubeats/Miyo/releases">Releases</a> · <a href="./docs/en/user-guide/">User Guide</a> · <a href="./docs/en/migration/">Migration Guide</a> · <a href="./docs/en/agent/">Agent Integration</a> · <a href="./docs/en/plugins/">Plugins</a> · <a href="./docs/changelog/">Changelog</a> · <a href="https://github.com/weihubeats/Miyo/blob/main/LICENSE">Apache-2.0 License</a></p>
     <p>Built with 🦊 &amp; Rust</p>
   </div>
 </footer>

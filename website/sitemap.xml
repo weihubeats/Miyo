@@ -74,6 +74,24 @@
     <priority>0.7</priority>
   </url>
   <url>
+    <loc>https://weihubeats.github.io/Miyo/docs/plugins/</loc>
+    <lastmod>2026-12-25</lastmod>
+    <xhtml:link rel="alternate" hreflang="zh-Hans" href="https://weihubeats.github.io/Miyo/docs/plugins/"/>
+    <xhtml:link rel="alternate" hreflang="en" href="https://weihubeats.github.io/Miyo/docs/en/plugins/"/>
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://weihubeats.github.io/Miyo/docs/en/plugins/"/>
+    <changefreq>weekly</changefreq>
+    <priority>0.8</priority>
+  </url>
+  <url>
+    <loc>https://weihubeats.github.io/Miyo/docs/en/plugins/</loc>
+    <lastmod>2026-12-25</lastmod>
+    <xhtml:link rel="alternate" hreflang="zh-Hans" href="https://weihubeats.github.io/Miyo/docs/plugins/"/>
+    <xhtml:link rel="alternate" hreflang="en" href="https://weihubeats.github.io/Miyo/docs/en/plugins/"/>
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://weihubeats.github.io/Miyo/docs/en/plugins/"/>
+    <changefreq>weekly</changefreq>
+    <priority>0.8</priority>
+  </url>
+  <url>
     <loc>https://weihubeats.github.io/Miyo/docs/changelog/</loc>
     <lastmod>2026-10-13</lastmod>
     <changefreq>weekly</changefreq>

@@ -27,7 +27,7 @@
 <link rel="icon" type="image/png" href="../assets/favicon.png">
 <link rel="manifest" href="../manifest.json">
 <script type="application/ld+json">
-{"@context":"https://schema.org","@type":"SoftwareApplication","name":"Miyo","softwareVersion":"0.0.26","applicationCategory":"DeveloperApplication","operatingSystem":"Windows, macOS, Linux","inLanguage":"zh-CN","url":"https://weihubeats.github.io/Miyo/zh/","screenshot":"https://weihubeats.github.io/Miyo/assets/home.png","featureList":["约 10 MB 安装包","请求与 Mock Server","自动化测试与压测","实时调试（WebSocket / SSE）","Cookie 管理、删除撤销与快捷键","本地优先 AES-256-GCM 加密存储","AI Agent / MCP 集成"],"offers":{"@type":"Offer","price":"0","priceCurrency":"USD"},"license":"https://github.com/weihubeats/Miyo/blob/main/LICENSE"}
+{"@context":"https://schema.org","@type":"SoftwareApplication","name":"Miyo","softwareVersion":"0.0.26","applicationCategory":"DeveloperApplication","operatingSystem":"Windows, macOS, Linux","inLanguage":"zh-CN","url":"https://weihubeats.github.io/Miyo/zh/","screenshot":"https://weihubeats.github.io/Miyo/assets/home.png","featureList":["约 10 MB 安装包","请求与 Mock Server","自动化测试与压测","实时调试（WebSocket / SSE）","Java 方法实时调试（Attach 2.0）","Kafka 调试工作台插件","Cookie 管理、删除撤销与快捷键","本地优先 AES-256-GCM 加密存储","AI Agent / MCP 集成"],"offers":{"@type":"Offer","price":"0","priceCurrency":"USD"},"license":"https://github.com/weihubeats/Miyo/blob/main/LICENSE"}
 </script>
 <script type="application/ld+json">
 {"@context":"https://schema.org","@type":"FAQPage","mainEntity":[{"@type":"Question","name":"macOS 提示「已损坏，无法打开」？","acceptedAnswer":{"@type":"Answer","text":"应用本身没有损坏，这是 Gatekeeper 对未公证应用的拦截。拖入「应用程序」后执行 xattr -cr /Applications/Miyo.app，再右键 → 打开。"}},{"@type":"Question","name":"Windows SmartScreen 警告？","acceptedAnswer":{"@type":"Answer","text":"点击「更多信息 → 仍要运行」。安装包暂无代码签名证书，开源项目正常现象。"}},{"@type":"Question","name":"环境变量显示乱码？","acceptedAnswer":{"@type":"Answer","text":"数据目录的 master.key 丢失导致无法解密。用备份 JSON 恢复（设置页 → 恢复）。"}},{"@type":"Question","name":"MCP 报 spawn ENOENT？","acceptedAnswer":{"@type":"Answer","text":"二进制不在 PATH。v0.0.10+ 安装包填写包内绝对路径（macOS 如上 agent 章节），不要写裸 miyo-mcp。"}},{"@type":"Question","name":"dev 构建看不到正式版数据？","acceptedAnswer":{"@type":"Answer","text":"符合预期：dev 使用 Miyo-dev 目录隔离。用备份 JSON 在两侧互导。"}},{"@type":"Question","name":"如何反馈问题？","acceptedAnswer":{"@type":"Answer","text":"顶栏「反馈」按钮生成本机诊断报告，附到 GitHub Issues 即可。"}}]}
@@ -191,6 +191,7 @@ footer a:hover { color: var(--text); }
         <a href="#features">功能</a>
         <a href="#compare">对比</a>
         <a href="#agent">AI 集成</a>
+        <a href="#plugins">插件</a>
         <a href="#screenshots">截图</a>
         <a href="#faq">FAQ</a>
         <a href="#docs">文档</a>
@@ -204,6 +205,7 @@ footer a:hover { color: var(--text); }
           <a href="#features">功能</a>
           <a href="#compare">对比</a>
           <a href="#agent">AI 集成</a>
+          <a href="#plugins">插件</a>
           <a href="#screenshots">截图</a>
           <a href="#faq">FAQ</a>
           <a href="#download">下载</a>
@@ -266,6 +268,8 @@ footer a:hover { color: var(--text); }
       <div class="feature"><div class="icon">🔄</div><h3>导入导出</h3><p>OpenAPI 3.x / Swagger 2.0 / Postman v2.1 互通；导出 Markdown 文档；生成 cURL / JavaScript / Java / Go / Rust / Python / PHP 客户端代码（带语法高亮）。</p></div>
       <div class="feature"><div class="icon">🤖</div><h3>AI Agent 集成</h3><p>内置 MCP Server 与本机 HTTP 控制面：一句话把 cURL 或 Java 代码保存为接口，桌面端实时刷新。</p></div>
       <div class="feature"><div class="icon">👥</div><h3>团队协作同步</h3><p>项目按团队分组；快照经 git 远端推/拉共享（SSH / HTTP(S) 均可）。推送前凭证自动脱敏不出本机，拉取先预览差异、覆盖前自动留档快照，远端新项目一键导入。</p></div>
+      <div class="feature"><div class="icon">☕</div><h3>Java 方法实时调试</h3><p>零源码侵入 Attach 本机 JVM：进程发现、已加载类 / Spring Bean 浏览、方法风险分级与受控反射调用。</p></div>
+      <div class="feature"><div class="icon">🛰️</div><h3>Kafka 调试工作台</h3><p>独立签名 <code>ui-sidecar</code> 插件，自带 rdkafka：多集群 Topics / Brokers / Consumer Groups、消息生产消费与检索。</p></div>
     </div>
   </div>
 </section>
@@ -307,6 +311,36 @@ footer a:hover { color: var(--text); }
     "miyo": { "command": "/Applications/Miyo.app/Contents/MacOS/miyo-mcp" }
   }
 }</div>
+  </div>
+</section>
+
+<section id="plugins">
+  <div class="container">
+    <h2>插件与开发者工作台</h2>
+    <p class="section-sub">Java 实时调试内置，Kafka 工作台以独立签名插件分发。完整图文指南见 <a href="../docs/plugins/">插件与工作台</a>。</p>
+    <div class="features">
+      <div class="feature"><div class="icon">☕</div><h3>Java 方法实时调试 2.0</h3><p>自动发现本机 Java 进程 → 用户确认后注入仅监听回环地址的调试 Agent → 浏览已加载类 / Spring Bean / 方法 → 受控反射调用。不引入 SDK、不改源码、不重启；方法按风险分级，并保留 v1 Runtime SDK 兼容模式。<a href="https://github.com/weihubeats/Miyo/blob/main/docs/JAVA-DEBUG.md">架构文档</a>。</p></div>
+      <div class="feature"><div class="icon">🛰️</div><h3>Kafka 调试工作台（<code>com.miyo.kafka</code>）</h3><p>独立构建发布的 <code>ui-sidecar</code> 插件（v0.1.2，Miyo ≥ 0.0.86），自带 <code>rdkafka</code>，无需另装 Java 或 Kafka CLI。多集群 Topics / Brokers / Consumer Groups、消息生产与调试消费、按 <code>messageId</code> 或 <code>Partition + Offset</code> 检索、Lag 趋势；调试消费不提交 Offset，凭据 AES-256-GCM 加密。<a href="https://github.com/weihubeats/Miyo/blob/main/plugins/kafka/README.md">插件文档</a>。</p></div>
+    </div>
+    <div class="screenshots" style="margin-top:24px">
+      <figure class="shot">
+        <img src="../assets/java-debug.png" alt="Miyo Java 方法实时调试工作台" loading="lazy" width="2880" height="1800">
+        <figcaption>Java 调试 — 进程发现、Attach 已连接状态、业务类浏览器与方法列表</figcaption>
+      </figure>
+      <figure class="shot">
+        <img src="../assets/kafka-overview.png" alt="Miyo Kafka 插件概览" loading="lazy" width="2880" height="1800">
+        <figcaption>Kafka 概览 — 集群健康、分区 / ISR 状态与 Sidecar 运行情况</figcaption>
+      </figure>
+      <figure class="shot">
+        <img src="../assets/kafka-groups.png" alt="Miyo Kafka Consumer Groups" loading="lazy" width="2880" height="1800">
+        <figcaption>Kafka Consumer Groups — 按 Group / Topic / Partition 只读观察消费积压</figcaption>
+      </figure>
+      <figure class="shot">
+        <img src="../assets/kafka-produce.png" alt="Miyo Kafka 消息生产" loading="lazy" width="2880" height="1800">
+        <figcaption>Kafka 消息生产 — Key / Value / Headers 编辑与真实投递报告预览</figcaption>
+      </figure>
+    </div>
+    <p class="note">以上截图均为真实插件界面，使用虚构样例数据展示布局。</p>
   </div>
 </section>
 
@@ -402,6 +436,10 @@ footer a:hover { color: var(--text); }
         <h3>CLI 测试运行器</h3>
         <p>在终端 / CI 无头运行测试集合，输出 JUnit 报告——接口回归，流水线直接红。</p>
       </a>
+      <a class="dl-card" href="../docs/plugins/">
+        <div class="os">🧩</div><h3>插件与工作台</h3>
+        <p>Java 实时调试 + Kafka 调试工作台：功能、截图与安装指南</p>
+      </a>
       <a class="dl-card" href="../docs/changelog/">
         <div class="os">📗</div><h3>更新日志</h3><p>各版本变化速览</p>
       </a>
@@ -411,7 +449,7 @@ footer a:hover { color: var(--text); }
 
 <footer>
   <div class="container">
-    <p><a href="https://github.com/weihubeats/Miyo">GitHub</a> · <a href="https://github.com/weihubeats/Miyo/releases">Releases</a> · <a href="../docs/user-guide/">用户手册</a> · <a href="../docs/migration/">迁移手册</a> · <a href="../docs/agent/">Agent 集成</a> · <a href="../docs/changelog/">更新日志</a> · <a href="https://github.com/weihubeats/Miyo/blob/main/LICENSE">Apache-2.0 License</a></p>
+    <p><a href="https://github.com/weihubeats/Miyo">GitHub</a> · <a href="https://github.com/weihubeats/Miyo/releases">Releases</a> · <a href="../docs/user-guide/">用户手册</a> · <a href="../docs/migration/">迁移手册</a> · <a href="../docs/agent/">Agent 集成</a> · <a href="../docs/plugins/">插件与工作台</a> · <a href="../docs/changelog/">更新日志</a> · <a href="https://github.com/weihubeats/Miyo/blob/main/LICENSE">Apache-2.0 License</a></p>
     <p>用 🦊 与 Rust 打造</p>
   </div>
 </footer>

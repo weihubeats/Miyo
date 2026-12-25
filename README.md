@@ -32,6 +32,8 @@ Full measured table (cold start, memory, app shell) on the [website](https://wei
 - **Load testing** — concurrency, QPS, P50/P90/P99, built in
 - **Local-first security** — everything in a local SQLite file; secrets AES-256-GCM encrypted with a key that never leaves your machine
 - **AI Agent integration** — built-in MCP server: save a cURL to Miyo by asking Claude Code / Cursor in one sentence
+- **Java live debugging** — attach to a local JVM with zero source changes, browse classes / Spring Beans and invoke methods safely
+- **Kafka dashboard** — multi-cluster Topics / Brokers / Consumer Groups / Produce & Consume workbench via a signed `ui-sidecar` plugin
 - **Team sync** — push project snapshots to git / S3 / DB remotes with automatic secret redaction
 - **Import** — OpenAPI 3 / Swagger 2 / Postman v2.1 / cURL; undo delete; shortcut help; dark / light / follow-system theme
 
@@ -107,6 +109,28 @@ Everything lives in a local `miyo.db`; environment variable values are **AES-256
 - Configurable data directory (in-app picker or `MIYO_DATA_DIR`, applied on restart)
 - Dark / light / follow-system theme
 - Headless test runner (`miyo-cli`): run API collections in CI with JUnit output
+
+## Plugins & developer workbenches
+
+### Java live method debugging (Attach 2.0)
+
+Find local Java processes, inject a debugging Agent **after your confirmation**, browse loaded classes / Spring Beans / methods and invoke them under a controlled reflection engine. The target app needs **zero source changes** — no SDK, no `pom.xml` / `build.gradle` edits, no restart. Risk-graded methods, loopback-only Agent IPC with token auth, and a v1 Runtime SDK compatibility mode for legacy / remote projects.
+
+![Java live debugging workbench](docs/imags/java-debug.png)
+
+Full architecture, protocol and compatibility matrix: **[docs/JAVA-DEBUG.md](docs/JAVA-DEBUG.md)** · website guide: **[Plugins & Workbenches](https://weihubeats.github.io/Miyo/docs/en/plugins/)**.
+
+### Kafka dashboard plugin (`com.miyo.kafka`)
+
+An independently released `ui-sidecar` plugin with its own `rdkafka` native sidecar (no Java / Kafka CLI / librdkafka needed). Requires Miyo ≥ 0.0.86; current version **0.1.2**. Multi-cluster switching, Topics & Brokers management, message Produce / Consume, read-only Consumer Groups with lag diagnostics, and message search by business `messageId` or `Partition + Offset`. Debug consumption uses an isolated Group and **never commits offsets**, so business consumers are unaffected; passwords and client keys are encrypted with AES-256-GCM.
+
+![Kafka dashboard overview](docs/imags/kafka-overview.png)
+
+![Kafka Consumer Groups lag view](docs/imags/kafka-groups.png)
+
+Install the platform-matched `com.miyo.kafka-<version>-<platform>.miyo` from [Kafka plugin releases](https://github.com/weihubeats/Miyo/releases/tag/kafka-v0.1.2) via **Plugins → Install local plugin**, then enable it. Full guide: **[plugins/kafka/README.md](plugins/kafka/README.md)** · website: **[Plugins & Workbenches](https://weihubeats.github.io/Miyo/docs/en/plugins/)**.
+
+> Screenshots above show real plugin UIs rendered with fictional sample data.
 
 ## AI Agent integration
 
@@ -223,6 +247,10 @@ scripts/package-tauri.sh                # package distributables in one step
 | [docs/en/ARCHITECTURE.md](docs/en/ARCHITECTURE.md) | Architecture overview (Tauri 2 + Vue 3, with diagrams) |
 | [docs/en/USER_GUIDE.md](docs/en/USER_GUIDE.md) | End-user manual |
 | [docs/en/AGENT.md](docs/en/AGENT.md) | AI Agent integration (MCP / HTTP control plane) |
+| [docs/en/PLUGINS.md](docs/en/PLUGINS.md) | Java live debugging + Kafka dashboard plugin (with screenshots) |
+| [docs/PLUGINS.md](docs/PLUGINS.md) | 插件与工作台（中文，含截图） |
+| [docs/JAVA-DEBUG.md](docs/JAVA-DEBUG.md) | Java Attach 2.0 architecture (Chinese) |
+| [plugins/kafka/README.md](plugins/kafka/README.md) | Kafka plugin overview, install & configuration (Chinese) |
 | [docs/en/MIGRATION.md](docs/en/MIGRATION.md) | Migration from Apifox / Postman |
 | [docs/CLI.md](docs/CLI.md) | Headless CLI test runner (Chinese) |
 | [docs/TEST-SUITES.md](docs/TEST-SUITES.md) | Test suites & batch runs (Chinese) |

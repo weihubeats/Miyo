@@ -10,6 +10,9 @@
 | --- | --- |
 | [USER_GUIDE.md](USER_GUIDE.md) | End-user manual (install / requests / environments / mock / testing / preferences) |
 | [AGENT.md](AGENT.md) | AI Agent integration (MCP / HTTP control plane) |
+| [PLUGINS.md](PLUGINS.md) | Plugins & developer workbenches: Java live debugging + Kafka dashboard (with screenshots) |
+| [../JAVA-DEBUG.md](../JAVA-DEBUG.md) | Java live debugging 2.0 architecture & verification (Chinese) |
+| [../../plugins/kafka/README.md](../../plugins/kafka/README.md) | Kafka dashboard plugin overview & docs index |
 | [MIGRATION.md](MIGRATION.md) | Move from Apifox / Postman |
 | [../../CHANGELOG.md](../../CHANGELOG.md) | Version highlights (Chinese) |
 

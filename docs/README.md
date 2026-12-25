@@ -10,6 +10,9 @@
 | --- | --- |
 | [USER_GUIDE.md](USER_GUIDE.md) / [en/USER_GUIDE.md](en/USER_GUIDE.md) | 用户手册（安装 / 请求 / 环境 / Mock / 测试 / 外观偏好，中英双语） |
 | [AGENT.md](AGENT.md) / [en/AGENT.md](en/AGENT.md) | AI Agent 集成（MCP / HTTP 控制面，中英双语） |
+| [PLUGINS.md](PLUGINS.md) / [en/PLUGINS.md](en/PLUGINS.md) | 插件与开发者工作台：Java 实时调试 + Kafka 调试（含截图，中英双语） |
+| [JAVA-DEBUG.md](JAVA-DEBUG.md) | Java 方法实时调试 2.0 架构与实测 |
+| [../plugins/kafka/README.md](../plugins/kafka/README.md) | Kafka 调试插件说明与文档入口 |
 | [MIGRATION.md](MIGRATION.md) / [en/MIGRATION.md](en/MIGRATION.md) | Apifox / Postman 迁移（中英双语） |
 | [../CHANGELOG.md](../CHANGELOG.md) | 版本变化速览 |
 

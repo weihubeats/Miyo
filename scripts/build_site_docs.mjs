@@ -41,6 +41,8 @@ const PAGES = [
   { src: 'docs/en/AGENT.md', slug: 'agent', lang: 'en', title: 'Agent Integration', pair: 'docs/AGENT.md', desc: 'MCP server and local HTTP control plane: save a cURL or backend snippet as an endpoint.' },
   { src: 'docs/CLI.md', slug: 'cli', lang: 'zh', title: 'CLI 测试运行器', pair: 'docs/en/CLI.md', desc: 'miyo-cli：在终端 / CI 无头运行测试集合，输出 JUnit 报告，失败即流水线红。' },
   { src: 'docs/en/CLI.md', slug: 'cli', lang: 'en', title: 'CLI Test Runner', pair: 'docs/CLI.md', desc: 'miyo-cli: run API collections headlessly in CI with JUnit reports — fail the pipeline on regressions.' },
+  { src: 'docs/PLUGINS.md', slug: 'plugins', lang: 'zh', title: '插件与工作台', pair: 'docs/en/PLUGINS.md', desc: 'Java 方法实时调试（Attach 2.0）与 Kafka 调试工作台：功能说明、界面截图与安装使用指南。' },
+  { src: 'docs/en/PLUGINS.md', slug: 'plugins', lang: 'en', title: 'Plugins & Workbenches', pair: 'docs/PLUGINS.md', desc: 'Java live method debugging (Attach 2.0) and the Kafka dashboard plugin: features, screenshots and setup guides.' },
   { src: 'CHANGELOG.md', slug: 'changelog', lang: 'zh', title: '更新日志', pair: null, desc: 'Miyo 各版本变化速览。' },
 ]
 
