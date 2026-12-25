@@ -45,7 +45,7 @@
     "chart.js": "^4.6.3",
     "pinia": "^4.1.0",
     "sortablejs": "^1.15.7",
-    "vue": "^3.5.47",
+    "vue": "^3.5.48",
     "vue-chartjs": "^5.3.4",
     "vue-router": "^5.4.0"
   },
