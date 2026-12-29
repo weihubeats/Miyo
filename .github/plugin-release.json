@@ -11,6 +11,18 @@
       "package_script": "plugins/kafka/scripts/package.sh",
       "packages_dir": "plugins/kafka/packages",
       "docs": "plugins/kafka/docs/"
+    },
+    {
+      "id": "xxl-job",
+      "tag_prefix": "xxl-job-v",
+      "dir": "plugins/xxl-job",
+      "release_name": "XXL-JOB 管理工作台插件",
+      "ui_dir": "plugins/xxl-job/ui",
+      "sidecar_manifest": "plugins/xxl-job/sidecar/Cargo.toml",
+      "sidecar_bin": "xxl-job-sidecar",
+      "package_script": "plugins/xxl-job/scripts/package.sh",
+      "packages_dir": "plugins/xxl-job/packages",
+      "docs": "plugins/xxl-job/docs/"
     }
   ]
 }
