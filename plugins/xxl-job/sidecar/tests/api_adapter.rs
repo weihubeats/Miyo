@@ -851,7 +851,16 @@ async fn empty_data_session_expiry_timeout_and_large_log() {
         .login(&saved.instance.instance_id)
         .await
         .unwrap_err();
-    assert_eq!(err.code, ErrorCode::AdminUnreachable);
+    // Windows 对未监听的回环端口可能返回连接超时而不是立即拒绝；
+    // 两者都应归类为可重试的连接类错误，而不是认证/协议错误。
+    assert!(
+        matches!(
+            err.code,
+            ErrorCode::AdminUnreachable | ErrorCode::AdminTimeout
+        ),
+        "unexpected unreachable error code: {:?}",
+        err.code
+    );
 
     let _ = mock;
 }

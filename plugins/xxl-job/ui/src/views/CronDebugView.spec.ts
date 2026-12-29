@@ -53,13 +53,14 @@ describe('CronDebugView', () => {
 
   it('shows Admin and local next run times after validation', async () => {
     const wrapper = mount(CronDebugView)
+    await wrapper.find('.cron-debug-form__side select').setValue('Asia/Shanghai')
     await vi.advanceTimersByTimeAsync(500)
     await flushPromises()
     expect(nextTriggerTime).toHaveBeenCalledWith('prod', 'CRON', '0 0/5 * * * ?', expect.anything())
     const cards = wrapper.findAll('.cron-result-card')
     expect(cards).toHaveLength(2)
     expect(cards[0].text()).toContain('2026-12-30 02:00:00')
-    expect(cards[1].text()).toContain('Asia/')
+    expect(cards[1].text()).toContain('Asia/Shanghai')
   })
 
   it('marks local and Admin errors for an invalid expression', async () => {
