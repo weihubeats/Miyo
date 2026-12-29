@@ -2358,6 +2358,159 @@ mod tests {
         let _ = std::fs::remove_dir_all(dest);
     }
 
+    /// 真实 XXL-JOB 发布包（`MIYO_XXL_JOB_REAL_PACKAGE` 指向 `.miyo`）的宿主级验收：
+    /// 真实 install_impl 校验 / 解包 / 落库 → 用 build_spec 启动包内 Sidecar →
+    /// 协议握手并查询 health → 主动停止，覆盖安装与停用后的资源回收。
+    #[tokio::test]
+    async fn xxl_job_real_package_sidecar_handshakes_and_reports_health() {
+        let Ok(package) = std::env::var("MIYO_XXL_JOB_REAL_PACKAGE") else {
+            eprintln!("跳过真实 XXL-JOB 包 Sidecar 启动验收：未设置 MIYO_XXL_JOB_REAL_PACKAGE");
+            return;
+        };
+        let (_dir, db) = test_db().await;
+        let sessions = PluginSessions::new();
+        let view = install_impl(
+            &db,
+            &sessions,
+            std::path::Path::new(&package),
+            true,
+            "0.0.86",
+        )
+        .await
+        .unwrap();
+        assert_eq!(view.id, "com.miyo.xxl-job");
+        let row = repo::require_plugin(&db, "com.miyo.xxl-job").await.unwrap();
+        let spec = crate::commands::sidecar::build_spec(&row).unwrap();
+        assert_eq!(spec.plugin_id, "com.miyo.xxl-job");
+        assert!(
+            spec.executable.is_file(),
+            "包内 Sidecar 应存在：{:?}",
+            spec.executable
+        );
+        assert_eq!(spec.restart_policy, RestartPolicy::OnCrash);
+
+        let supervisor = Arc::new(miyo_sidecar::Supervisor::new(Arc::new(
+            miyo_sidecar::NoopSink,
+        )));
+        supervisor.start(spec).await.unwrap();
+        let health = supervisor
+            .request(
+                "com.miyo.xxl-job",
+                "health",
+                serde_json::json!({}),
+                std::time::Duration::from_secs(10),
+            )
+            .await
+            .unwrap();
+        assert_eq!(health["success"], true, "{health}");
+        assert_eq!(health["data"]["protocol_version"], 1);
+        assert_eq!(health["data"]["storage_ok"], true);
+        assert!(health["data"]["storage_error"].is_null());
+        let listed = supervisor
+            .request(
+                "com.miyo.xxl-job",
+                "admin.list",
+                serde_json::json!({}),
+                std::time::Duration::from_secs(10),
+            )
+            .await
+            .unwrap();
+        assert_eq!(listed["success"], true, "{listed}");
+        assert_eq!(listed["data"]["instances"].as_array().unwrap().len(), 0);
+
+        let saved = supervisor
+            .request(
+                "com.miyo.xxl-job",
+                "admin.save",
+                serde_json::json!({
+                    "name": "生产实例",
+                    "base_url": "https://admin.example.com/xxl-job-admin",
+                    "username": "admin",
+                    "password": "real-package-secret",
+                    "is_production": true
+                }),
+                std::time::Duration::from_secs(10),
+            )
+            .await
+            .unwrap();
+        assert_eq!(saved["success"], true, "{saved}");
+        assert_eq!(saved["data"]["instance"]["is_production"], true);
+        assert_eq!(saved["data"]["instance"]["has_password"], true);
+        assert!(saved["data"]["instance"].get("secrets_enc").is_none());
+        assert!(!saved.to_string().contains("real-package-secret"));
+
+        supervisor.stop("com.miyo.xxl-job").await.unwrap();
+        assert!(supervisor.status().await.is_empty());
+        let _ = std::fs::remove_dir_all(plugins_root().join("com.miyo.xxl-job"));
+    }
+
+    /// XXL-JOB 独立包的安装 / 升级 / 回滚：Sidecar 二进制随版本替换并在回滚时恢复。
+    #[tokio::test]
+    async fn xxl_job_sidecar_package_update_and_rollback_replace_binary() {
+        let (_dir, db) = test_db().await;
+        let sessions = PluginSessions::new();
+        let sidecar = miyo_sidecar::Supervisor::new(std::sync::Arc::new(miyo_sidecar::NoopSink));
+        let pkg_dir = tempfile::tempdir().unwrap();
+        let id = "com.e2e.xxl-job.update";
+        let base_manifest = include_str!("../../../../plugins/xxl-job/manifest.json");
+        let entry = include_bytes!("../../../../plugins/xxl-job/index.html");
+
+        let build_xxl_job_package = |version: &str, sidecar_bytes: &[u8]| -> Vec<u8> {
+            let mut manifest: serde_json::Value =
+                serde_json::from_str(base_manifest).expect("plugin manifest JSON");
+            manifest["id"] = serde_json::Value::String(id.to_string());
+            manifest["version"] = serde_json::Value::String(version.to_string());
+            let manifest = serde_json::to_vec_pretty(&manifest).expect("serialize manifest");
+            build_tar_gz(&[
+                ("./manifest.json", manifest.as_slice()),
+                ("./index.html", entry),
+                ("./bin/xxl-job-sidecar", sidecar_bytes),
+            ])
+        };
+
+        let v1 = build_xxl_job_package("0.8.0", b"xxl-sidecar-v1");
+        let view = install_package_bytes(&db, &v1, true, "0.0.86", "local")
+            .await
+            .unwrap();
+        assert_eq!(view.version, "0.8.0");
+        assert_eq!(view.kind, "ui-sidecar");
+        let dest = plugins_root().join(id);
+        assert_eq!(
+            std::fs::read(dest.join("bin/xxl-job-sidecar")).unwrap(),
+            b"xxl-sidecar-v1"
+        );
+
+        for (version, bytes) in [
+            ("0.8.1", b"xxl-sidecar-v2".as_slice()),
+            ("0.8.2", b"xxl-sidecar-v3".as_slice()),
+        ] {
+            let package = build_xxl_job_package(version, bytes);
+            let path = pkg_dir.path().join(format!("xxl-job-{version}.miyo"));
+            std::fs::write(&path, &package).unwrap();
+            let updated = update_impl(&db, &sessions, &sidecar, &path, true, "0.0.86")
+                .await
+                .unwrap();
+            assert_eq!(updated.version, version);
+            assert_eq!(
+                std::fs::read(dest.join("bin/xxl-job-sidecar")).unwrap(),
+                bytes
+            );
+        }
+        assert_eq!(
+            std::fs::read(dest.join("bin/xxl-job-sidecar")).unwrap(),
+            b"xxl-sidecar-v3"
+        );
+
+        let rolled = rollback_impl(&db, &sessions, &sidecar, id).await.unwrap();
+        assert_eq!(rolled.version, "0.8.1");
+        assert_eq!(
+            std::fs::read(dest.join("bin/xxl-job-sidecar")).unwrap(),
+            b"xxl-sidecar-v2"
+        );
+        assert!(!plugins_root().join(format!(".rollback-{id}")).exists());
+        let _ = std::fs::remove_dir_all(dest);
+    }
+
     // ---------------- 远程安装：下载 / 校验 / 缓存 ----------------
 
     #[test]
