@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
 import { useDialog } from '../useDialog'
+import AppSelect, { type AppSelectOption } from '../components/AppSelect.vue'
 import {
   activeConnection,
   activeConnectionId,
@@ -109,6 +110,25 @@ const replayUseOriginalPartition = ref(false)
 const replayTopics = ref<TopicSummary[]>([])
 const replayTopicsLoading = ref(false)
 const replayTopicsError = ref('')
+
+const partitionOptions = computed<AppSelectOption[]>(() => [
+  { label: '全部 Partition', value: '' },
+  ...props.partitions.map((partition) => ({
+    label: `Partition ${partition}`,
+    value: String(partition),
+  })),
+])
+
+const replayTargetTopicOptions = computed<AppSelectOption[]>(() => [
+  {
+    label: replayTopicsLoading.value ? '正在读取 Topic…' : '请选择目标 Topic',
+    value: '',
+  },
+  ...replayTopics.value.map((topic) => ({
+    label: `${topic.name}（${topic.partitions} 分区）`,
+    value: topic.name,
+  })),
+])
 const replayError = ref('')
 const replayNotice = ref('')
 const replaySourceLabel = REPLAY_SOURCE_LABEL
@@ -612,12 +632,11 @@ onUnmounted(() => {
         </label>
         <label class="field">
           <span>Partition</span>
-          <select v-model="partitionFilter" class="input">
-            <option value="">全部 Partition</option>
-            <option v-for="partition in partitions" :key="partition" :value="String(partition)">
-              Partition {{ partition }}
-            </option>
-          </select>
+          <AppSelect
+            v-model="partitionFilter"
+            :options="partitionOptions"
+            aria-label="选择 Partition"
+          />
         </label>
         <label v-if="offsetMode === 'offset'" class="field">
           <span>Offset（精确单条）</span>
@@ -684,12 +703,12 @@ onUnmounted(() => {
 
       <div class="quick-locate">
         <span class="quick-label">Partition / Offset 快速定位</span>
-        <select v-model="partitionFilter" class="input compact-select" aria-label="快速定位 Partition">
-          <option value="">选择 Partition</option>
-          <option v-for="partition in partitions" :key="partition" :value="String(partition)">
-            Partition {{ partition }}
-          </option>
-        </select>
+        <AppSelect
+          v-model="partitionFilter"
+          compact
+          :options="partitionOptions"
+          aria-label="快速定位 Partition"
+        />
         <input
           v-model="startOffset"
           class="input quick-offset"
@@ -1135,14 +1154,12 @@ onUnmounted(() => {
       <div class="replay-grid">
         <label class="field wide">
           <span>目标 Topic（默认留空，不发送回原 Topic）</span>
-          <select v-model="replayTargetTopic" class="input" :disabled="replayTopicsLoading">
-            <option value="">
-              {{ replayTopicsLoading ? '正在读取 Topic…' : '请选择目标 Topic' }}
-            </option>
-            <option v-for="topic in replayTopics" :key="topic.name" :value="topic.name">
-              {{ topic.name }}（{{ topic.partitions }} 分区）
-            </option>
-          </select>
+          <AppSelect
+            v-model="replayTargetTopic"
+            :options="replayTargetTopicOptions"
+            :disabled="replayTopicsLoading"
+            aria-label="选择目标 Topic"
+          />
           <small v-if="replayTopicsError" class="error-inline">{{ replayTopicsError }}</small>
         </label>
         <label class="field replay-check">

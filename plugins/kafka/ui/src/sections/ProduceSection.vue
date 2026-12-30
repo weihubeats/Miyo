@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, reactive, ref, watch } from 'vue'
 import EmptyPanel from '../components/EmptyPanel.vue'
+import AppSelect, { type AppSelectOption } from '../components/AppSelect.vue'
 import JsonCodeEditor from '../components/JsonCodeEditor.vue'
 import PluginIcon from '../components/PluginIcon.vue'
 import SectionHeader from '../components/SectionHeader.vue'
@@ -199,6 +200,34 @@ const visibleTemplates = computed(() =>
   }),
 )
 const templateCategoryOptions = computed(() => templateCategories(messageTemplates.value))
+
+const clusterSelectOptions = computed<AppSelectOption[]>(() => [
+  { label: '选择集群', value: '', disabled: true },
+  ...connectionConfigs.value.map((connection) => ({
+    label: `${connection.name}（${statusLabel(connection.runtime?.state ?? 'disconnected')}）`,
+    value: connection.connection_id,
+  })),
+])
+
+const templateSelectOptions = computed<AppSelectOption[]>(() => [
+  { label: '选择消息模板', value: '' },
+  ...visibleTemplates.value.map((template) => ({
+    label: messageLabel(template),
+    value: template.id,
+  })),
+])
+
+const templateCategorySelectOptions = computed<AppSelectOption[]>(() => [
+  { label: '全部分类', value: 'all' },
+  { label: '最近使用', value: 'recent' },
+  { label: '未分类', value: 'uncategorized' },
+  ...templateCategoryOptions.value.map((category) => ({ label: category, value: category })),
+])
+
+const templateFormatFilterOptions: AppSelectOption[] = [
+  { label: '全部格式', value: 'all' },
+  ...FORMATS.map((format) => ({ label: format.label, value: format.value })),
+]
 
 // 批量导入与发送
 const BATCH_PAGE_SIZE = 50
@@ -988,8 +1017,8 @@ function messageLabel(template: MessageTemplate): string {
   return `${template.name}${topic}`
 }
 
-function onClusterChange(event: Event): void {
-  selectActiveConnection((event.target as HTMLSelectElement).value)
+function onClusterChange(value: string | number): void {
+  selectActiveConnection(String(value))
 }
 
 function resetClusterState(): void {
@@ -1330,21 +1359,12 @@ function recordErrorText(record: SendRecord): string {
       <div v-if="!workbench" class="toolbar card">
         <label class="cluster-select">
           <span>Kafka 集群</span>
-          <select
-            class="input"
-            :value="activeConnectionId"
+          <AppSelect
+            :model-value="activeConnectionId"
+            :options="clusterSelectOptions"
             aria-label="选择 Kafka 集群"
-            @change="onClusterChange"
-          >
-            <option value="" disabled>选择集群</option>
-            <option
-              v-for="connection in connectionConfigs"
-              :key="connection.connection_id"
-              :value="connection.connection_id"
-            >
-              {{ connection.name }}（{{ statusLabel(connection.runtime?.state ?? 'disconnected') }}）
-            </option>
-          </select>
+            @update:model-value="onClusterChange"
+          />
         </label>
         <span class="status-chip" :class="isConnected ? 'ok' : 'idle'">
           {{ statusLabel(connectionState) }}
@@ -1430,21 +1450,13 @@ function recordErrorText(record: SendRecord): string {
             </div>
             <div class="template-toolbar">
               <div class="template-bar">
-                <select
-                  v-model="selectedTemplateId"
-                  class="input template-select"
+                <AppSelect
+                  :model-value="selectedTemplateId"
+                  :options="templateSelectOptions"
+                  class="template-select"
                   aria-label="选择消息模板"
-                  @change="onTemplateSelect"
-                >
-                  <option value="">选择消息模板</option>
-                  <option
-                    v-for="template in visibleTemplates"
-                    :key="template.id"
-                    :value="template.id"
-                  >
-                    {{ messageLabel(template) }}
-                  </option>
-                </select>
+                  @update:model-value="(value) => { selectedTemplateId = String(value); onTemplateSelect() }"
+                />
                 <input
                   v-model="templateName"
                   class="input template-name"
@@ -1512,32 +1524,18 @@ function recordErrorText(record: SendRecord): string {
                     placeholder="搜索模板名称 / Topic / Key / Value / 分类"
                     aria-label="搜索模板"
                   />
-                  <select
+                  <AppSelect
                     v-model="templateCategoryFilter"
-                    class="input catalog-select"
+                    :options="templateCategorySelectOptions"
+                    class="catalog-select"
                     aria-label="模板分类筛选"
-                  >
-                    <option value="all">全部分类</option>
-                    <option value="recent">最近使用</option>
-                    <option value="uncategorized">未分类</option>
-                    <option
-                      v-for="category in templateCategoryOptions"
-                      :key="category"
-                      :value="category"
-                    >
-                      {{ category }}
-                    </option>
-                  </select>
-                  <select
+                  />
+                  <AppSelect
                     v-model="templateFormatFilter"
-                    class="input catalog-select"
+                    :options="templateFormatFilterOptions"
+                    class="catalog-select"
                     aria-label="模板格式筛选"
-                  >
-                    <option value="all">全部格式</option>
-                    <option value="json">JSON</option>
-                    <option value="text">Text</option>
-                    <option value="raw">Raw</option>
-                  </select>
+                  />
                   <span class="muted">{{ visibleTemplates.length }} / {{ messageTemplates.length }} 个</span>
                 </div>
                 <p v-if="!visibleTemplates.length" class="muted">没有匹配的模板；可调整筛选或保存当前消息为新模板。</p>
@@ -1961,11 +1959,11 @@ function recordErrorText(record: SendRecord): string {
                   </label>
                   <label class="field">
                     <span>格式</span>
-                    <select v-model="editingItem.format" class="input">
-                      <option v-for="format in FORMATS" :key="format.value" :value="format.value">
-                        {{ format.label }}
-                      </option>
-                    </select>
+                    <AppSelect
+                      v-model="editingItem.format"
+                      :options="FORMATS"
+                      aria-label="消息格式"
+                    />
                   </label>
                   <label class="field">
                     <span>Partition（留空 / -1 自动）</span>
@@ -2338,7 +2336,7 @@ function recordErrorText(record: SendRecord): string {
   font-size: 12px;
 }
 
-.cluster-select .input {
+.cluster-select :deep(.app-select) {
   min-width: 280px;
 }
 
@@ -3017,7 +3015,7 @@ code {
     width: 100%;
   }
 
-  .cluster-select .input {
+  .cluster-select :deep(.app-select) {
     min-width: 0;
     flex: 1 1 auto;
   }

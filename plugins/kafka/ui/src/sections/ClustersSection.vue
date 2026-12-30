@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, reactive, ref, watch } from 'vue'
 import SectionHeader from '../components/SectionHeader.vue'
+import AppSelect, { type AppSelectOption } from '../components/AppSelect.vue'
 import {
   activeConnection,
   activeConnectionId,
@@ -74,6 +75,19 @@ function emptyForm(): FormState {
 }
 
 const form = reactive<FormState>(emptyForm())
+
+const securityProtocolOptions: AppSelectOption[] = [
+  { label: 'PLAINTEXT', value: 'PLAINTEXT' },
+  { label: 'SSL', value: 'SSL' },
+  { label: 'SASL_PLAINTEXT', value: 'SASL_PLAINTEXT' },
+  { label: 'SASL_SSL', value: 'SASL_SSL' },
+]
+
+const saslMechanismOptions: AppSelectOption[] = [
+  { label: 'SASL/PLAIN', value: 'PLAIN' },
+  { label: 'SASL/SCRAM-SHA-256', value: 'SCRAM-SHA-256' },
+  { label: 'SASL/SCRAM-SHA-512', value: 'SCRAM-SHA-512' },
+]
 const formOpen = ref(false)
 const formModal = ref<HTMLElement | null>(null)
 useDialog(formOpen, () => closeForm(), formModal)
@@ -822,12 +836,11 @@ onUnmounted(() => {
           </label>
           <label class="field">
             <span>安全协议</span>
-            <select v-model="form.security_protocol" class="input">
-              <option value="PLAINTEXT">PLAINTEXT</option>
-              <option value="SSL">SSL</option>
-              <option value="SASL_PLAINTEXT">SASL_PLAINTEXT</option>
-              <option value="SASL_SSL">SASL_SSL</option>
-            </select>
+            <AppSelect
+              v-model="form.security_protocol"
+              :options="securityProtocolOptions"
+              aria-label="安全协议"
+            />
           </label>
           <label class="field">
             <span>连接超时（ms）</span>
@@ -845,11 +858,11 @@ onUnmounted(() => {
           <template v-if="usesSasl">
             <label class="field">
               <span>SASL 认证方式</span>
-              <select v-model="form.sasl_mechanism" class="input">
-                <option value="PLAIN">SASL/PLAIN</option>
-                <option value="SCRAM-SHA-256">SASL/SCRAM-SHA-256</option>
-                <option value="SCRAM-SHA-512">SASL/SCRAM-SHA-512</option>
-              </select>
+              <AppSelect
+                v-model="form.sasl_mechanism"
+                :options="saslMechanismOptions"
+                aria-label="SASL 认证方式"
+              />
               <small>SASL/GSSAPI 首版未启用（需要 Kerberos 运行时依赖）。</small>
             </label>
             <label class="field">

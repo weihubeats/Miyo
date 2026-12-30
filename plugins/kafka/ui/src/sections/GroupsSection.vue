@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import EmptyPanel from '../components/EmptyPanel.vue'
+import AppSelect, { type AppSelectOption } from '../components/AppSelect.vue'
 import StatePanel from '../components/StatePanel.vue'
 import SectionHeader from '../components/SectionHeader.vue'
 import {
@@ -268,9 +269,9 @@ function clearFilters(): void {
   page.value = 1
 }
 
-function onClusterChange(event: Event): void {
+function onClusterChange(value: string | number): void {
   if (overviewLoading.value || detailLoading.value) return
-  selectActiveConnection((event.target as HTMLSelectElement).value)
+  selectActiveConnection(String(value))
 }
 
 function changePage(next: number): void {
@@ -491,6 +492,35 @@ const detailTopics = computed<string[]>(() => {
   }
   return Array.from(set).sort((a, b) => a.localeCompare(b))
 })
+
+const clusterSelectOptions = computed<AppSelectOption[]>(() => [
+  { label: '选择集群', value: '', disabled: true },
+  ...connectionConfigs.value.map((connection) => ({
+    label: `${connection.name}（${statusLabel(connection.runtime?.state ?? 'disconnected')}）`,
+    value: connection.connection_id,
+  })),
+])
+
+const partitionTopicOptions = computed<AppSelectOption[]>(() => [
+  { label: '全部 Topic', value: '' },
+  ...detailTopics.value.map((topic) => ({ label: topic, value: topic })),
+])
+
+const partitionSortOptions: AppSelectOption[] = [
+  { label: 'Topic / Partition', value: 'topic' },
+  { label: 'Lag 高 → 低', value: 'lag-desc' },
+]
+
+const lagIntervalOptions = computed<AppSelectOption[]>(() =>
+  LAG_INTERVAL_OPTIONS.map((option) => ({ label: option.label, value: option.value })),
+)
+
+const groupSortOptions: AppSelectOption[] = [
+  { label: 'Group ID', value: 'name' },
+  { label: 'Total Lag 高 → 低', value: 'lag-desc' },
+  { label: 'Total Lag 低 → 高', value: 'lag-asc' },
+  { label: '成员数 多 → 少', value: 'members-desc' },
+]
 
 const detailSummary = computed<ConsumerGroupLagSummary | null>(() => {
   const value = detail.value
@@ -926,22 +956,13 @@ onUnmounted(() => {
       <div class="toolbar card">
         <label class="cluster-select">
           <span>Kafka 集群</span>
-          <select
-            class="input"
-            :value="activeConnectionId"
+          <AppSelect
+            :model-value="activeConnectionId"
+            :options="clusterSelectOptions"
             aria-label="选择 Kafka 集群"
             :disabled="overviewLoading || detailLoading"
-            @change="onClusterChange"
-          >
-            <option value="" disabled>选择集群</option>
-            <option
-              v-for="connection in connectionConfigs"
-              :key="connection.connection_id"
-              :value="connection.connection_id"
-            >
-              {{ connection.name }}（{{ statusLabel(connection.runtime?.state ?? 'disconnected') }}）
-            </option>
-          </select>
+            @update:model-value="onClusterChange"
+          />
         </label>
         <span class="status-chip" :class="isConnected ? 'ok' : 'idle'">
           {{ statusLabel(connectionState) }}
@@ -1148,10 +1169,12 @@ onUnmounted(() => {
                   <div v-if="detail.offsets.length" class="offset-toolbar">
                     <label class="field-inline">
                       <span>Topic</span>
-                      <select v-model="partitionTopic" class="input compact-select" aria-label="按 Topic 筛选 Partition">
-                        <option value="">全部 Topic</option>
-                        <option v-for="topic in detailTopics" :key="topic" :value="topic">{{ topic }}</option>
-                      </select>
+                      <AppSelect
+                        v-model="partitionTopic"
+                        compact
+                        :options="partitionTopicOptions"
+                        aria-label="按 Topic 筛选 Partition"
+                      />
                     </label>
                     <input
                       v-model="partitionSearch"
@@ -1163,10 +1186,12 @@ onUnmounted(() => {
                     />
                     <label class="field-inline">
                       <span>排序</span>
-                      <select v-model="partitionSort" class="input compact-select" aria-label="Partition 排序">
-                        <option value="topic">Topic / Partition</option>
-                        <option value="lag-desc">Lag 高 → 低</option>
-                      </select>
+                      <AppSelect
+                        v-model="partitionSort"
+                        compact
+                        :options="partitionSortOptions"
+                        aria-label="Partition 排序"
+                      />
                     </label>
                     <label class="checkbox-label">
                       <input v-model="onlyProblemPartitions" type="checkbox" />
@@ -1302,11 +1327,13 @@ onUnmounted(() => {
                   <div class="settings-row">
                     <label class="field-inline">
                       <span>采样间隔</span>
-                      <select v-model.number="trendIntervalMs" class="input compact-select" aria-label="采样间隔">
-                        <option v-for="option in LAG_INTERVAL_OPTIONS" :key="option.value" :value="option.value">
-                          {{ option.label }}
-                        </option>
-                      </select>
+                      <AppSelect
+                        :model-value="trendIntervalMs"
+                        compact
+                        :options="lagIntervalOptions"
+                        aria-label="采样间隔"
+                        @update:model-value="trendIntervalMs = Number($event)"
+                      />
                     </label>
                     <button class="btn small" type="button" :disabled="trendActionLoading" @click="saveTrendInterval">保存间隔</button>
                     <span class="muted">仅关注列表中的 Group 会被采样（上限 50）；本地历史文件上限 32 MiB。</span>
@@ -1458,12 +1485,12 @@ onUnmounted(() => {
               />
               <label class="field-inline">
                 <span>排序</span>
-                <select v-model="sortMode" class="input compact-select" aria-label="Group 排序方式">
-                  <option value="name">Group ID</option>
-                  <option value="lag-desc">Total Lag 高 → 低</option>
-                  <option value="lag-asc">Total Lag 低 → 高</option>
-                  <option value="members-desc">成员数 多 → 少</option>
-                </select>
+                <AppSelect
+                  v-model="sortMode"
+                  compact
+                  :options="groupSortOptions"
+                  aria-label="Group 排序方式"
+                />
               </label>
               <button v-if="hasListFilters" class="btn small ghost" type="button" @click="clearFilters">清空筛选</button>
             </div>
@@ -1631,7 +1658,7 @@ onUnmounted(() => {
   font-weight: 600;
 }
 
-.cluster-select .input {
+.cluster-select :deep(.app-select) {
   min-width: 280px;
 }
 
@@ -2228,7 +2255,7 @@ onUnmounted(() => {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 
-  .cluster-select .input {
+  .cluster-select :deep(.app-select) {
     min-width: 180px;
   }
 }

@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import PluginIcon from '../components/PluginIcon.vue'
+import AppSelect from '../components/AppSelect.vue'
 import SectionHeader from '../components/SectionHeader.vue'
 import { saveSettings, settings, storageState, type MessageFormat, type ThemeMode } from '../settings'
 import {
@@ -79,12 +80,12 @@ const formats: { value: MessageFormat; label: string }[] = [
       <article class="card">
         <h3>消息调试默认值</h3>
         <div class="field">
-          <label for="kafka-default-format">默认消息格式</label>
-          <select id="kafka-default-format" v-model="settings.defaultFormat" class="input">
-            <option v-for="format in formats" :key="format.value" :value="format.value">
-              {{ format.label }}
-            </option>
-          </select>
+          <label id="kafka-default-format-label">默认消息格式</label>
+          <AppSelect
+            v-model="settings.defaultFormat"
+            :options="formats"
+            aria-label="默认消息格式"
+          />
         </div>
         <div class="field">
           <label for="kafka-max-messages">消息列表最大保留条数</label>

@@ -10,6 +10,7 @@ import {
 } from 'vue'
 import PluginIcon from './components/PluginIcon.vue'
 import ConfirmDialog from './components/ConfirmDialog.vue'
+import AppSelect, { type AppSelectOption } from './components/AppSelect.vue'
 import OverviewSection from './sections/OverviewSection.vue'
 import ClustersSection from './sections/ClustersSection.vue'
 import TopicsSection from './sections/TopicsSection.vue'
@@ -156,6 +157,14 @@ function stateLabel(state?: string): string {
   if (state === 'error') return '连接失败'
   return '未连接'
 }
+
+const clusterSelectOptions = computed<AppSelectOption[]>(() => [
+  { label: '选择集群', value: '', disabled: true },
+  ...connectionConfigs.value.map((config) => ({
+    label: `${config.name} · ${stateLabel(config.runtime?.state)}`,
+    value: config.connection_id,
+  })),
+])
 
 function stateTone(state?: string): string {
   if (state === 'connected') return 'ok'
@@ -437,11 +446,8 @@ function requestClusterChange(connectionId: string): void {
   selectActiveConnection(connectionId)
 }
 
-function onTopClusterChange(event: Event): void {
-  const target = event.target as HTMLSelectElement
-  const connectionId = target.value
-  target.value = activeConnectionId.value
-  requestClusterChange(connectionId)
+function onTopClusterChange(value: string | number): void {
+  requestClusterChange(String(value))
 }
 
 async function performConnect(config: ConnectionConfigView): Promise<void> {
@@ -863,21 +869,13 @@ watch(
         <div class="topbar-center">
           <label class="top-cluster-select">
             <span class="top-label">集群</span>
-            <select
-              :value="activeConnectionId"
+            <AppSelect
+              :model-value="activeConnectionId"
+              :options="clusterSelectOptions"
               aria-label="切换 Kafka 集群"
               :disabled="connectionListLoading"
-              @change="onTopClusterChange"
-            >
-              <option value="" disabled>选择集群</option>
-              <option
-                v-for="config in connectionConfigs"
-                :key="config.connection_id"
-                :value="config.connection_id"
-              >
-                {{ config.name }} · {{ stateLabel(config.runtime?.state) }}
-              </option>
-            </select>
+              @update:model-value="onTopClusterChange"
+            />
           </label>
           <span
             v-if="activeConnection"
@@ -1330,23 +1328,9 @@ watch(
   white-space: nowrap;
 }
 
-.top-cluster-select select {
+.top-cluster-select :deep(.app-select) {
   width: 100%;
   max-width: 240px;
-  height: 30px;
-  padding: 0 8px;
-  border: 1px solid var(--border);
-  border-radius: var(--radius-md);
-  color: var(--text-1);
-  background: var(--bg-app);
-  font: inherit;
-  font-size: 12px;
-  text-overflow: ellipsis;
-}
-
-.top-cluster-select select:focus-visible {
-  outline: 2px solid var(--accent);
-  outline-offset: 1px;
 }
 
 .top-cluster-state {
@@ -1994,7 +1978,7 @@ watch(
     flex: 1 1 auto;
   }
 
-  .top-cluster-select select {
+  .top-cluster-select :deep(.app-select) {
     max-width: none;
   }
 

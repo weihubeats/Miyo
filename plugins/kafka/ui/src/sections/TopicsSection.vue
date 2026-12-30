@@ -5,6 +5,7 @@ import EmptyPanel from '../components/EmptyPanel.vue'
 import StatePanel from '../components/StatePanel.vue'
 import SectionHeader from '../components/SectionHeader.vue'
 import PluginIcon from '../components/PluginIcon.vue'
+import AppSelect, { type AppSelectOption } from '../components/AppSelect.vue'
 import TopicConsumersPanel from './TopicConsumersPanel.vue'
 import TopicMessagesPanel from './TopicMessagesPanel.vue'
 import {
@@ -111,6 +112,23 @@ const COMMON_CONFIGS = [
     placeholder: 'producer / gzip / snappy / lz4 / zstd',
   },
 ] as const
+
+const topicSortOptions: AppSelectOption[] = [
+  { label: '名称 A → Z', value: 'name' },
+  { label: '名称 Z → A', value: 'name-desc' },
+  { label: 'Partition 多 → 少', value: 'partitions-desc' },
+  { label: 'Partition 少 → 多', value: 'partitions-asc' },
+  { label: '最近访问优先', value: 'recent' },
+]
+
+const topicPageSizeOptions = computed<AppSelectOption[]>(() =>
+  TOPIC_PAGE_SIZES.map((size) => ({ label: String(size), value: size })),
+)
+
+const commonConfigOptions = computed<AppSelectOption[]>(() => [
+  { label: '选择常用配置', value: '' },
+  ...COMMON_CONFIGS.map((config) => ({ label: config.label, value: config.key })),
+])
 
 interface InsightFocus {
   tab: 'consumers' | 'messages'
@@ -1362,18 +1380,13 @@ function requestDeleteTopic(topicName?: string): void {
         <div v-if="filterOpen" class="card filter-panel">
           <label class="field-inline">
             <span>排序</span>
-            <select
-              class="input compact-select"
-              :value="topicSort"
+            <AppSelect
+              compact
+              :model-value="topicSort"
+              :options="topicSortOptions"
               aria-label="Topic 排序方式"
-              @change="setTopicSort(($event.target as HTMLSelectElement).value as TopicSortMode); page = 1"
-            >
-              <option value="name">名称 A → Z</option>
-              <option value="name-desc">名称 Z → A</option>
-              <option value="partitions-desc">Partition 多 → 少</option>
-              <option value="partitions-asc">Partition 少 → 多</option>
-              <option value="recent">最近访问优先</option>
-            </select>
+              @update:model-value="setTopicSort(String($event) as TopicSortMode); page = 1"
+            />
           </label>
           <label class="check-row">
             <input
@@ -1545,14 +1558,13 @@ function requestDeleteTopic(topicName?: string): void {
             </span>
             <label class="page-size">
               每页
-              <select
-                class="input compact-select"
-                :value="pageSize"
+              <AppSelect
+                compact
+                :model-value="pageSize"
+                :options="topicPageSizeOptions"
                 aria-label="每页显示数量"
-                @change="pageSize = Number(($event.target as HTMLSelectElement).value); page = 1"
-              >
-                <option v-for="size in TOPIC_PAGE_SIZES" :key="size" :value="size">{{ size }}</option>
-              </select>
+                @update:model-value="pageSize = Number($event); page = 1"
+              />
             </label>
             <button
               class="btn small"
@@ -2135,12 +2147,11 @@ function requestDeleteTopic(topicName?: string): void {
             <option v-for="config in COMMON_CONFIGS" :key="config.key" :value="config.key"></option>
           </datalist>
           <div class="quick-row">
-            <select v-model="createQuickKey" class="input" aria-label="选择常用配置">
-              <option value="">选择常用配置</option>
-              <option v-for="config in COMMON_CONFIGS" :key="config.key" :value="config.key">
-                {{ config.label }}
-              </option>
-            </select>
+            <AppSelect
+              v-model="createQuickKey"
+              :options="commonConfigOptions"
+              aria-label="选择常用配置"
+            />
             <input
               v-model="createQuickValue"
               class="input"
@@ -2544,12 +2555,11 @@ function requestDeleteTopic(topicName?: string): void {
         </div>
 
         <div class="quick-row">
-          <select v-model="configEditQuickKey" class="input" aria-label="选择常用配置">
-            <option value="">选择常用配置</option>
-            <option v-for="config in COMMON_CONFIGS" :key="config.key" :value="config.key">
-              {{ config.label }}
-            </option>
-          </select>
+          <AppSelect
+            v-model="configEditQuickKey"
+            :options="commonConfigOptions"
+            aria-label="选择常用配置"
+          />
           <input
             v-model="configEditQuickValue"
             class="input"

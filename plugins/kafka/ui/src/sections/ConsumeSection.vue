@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, nextTick, onMounted, onUnmounted, reactive, ref, watch } from 'vue'
 import EmptyPanel from '../components/EmptyPanel.vue'
+import AppSelect, { type AppSelectOption } from '../components/AppSelect.vue'
 import PluginIcon from '../components/PluginIcon.vue'
 import SectionHeader from '../components/SectionHeader.vue'
 import TopicPicker from '../components/TopicPicker.vue'
@@ -81,6 +82,22 @@ const FILTER_FIELDS: { value: FilterField; label: string }[] = [
   { value: 'headers', label: 'Headers' },
   { value: 'offset', label: 'Offset' },
 ]
+
+const clusterSelectOptions = computed<AppSelectOption[]>(() => [
+  { label: '选择集群', value: '', disabled: true },
+  ...connectionConfigs.value.map((connection) => ({
+    label: `${connection.name}（${statusLabel(connection.runtime?.state ?? 'disconnected')}）`,
+    value: connection.connection_id,
+  })),
+])
+
+const partitionSelectOptions = computed<AppSelectOption[]>(() => [
+  { label: '全部分区（手动 Assign）', value: '' },
+  ...partitionOptions.value.map((partition) => ({
+    label: `Partition ${partition}`,
+    value: String(partition),
+  })),
+])
 
 const form = reactive({
   topic: '',
@@ -742,9 +759,9 @@ function statusLabel(state: string): string {
   return '未连接'
 }
 
-function onClusterChange(event: Event): void {
+function onClusterChange(value: string | number): void {
   if (isTaskActive.value) return
-  selectActiveConnection((event.target as HTMLSelectElement).value)
+  selectActiveConnection(String(value))
 }
 
 function resetClusterState(): void {
@@ -1112,22 +1129,13 @@ onUnmounted(() => {
       <div v-if="!workbench" class="toolbar card">
         <label class="cluster-select">
           <span>Kafka 集群</span>
-          <select
-            class="input"
-            :value="activeConnectionId"
+          <AppSelect
+            :model-value="activeConnectionId"
+            :options="clusterSelectOptions"
             aria-label="选择 Kafka 集群"
             :disabled="isTaskActive"
-            @change="onClusterChange"
-          >
-            <option value="" disabled>选择集群</option>
-            <option
-              v-for="connection in connectionConfigs"
-              :key="connection.connection_id"
-              :value="connection.connection_id"
-            >
-              {{ connection.name }}（{{ statusLabel(connection.runtime?.state ?? 'disconnected') }}）
-            </option>
-          </select>
+            @update:model-value="onClusterChange"
+          />
         </label>
         <span class="status-chip" :class="isConnected ? 'ok' : 'idle'">
           {{ statusLabel(connectionState) }}
@@ -1216,32 +1224,23 @@ onUnmounted(() => {
 
             <label class="field">
               <span>Partition</span>
-              <select
+              <AppSelect
                 v-model="form.partition"
-                class="input"
+                :options="partitionSelectOptions"
                 :disabled="isTaskActive || !selectedTopic"
                 aria-label="选择 Partition"
-              >
-                <option value="">全部分区（手动 Assign）</option>
-                <option v-for="partition in partitionOptions" :key="partition" :value="String(partition)">
-                  Partition {{ partition }}
-                </option>
-              </select>
+              />
               <small>留空表示手动 Assign 当前 Topic 的全部等分区。</small>
             </label>
 
             <label class="field">
               <span>Offset 定位</span>
-              <select
+              <AppSelect
                 v-model="form.offsetMode"
-                class="input"
+                :options="OFFSET_MODES"
                 :disabled="isTaskActive"
                 aria-label="Offset 定位方式"
-              >
-                <option v-for="mode in OFFSET_MODES" :key="mode.value" :value="mode.value">
-                  {{ mode.label }}
-                </option>
-              </select>
+              />
               <small>{{ offsetModeHint }}</small>
             </label>
 
@@ -1395,15 +1394,12 @@ onUnmounted(() => {
             </div>
 
             <div class="filter-bar">
-              <select
+              <AppSelect
                 v-model="filterField"
-                class="input filter-field"
+                :options="FILTER_FIELDS"
+                class="filter-field"
                 aria-label="过滤字段"
-              >
-                <option v-for="field in FILTER_FIELDS" :key="field.value" :value="field.value">
-                  {{ field.label }}
-                </option>
-              </select>
+              />
               <input
                 v-model="searchText"
                 class="input search-input"
@@ -1684,7 +1680,7 @@ onUnmounted(() => {
   font-weight: 600;
 }
 
-.cluster-select .input {
+.cluster-select :deep(.app-select) {
   min-width: 280px;
 }
 
@@ -2236,7 +2232,7 @@ code {
     width: 100%;
   }
 
-  .cluster-select .input {
+  .cluster-select :deep(.app-select) {
     min-width: 0;
     flex: 1 1 auto;
   }

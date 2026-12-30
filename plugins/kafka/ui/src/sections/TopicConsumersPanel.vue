@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, onUnmounted, ref, watch } from 'vue'
+import AppSelect, { type AppSelectOption } from '../components/AppSelect.vue'
 import {
   activeConnection,
   activeConnectionId,
@@ -51,6 +52,21 @@ const data = ref<TopicConsumersResult | null>(null)
 const filter = ref('')
 const sortMode = ref<TopicGroupSort>('lag-desc')
 const lagFilter = ref<TopicGroupFilter>('all')
+
+const sortModeOptions: AppSelectOption[] = [
+  { label: 'Total Lag 高 → 低', value: 'lag-desc' },
+  { label: 'Total Lag 低 → 高', value: 'lag-asc' },
+  { label: '成员数多 → 少', value: 'members-desc' },
+  { label: 'Group ID', value: 'group-id' },
+]
+
+const lagFilterOptions: AppSelectOption[] = [
+  { label: '全部 Group', value: 'all' },
+  { label: '有 Lag（> 0）', value: 'has-lag' },
+  { label: '无 Lag（= 0）', value: 'no-lag' },
+  { label: '当前有分配成员', value: 'active' },
+  { label: '当前无分配成员', value: 'inactive' },
+]
 const onlyFocusPartition = ref(true)
 const page = ref(1)
 const expanded = ref<Set<string>>(new Set())
@@ -383,22 +399,21 @@ onUnmounted(() => {
         />
         <label class="inline-field">
           <span>排序</span>
-          <select v-model="sortMode" class="input compact-select" aria-label="Group 排序">
-            <option value="lag-desc">Total Lag 高 → 低</option>
-            <option value="lag-asc">Total Lag 低 → 高</option>
-            <option value="members-desc">成员数多 → 少</option>
-            <option value="group-id">Group ID</option>
-          </select>
+          <AppSelect
+            v-model="sortMode"
+            compact
+            :options="sortModeOptions"
+            aria-label="Group 排序"
+          />
         </label>
         <label class="inline-field">
           <span>过滤</span>
-          <select v-model="lagFilter" class="input compact-select" aria-label="Group 过滤">
-            <option value="all">全部 Group</option>
-            <option value="has-lag">有 Lag（&gt; 0）</option>
-            <option value="no-lag">无 Lag（= 0）</option>
-            <option value="active">当前有分配成员</option>
-            <option value="inactive">当前无分配成员</option>
-          </select>
+          <AppSelect
+            v-model="lagFilter"
+            compact
+            :options="lagFilterOptions"
+            aria-label="Group 过滤"
+          />
         </label>
         <span class="muted">
           显示 {{ pagedGroups.total }} / {{ groups.length }} 个 Group

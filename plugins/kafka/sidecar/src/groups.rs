@@ -1616,7 +1616,9 @@ pub(crate) fn topic_consumer_groups(
         ));
     }
     let started = Instant::now();
-    let budget_ms = timeout_ms.clamp(1_000, GROUP_OVERVIEW_BUDGET_MS);
+    // Topic 消费者查询会对全部 Group 逐个读取 Offset，给足总预算；
+    // 单次 Admin 请求仍受连接 timeout_ms 限制。
+    let budget_ms = timeout_ms.clamp(1_000, GROUP_OVERVIEW_BUDGET_MS).max(12_000);
     let deadline = started + Duration::from_millis(budget_ms);
     let listed = list_consumer_groups(
         admin,
@@ -1712,6 +1714,7 @@ pub(crate) fn topic_consumer_groups(
         (group_id.clone(), outcome)
     });
     let mut offsets_by_group: HashMap<String, GroupTopicOffsets> = HashMap::new();
+    let mut offset_errors_by_group: HashMap<String, String> = HashMap::new();
     for (group_id, outcome) in offset_outcomes {
         match outcome {
             Ok(result) => {
@@ -1722,7 +1725,7 @@ pub(crate) fn topic_consumer_groups(
                     continue;
                 }
                 first_error.get_or_insert_with(|| message.clone());
-                failed_group_ids.insert(group_id);
+                offset_errors_by_group.insert(group_id, message);
             }
         }
     }
@@ -1743,9 +1746,10 @@ pub(crate) fn topic_consumer_groups(
             failed_group_ids.insert(summary.group_id);
             continue;
         };
-        let Some((committed, errors)) = offsets_by_group.remove(&summary.group_id) else {
-            continue;
-        };
+        let offset_error = offset_errors_by_group.remove(&summary.group_id);
+        let (committed, mut errors) = offsets_by_group
+            .remove(&summary.group_id)
+            .unwrap_or_default();
         let members: Vec<crate::protocol::TopicConsumerMember> = description
             .members
             .iter()
@@ -1768,8 +1772,15 @@ pub(crate) fn topic_consumer_groups(
                 })
             })
             .collect();
-        if members.is_empty() && committed.is_empty() && errors.is_empty() {
-            continue;
+        if members.is_empty() {
+            if offset_error.is_some() || (committed.is_empty() && errors.is_empty()) {
+                continue;
+            }
+        }
+        if let Some(message) = offset_error {
+            for partition in &topic_partitions {
+                errors.entry(*partition).or_insert_with(|| message.clone());
+            }
         }
         candidates.push(GroupCandidate {
             summary,
