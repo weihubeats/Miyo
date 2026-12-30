@@ -48,7 +48,7 @@ async fn real_job_management_acceptance() {
             https: Some(HttpsConfig::default()),
             is_default: None,
             is_production: None,
-        
+
             environment: None,
         })
         .await

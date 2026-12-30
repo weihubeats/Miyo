@@ -1618,7 +1618,9 @@ pub(crate) fn topic_consumer_groups(
     let started = Instant::now();
     // Topic 消费者查询会对全部 Group 逐个读取 Offset，给足总预算；
     // 单次 Admin 请求仍受连接 timeout_ms 限制。
-    let budget_ms = timeout_ms.clamp(1_000, GROUP_OVERVIEW_BUDGET_MS).max(12_000);
+    let budget_ms = timeout_ms
+        .clamp(1_000, GROUP_OVERVIEW_BUDGET_MS)
+        .max(12_000);
     let deadline = started + Duration::from_millis(budget_ms);
     let listed = list_consumer_groups(
         admin,

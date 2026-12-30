@@ -168,7 +168,7 @@ fn save_params(
         https: Some(HttpsConfig::default()),
         is_default: None,
         is_production: None,
-    
+
         environment: None,
     }
 }

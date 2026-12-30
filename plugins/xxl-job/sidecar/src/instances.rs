@@ -329,10 +329,12 @@ impl InstanceStore {
             }
             None => existing.as_ref().and_then(|e| e.environment.clone()),
         };
-        let is_production = params.is_production.unwrap_or_else(|| match environment.as_deref() {
-            Some(value) => is_production_environment(value),
-            None => existing.as_ref().map(|e| e.is_production).unwrap_or(false),
-        });
+        let is_production = params
+            .is_production
+            .unwrap_or_else(|| match environment.as_deref() {
+                Some(value) => is_production_environment(value),
+                None => existing.as_ref().map(|e| e.is_production).unwrap_or(false),
+            });
         let stored = StoredInstance {
             instance_id: instance_id.clone(),
             name,

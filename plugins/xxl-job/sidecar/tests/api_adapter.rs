@@ -467,7 +467,7 @@ fn save_params(base_url: &str, timeout_ms: u64) -> AdminSaveParams {
         https: Some(HttpsConfig::default()),
         is_default: None,
         is_production: None,
-    
+
         environment: None,
     }
 }

@@ -66,7 +66,7 @@ async fn real_xxl_job_admin_acceptance() {
             https: Some(HttpsConfig::default()),
             is_default: None,
             is_production: None,
-        
+
             environment: None,
         })
         .await
@@ -163,7 +163,7 @@ async fn real_xxl_job_admin_acceptance() {
             https: Some(HttpsConfig::default()),
             is_default: None,
             is_production: None,
-        
+
             environment: None,
         })
         .await

@@ -76,7 +76,7 @@ async fn real_executor_management_acceptance() {
             https: Some(HttpsConfig::default()),
             is_default: None,
             is_production: None,
-        
+
             environment: None,
         })
         .await
