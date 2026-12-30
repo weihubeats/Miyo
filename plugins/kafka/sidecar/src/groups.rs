@@ -1774,10 +1774,10 @@ pub(crate) fn topic_consumer_groups(
                 })
             })
             .collect();
-        if members.is_empty() {
-            if offset_error.is_some() || (committed.is_empty() && errors.is_empty()) {
-                continue;
-            }
+        if members.is_empty()
+            && (offset_error.is_some() || (committed.is_empty() && errors.is_empty()))
+        {
+            continue;
         }
         if let Some(message) = offset_error {
             for partition in &topic_partitions {
