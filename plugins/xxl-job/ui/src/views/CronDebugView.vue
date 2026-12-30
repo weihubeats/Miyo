@@ -1,5 +1,7 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
+import AppSelect from '../components/AppSelect.vue'
+import PageHeader from '../components/PageHeader.vue'
 import StatePanel from '../components/StatePanel.vue'
 import { t, type MessageKey } from '../i18n'
 import { navigate } from '../router'
@@ -12,6 +14,7 @@ import {
   type CronError,
   type CronNextOutcome,
 } from '../services/cron'
+import { cronFieldRows, type CronFieldRow } from '../services/cronDisplay'
 
 const LOCAL_ZONE = Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC'
 const expression = ref('0 0/5 * * * ?')
@@ -40,6 +43,13 @@ const zoneOptions = computed(() => {
   const set = new Set<string>([LOCAL_ZONE, ...supportedZones])
   return Array.from(set).sort((a, b) => a.localeCompare(b))
 })
+const timeZoneSelectOptions = computed(() =>
+  zoneOptions.value.map((zone) => ({
+    value: zone,
+    label: `${zone}${zone === LOCAL_ZONE ? ` · ${t('cronDebug.localZone')}` : ''}`,
+  })),
+)
+const countSelectOptions = [5, 10, 20].map((count) => ({ value: count, label: String(count) }))
 
 const canUseAdmin = computed(() => !!activeInstance.value?.authenticated)
 const localTimes = computed(() => (localOutcome.value?.ok ? localOutcome.value.times : []))
@@ -78,6 +88,22 @@ const crossCheckWarning = computed(() => {
     ? t('cronDebug.mismatchAdmin')
     : t('cronDebug.mismatchZone')
 })
+const comparisonState = computed<'match' | 'mismatch' | 'pending'>(() => {
+  if (crossCheckDisabled.value) return 'pending'
+  return crossCheckMatches.value ? 'match' : 'mismatch'
+})
+const fieldRows = computed(() => cronFieldRows(expression.value))
+const errorField = computed(() => {
+  const outcome = localOutcome.value
+  if (!outcome || outcome.ok) return null
+  return outcome.error.field ?? null
+})
+const adminStateLabel = computed(() => {
+  if (adminLoading.value) return t('cron.checking')
+  if (adminValid.value) return t('cronDebug.adminChecked')
+  if (adminError.value) return t('cronDebug.adminFailed')
+  return t('cronDebug.adminStateIdle')
+})
 
 const ERROR_KEYS: Record<string, MessageKey> = {
   empty: 'cron.error.empty',
@@ -103,6 +129,16 @@ function formatCronError(error: CronError): string {
     message,
     token: error.token ?? '',
   })
+}
+
+function fieldLabel(row: CronFieldRow): string {
+  return t(`cron.field.${row.field}` as MessageKey)
+}
+
+function fieldValueText(row: CronFieldRow): string {
+  if (row.isAll) return t('cronDebug.fieldAll')
+  if (row.values === null) return t('cronDebug.fieldUnavailable')
+  return row.summary || '—'
 }
 
 function errorMessage(err: unknown): string {
@@ -219,17 +255,13 @@ onBeforeUnmount(() => {
 
 <template>
   <div class="view-stack view-wide">
-    <header class="panel toolbar">
-      <div>
-        <h2>{{ t('cronDebug.title') }}</h2>
-        <p class="muted">{{ t('cronDebug.subtitle') }}</p>
-      </div>
-      <div class="toolbar__actions">
+    <PageHeader class="toolbar" :title="t('cronDebug.title')" :description="t('cronDebug.subtitle')">
+      <template #actions>
         <button class="btn btn--small" :disabled="!canUseAdmin || adminLoading" @click="scheduleAdmin">
           {{ adminLoading ? t('common.refreshing') : t('cronDebug.recheck') }}
         </button>
-      </div>
-    </header>
+      </template>
+    </PageHeader>
 
     <section v-if="!activeInstance" class="panel">
       <StatePanel kind="empty" :title="t('dashboard.noInstanceTitle')" :message="t('dashboard.noInstanceMessage')" />
@@ -254,147 +286,216 @@ onBeforeUnmount(() => {
     </section>
 
     <template v-else>
-      <section class="panel cron-debug-form">
-        <div class="cron-debug-form__main">
-          <label class="field">
-            <span>{{ t('cron.expression') }}</span>
-            <input
-              v-model="expression"
-              class="input mono cron-debug-expression"
-              :class="{
-                'input--invalid': expressionState === 'invalid',
-              }"
-              :placeholder="t('cron.placeholder')"
-              spellcheck="false"
-              autocomplete="off"
-            />
-          </label>
-          <div class="cron-presets">
-            <span class="muted">{{ t('cron.quick') }}</span>
-            <button
-              v-for="preset in CRON_PRESETS"
-              :key="preset.key"
-              type="button"
-              class="cron-preset"
-              @click="applyPreset(preset.expr)"
-            >
-              {{ t(preset.key as MessageKey) }}
-            </button>
-          </div>
-          <p class="muted">{{ t('cronDebug.formatHint') }}</p>
-        </div>
-        <div class="cron-debug-form__side">
-          <label class="field">
-            <span>{{ t('cronDebug.timeZone') }}</span>
-            <select v-model="timeZone" class="select">
-              <option v-for="zone in zoneOptions" :key="zone" :value="zone">
-                {{ zone }}{{ zone === LOCAL_ZONE ? ` · ${t('cronDebug.localZone')}` : '' }}
-              </option>
-            </select>
-          </label>
-          <label class="field">
-            <span>{{ t('cronDebug.count') }}</span>
-            <select v-model.number="localCount" class="select">
-              <option :value="5">5</option>
-              <option :value="10">10</option>
-              <option :value="20">20</option>
-            </select>
-          </label>
-        </div>
-      </section>
-
-      <section class="cron-status-row">
-        <span
-          class="status"
-          :class="{
-            'status--success': expressionState === 'valid',
-            'status--failed': expressionState === 'invalid',
-            'status--running': expressionState === 'unsupported',
-          }"
-        >
-          {{ expressionState === 'valid'
-            ? t('cron.valid')
-            : expressionState === 'unsupported'
-              ? t('cron.error.unsupported_syntax')
-              : t('cron.invalid') }}
-        </span>
-        <span v-if="adminLoading" class="muted">{{ t('cron.checking') }}</span>
-        <span v-else-if="adminValid" class="status status--success">{{ t('cronDebug.adminChecked') }}</span>
-        <span v-else-if="adminError" class="status status--failed">{{ t('cronDebug.adminFailed') }}</span>
-      </section>
-
-      <p v-if="localError" class="notice notice--warn">{{ t('cron.localError', { message: localError }) }}</p>
-      <p v-if="localUnsupported" class="notice notice--info">{{ t('cron.localUnsupported') }}</p>
-      <p v-if="adminError" class="notice notice--warn">
-        {{ t('cron.adminError', { message: adminError }) }}
-      </p>
-      <p v-if="crossCheckWarning" class="notice notice--warn">{{ crossCheckWarning }}</p>
-      <p v-else-if="!crossCheckDisabled" class="notice notice--success">{{ t('cronDebug.timesMatch') }}</p>
-
-      <div class="cron-result-grid">
-        <section class="panel cron-result-card">
-          <header class="cron-result-card__head">
+      <div class="cron-workbench">
+        <section class="panel cron-debug-form cron-config-panel">
+          <header class="cron-panel-head">
             <div>
-              <h3>{{ t('cron.nextTimes') }}</h3>
-              <p class="muted">{{ t('cronDebug.adminZoneUnknown') }}</p>
+              <h3>{{ t('cronDebug.configPanel') }}</h3>
+              <p class="muted">{{ t('cronDebug.formatHint') }}</p>
             </div>
-            <span class="badge" :class="adminValid ? 'badge--running' : 'badge--idle'">
-              {{ activeInstance.name }}
-            </span>
           </header>
-          <div v-if="adminLoading" class="cron-result-empty">
-            <StatePanel kind="loading" :title="t('cron.checking')" />
-          </div>
-          <div v-else-if="adminError" class="cron-result-empty">
-            <StatePanel kind="error" :title="t('cron.invalid')" :message="adminError" />
-          </div>
-          <div v-else-if="adminTimes.length === 0" class="cron-result-empty">
-            <StatePanel kind="empty" :title="t('cron.adminNoTime')" />
-          </div>
-          <template v-else>
-            <div class="cron-next-highlight">
-              <span class="muted">{{ t('cronDebug.nextSingle') }}</span>
-              <strong class="mono">{{ adminFirst }}</strong>
+          <div class="cron-debug-form__main">
+            <label class="field">
+              <span>{{ t('cron.expression') }}</span>
+              <input
+                v-model="expression"
+                class="input mono cron-debug-expression"
+                :class="{
+                  'input--invalid': expressionState === 'invalid',
+                }"
+                :placeholder="t('cron.placeholder')"
+                spellcheck="false"
+                autocomplete="off"
+              />
+            </label>
+            <div class="cron-presets">
+              <span class="muted">{{ t('cron.quick') }}</span>
+              <button
+                v-for="preset in CRON_PRESETS"
+                :key="preset.key"
+                type="button"
+                class="cron-preset"
+                :class="{ 'cron-preset--active': expression.trim() === preset.expr }"
+                @click="applyPreset(preset.expr)"
+              >
+                {{ t(preset.key as MessageKey) }}
+              </button>
             </div>
-            <ol class="cron-times">
-              <li v-for="(time, index) in adminTimes" :key="`${time}-${index}`">
-                <span class="muted">#{{ index + 1 }}</span>
-                <span class="mono">{{ time }}</span>
-              </li>
-            </ol>
-          </template>
+          </div>
+          <div class="cron-config-grid cron-debug-form__side">
+            <label class="field">
+              <span>{{ t('cronDebug.timeZone') }}</span>
+              <AppSelect
+                v-model="timeZone"
+                :options="timeZoneSelectOptions"
+                :aria-label="t('cronDebug.timeZone')"
+              />
+              <span class="muted">{{ t('cronDebug.timeZoneHint') }}</span>
+            </label>
+            <label class="field">
+              <span>{{ t('cronDebug.count') }}</span>
+              <AppSelect
+                v-model="localCount"
+                :options="countSelectOptions"
+                :aria-label="t('cronDebug.count')"
+              />
+              <span class="muted">{{ t('cronDebug.countHint') }}</span>
+            </label>
+          </div>
         </section>
 
-        <section class="panel cron-result-card">
-          <header class="cron-result-card__head">
-            <div>
-              <h3>{{ t('cronDebug.localTimes') }}</h3>
-              <p class="muted">{{ t('cronDebug.localZoneLabel', { zone: timeZone }) }}</p>
+        <section class="cron-result-panel">
+          <section class="panel cron-validation-card">
+            <header class="cron-validation-card__head">
+              <div>
+                <h3>{{ t('cronDebug.validation') }}</h3>
+                <p class="muted">{{ t('cronDebug.resultPanel') }}</p>
+              </div>
+              <div class="cron-status-row">
+                <span
+                  class="status"
+                  :class="{
+                    'status--success': expressionState === 'valid',
+                    'status--failed': expressionState === 'invalid',
+                    'status--running': expressionState === 'unsupported',
+                  }"
+                >
+                  {{ expressionState === 'valid'
+                    ? t('cron.valid')
+                    : expressionState === 'unsupported'
+                      ? t('cron.error.unsupported_syntax')
+                      : t('cron.invalid') }}
+                </span>
+                <span v-if="adminLoading" class="status status--running">{{ t('cron.checking') }}</span>
+                <span v-else-if="adminValid" class="status status--success">{{ t('cronDebug.adminChecked') }}</span>
+                <span v-else-if="adminError" class="status status--failed">{{ t('cronDebug.adminFailed') }}</span>
+                <span v-else class="status status--muted">{{ adminStateLabel }}</span>
+              </div>
+            </header>
+            <p v-if="localError" class="notice notice--warn">{{ t('cron.localError', { message: localError }) }}</p>
+            <p v-if="localUnsupported" class="notice notice--info">{{ t('cron.localUnsupported') }}</p>
+            <p v-if="adminError" class="notice notice--warn">
+              {{ t('cron.adminError', { message: adminError }) }}
+            </p>
+            <div
+              class="cron-diff-card"
+              :class="{
+                'cron-diff-card--match': comparisonState === 'match',
+                'cron-diff-card--mismatch': comparisonState === 'mismatch',
+              }"
+            >
+              <span class="cron-diff-card__label">{{ t('cronDebug.diffLabel') }}</span>
+              <span>
+                {{ comparisonState === 'pending'
+                  ? t('cronDebug.diffPending')
+                  : comparisonState === 'mismatch'
+                    ? crossCheckWarning
+                    : t('cronDebug.timesMatch') }}
+              </span>
             </div>
-            <span class="badge badge--idle">{{ t('cronDebug.localBadge') }}</span>
-          </header>
-          <div v-if="localError" class="cron-result-empty">
-            <StatePanel kind="error" :title="t('cronDebug.localErrorTitle')" :message="localError" />
-          </div>
-          <div v-else-if="localUnsupported" class="cron-result-empty">
-            <StatePanel kind="empty" :title="t('cron.error.unsupported_syntax')" :message="t('cron.localUnsupported')" />
-          </div>
-          <template v-else-if="localValid">
-            <div class="cron-next-highlight">
-              <span class="muted">{{ t('cronDebug.nextSingle') }}</span>
-              <strong class="mono">{{ localFirst }}</strong>
+          </section>
+
+          <section class="panel cron-fields-card">
+            <header class="cron-section-head">
+              <div>
+                <h3>{{ t('cronDebug.fieldAnalysis') }}</h3>
+                <p class="muted">{{ t('cronDebug.fieldCount', { count: fieldRows.length }) }}</p>
+              </div>
+            </header>
+            <p v-if="fieldRows.length === 0" class="muted cron-fields-empty">{{ t('cronDebug.fieldEmpty') }}</p>
+            <div v-else class="cron-fields-grid">
+              <div
+                v-for="row in fieldRows"
+                :key="row.field"
+                class="cron-field-row"
+                :class="{ 'cron-field-row--error': errorField === row.field || row.error !== null }"
+              >
+                <div class="cron-field-row__top">
+                  <span class="cron-field-row__label">{{ fieldLabel(row) }}</span>
+                  <span class="mono cron-field-row__raw">{{ row.raw || '—' }}</span>
+                  <span v-if="errorField === row.field || row.error !== null" class="status status--failed">
+                    {{ t('cronDebug.fieldError') }}
+                  </span>
+                </div>
+                <div class="cron-field-row__result">
+                  <span class="muted">{{ t('cronDebug.fieldValue') }}</span>
+                  <span
+                    class="mono cron-field-row__value"
+                    :class="{ 'cron-field-row__value--muted': row.values === null }"
+                  >
+                    {{ fieldValueText(row) }}
+                  </span>
+                </div>
+              </div>
             </div>
-            <ol class="cron-times">
-              <li v-for="(time, index) in localTimes" :key="`${time}-${index}`">
-                <span class="muted">#{{ index + 1 }}</span>
-                <span class="mono">{{ time }}</span>
-              </li>
-            </ol>
-          </template>
+          </section>
+
+          <div class="cron-result-grid">
+            <section class="panel cron-result-card">
+              <header class="cron-result-card__head">
+                <div>
+                  <h3>{{ t('cronDebug.adminResult') }}</h3>
+                  <p class="muted">{{ t('cronDebug.adminZoneUnknown') }}</p>
+                </div>
+                <span class="badge" :class="adminValid ? 'badge--running' : 'badge--idle'">
+                  {{ activeInstance.name }}
+                </span>
+              </header>
+              <div v-if="adminLoading" class="cron-result-empty">
+                <StatePanel kind="loading" :title="t('cron.checking')" />
+              </div>
+              <div v-else-if="adminError" class="cron-result-empty">
+                <StatePanel kind="error" :title="t('cron.invalid')" :message="adminError" />
+              </div>
+              <div v-else-if="adminTimes.length === 0" class="cron-result-empty">
+                <StatePanel kind="empty" :title="t('cron.adminNoTime')" />
+              </div>
+              <template v-else>
+                <div class="cron-next-highlight">
+                  <span class="muted">{{ t('cronDebug.nextSingle') }}</span>
+                  <strong class="mono">{{ adminFirst }}</strong>
+                </div>
+                <ol class="cron-times">
+                  <li v-for="(time, index) in adminTimes" :key="`${time}-${index}`">
+                    <span class="muted">#{{ index + 1 }}</span>
+                    <span class="mono">{{ time }}</span>
+                  </li>
+                </ol>
+              </template>
+            </section>
+
+            <section class="panel cron-result-card">
+              <header class="cron-result-card__head">
+                <div>
+                  <h3>{{ t('cronDebug.localResult') }}</h3>
+                  <p class="muted">{{ t('cronDebug.localZoneLabel', { zone: timeZone }) }}</p>
+                </div>
+                <span class="badge badge--idle">{{ t('cronDebug.localBadge') }}</span>
+              </header>
+              <div v-if="localError" class="cron-result-empty">
+                <StatePanel kind="error" :title="t('cronDebug.localErrorTitle')" :message="localError" />
+              </div>
+              <div v-else-if="localUnsupported" class="cron-result-empty">
+                <StatePanel kind="empty" :title="t('cron.error.unsupported_syntax')" :message="t('cron.localUnsupported')" />
+              </div>
+              <template v-else-if="localValid">
+                <div class="cron-next-highlight">
+                  <span class="muted">{{ t('cronDebug.nextSingle') }}</span>
+                  <strong class="mono">{{ localFirst }}</strong>
+                </div>
+                <ol class="cron-times">
+                  <li v-for="(time, index) in localTimes" :key="`${time}-${index}`">
+                    <span class="muted">#{{ index + 1 }}</span>
+                    <span class="mono">{{ time }}</span>
+                  </li>
+                </ol>
+              </template>
+            </section>
+          </div>
+
+          <p class="notice notice--info">{{ t('cronDebug.authorityNote') }}</p>
         </section>
       </div>
-
-      <p class="notice notice--info">{{ t('cronDebug.authorityNote') }}</p>
     </template>
   </div>
 </template>

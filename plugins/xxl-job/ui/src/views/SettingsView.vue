@@ -1,5 +1,7 @@
 <script setup lang="ts">
-import { reactive, ref } from 'vue'
+import { computed, reactive, ref } from 'vue'
+import AppSelect from '../components/AppSelect.vue'
+import PageHeader from '../components/PageHeader.vue'
 import { t } from '../i18n'
 import { navigate } from '../router'
 import { saveSettings, settings } from '../stores/settings'
@@ -12,6 +14,17 @@ const draft = reactive<DashboardSettings>({
 const saving = ref(false)
 const notice = ref('')
 const error = ref('')
+const autoRefreshOptions = computed(() => [
+  { value: 0, label: t('settings.off') },
+  { value: 15, label: t('settings.seconds', { count: 15 }) },
+  { value: 30, label: t('settings.seconds', { count: 30 }) },
+  { value: 60, label: t('settings.seconds', { count: 60 }) },
+])
+const localeOptions = computed(() => [
+  { value: 'auto', label: t('settings.langAuto') },
+  { value: 'zh', label: t('settings.langZh') },
+  { value: 'en', label: t('settings.langEn') },
+])
 
 async function save(): Promise<void> {
   saving.value = true
@@ -32,15 +45,13 @@ async function save(): Promise<void> {
 
 <template>
   <div class="view-stack">
-    <header class="panel toolbar">
-      <div>
-        <h2>{{ t('settings.title') }}</h2>
-        <p class="muted">{{ t('settings.subtitle') }}</p>
-      </div>
-      <button class="btn btn--small" @click="navigate('dashboard')">
-        {{ t('nav.dashboard') }}
-      </button>
-    </header>
+    <PageHeader class="toolbar" :title="t('settings.title')" :description="t('settings.subtitle')">
+      <template #actions>
+        <button class="btn btn--small" @click="navigate('dashboard')">
+          {{ t('nav.dashboard') }}
+        </button>
+      </template>
+    </PageHeader>
 
     <section class="panel settings-panel">
       <div class="settings-row">
@@ -48,23 +59,24 @@ async function save(): Promise<void> {
           <strong>{{ t('settings.autoRefresh') }}</strong>
           <p class="muted">{{ t('settings.note') }}</p>
         </div>
-        <select v-model.number="draft.autoRefreshSec" class="select settings-control">
-          <option :value="0">{{ t('settings.off') }}</option>
-          <option :value="15">{{ t('settings.seconds', { count: 15 }) }}</option>
-          <option :value="30">{{ t('settings.seconds', { count: 30 }) }}</option>
-          <option :value="60">{{ t('settings.seconds', { count: 60 }) }}</option>
-        </select>
+        <AppSelect
+          v-model="draft.autoRefreshSec"
+          class="settings-control"
+          :options="autoRefreshOptions"
+          :aria-label="t('settings.autoRefresh')"
+        />
       </div>
 
       <div class="settings-row">
         <div>
           <strong>{{ t('settings.language') }}</strong>
         </div>
-        <select v-model="draft.locale" class="select settings-control">
-          <option value="auto">{{ t('settings.langAuto') }}</option>
-          <option value="zh">{{ t('settings.langZh') }}</option>
-          <option value="en">{{ t('settings.langEn') }}</option>
-        </select>
+        <AppSelect
+          v-model="draft.locale"
+          class="settings-control"
+          :options="localeOptions"
+          :aria-label="t('settings.language')"
+        />
       </div>
 
       <p v-if="notice" class="notice">{{ notice }}</p>

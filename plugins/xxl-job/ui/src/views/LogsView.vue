@@ -1,6 +1,9 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import AppIcon from '../components/AppIcon.vue'
+import AppSelect from '../components/AppSelect.vue'
 import LogDetailWorkspace from '../components/LogDetailWorkspace.vue'
+import PageHeader from '../components/PageHeader.vue'
 import StatePanel from '../components/StatePanel.vue'
 import { t, type MessageKey } from '../i18n'
 import { navigate, routerState } from '../router'
@@ -54,6 +57,32 @@ const filteredJobs = computed(() => {
   return jobs.value
 })
 const selectedJob = computed(() => jobMap.value.get(filterJob.value) ?? null)
+const jobSelectOptions = computed(() => [
+  { value: 0, label: t('logs.taskAll') },
+  ...filteredJobs.value.map((job) => ({
+    value: job.id,
+    label: `#${job.id} ${job.name || job.jobDesc || ''}`.trim(),
+  })),
+])
+const executorSelectOptions = computed(() => [
+  { value: -1, label: t('logs.executorAll') },
+  ...executors.value.map((executor) => ({
+    value: executor.id,
+    label: `${executor.title || executor.name || executor.appname} (#${executor.id})`,
+  })),
+])
+const triggerSelectOptions = computed(() => [
+  { value: 0, label: t('logs.triggerAll') },
+  { value: 1, label: t('logs.triggerSuccess') },
+  { value: 2, label: t('logs.triggerFailed') },
+])
+const statusSelectOptions = computed(() => [
+  { value: -1, label: t('logs.filterAll') },
+  { value: 1, label: t('logs.filterSuccess') },
+  { value: 2, label: t('logs.filterFailure') },
+  { value: 3, label: t('logs.filterRunning') },
+])
+const pageSizeSelectOptions = pageSizeOptions.map((size) => ({ value: size, label: String(size) }))
 const queryJobGroup = computed(() => {
   if (selectedJob.value) return selectedJob.value.jobGroup
   return filterExecutor.value
@@ -127,22 +156,22 @@ function durationLabel(record: LogRecord): string {
 
 function triggerResultInfo(record: LogRecord): StatusInfo {
   if (record.trigger_code === 200) {
-    return { key: 'logs.triggerSuccess', cls: 'status status--success' }
+    return { key: 'logs.triggerSuccess', cls: 'badge badge--running' }
   }
-  return { key: 'logs.triggerFailed', cls: 'status status--failed' }
+  return { key: 'logs.triggerFailed', cls: 'badge badge--error' }
 }
 
 function executionState(record: LogRecord): StatusInfo {
   if (record.handle_code === 200) {
-    return { key: 'detail.success', cls: 'status status--success' }
+    return { key: 'detail.success', cls: 'badge badge--running' }
   }
   if (record.handle_code === 0) {
     if (record.trigger_code === 200) {
-      return { key: 'detail.running', cls: 'status status--running' }
+      return { key: 'detail.running', cls: 'badge badge--starting' }
     }
-    return { key: 'logs.notExecuted', cls: 'status status--muted' }
+    return { key: 'logs.notExecuted', cls: 'badge badge--idle' }
   }
-  return { key: 'detail.failed', cls: 'status status--failed' }
+  return { key: 'detail.failed', cls: 'badge badge--error' }
 }
 
 function isFailedRecord(record: LogRecord): boolean {
@@ -259,8 +288,8 @@ async function load(reset = true): Promise<void> {
         instanceId,
         jobGroup: queryJobGroup.value,
         jobId: filterJob.value,
-        logStatus: tab.value === 'execution' ? logStatus.value : -1,
-        triggerResult: tab.value === 'scheduler' ? triggerResult.value : 0,
+        logStatus: logStatus.value,
+        triggerResult: triggerResult.value,
         filterTime: buildFilterTime(),
         offset: (page.value - 1) * pageSize.value,
         pagesize: pageSize.value,
@@ -314,11 +343,6 @@ function setTab(next: LogTab): void {
   applyFilters()
 }
 
-function setLogStatus(status: number): void {
-  logStatus.value = status
-  applyFilters()
-}
-
 function toggleFailureQuick(): void {
   logStatus.value = logStatus.value === 2 ? -1 : 2
   applyFilters()
@@ -368,6 +392,24 @@ function handleDetailChanged(): void {
 function openJob(payload: { jobId: number; jobGroup: number }): void {
   detailRecord.value = null
   navigate('tasks', { jobGroup: payload.jobGroup, jobId: payload.jobId })
+}
+
+function openDiagnosis(record: LogRecord): void {
+  detailRecord.value = null
+  navigate('diagnosis', {
+    logId: record.id,
+    jobId: record.job_id,
+    jobGroup: record.job_group,
+  })
+}
+
+function openDiagnosisFromDetail(): void {
+  if (detailRecord.value) openDiagnosis(detailRecord.value)
+}
+
+function openExecutor(payload: { executorId: number }): void {
+  detailRecord.value = null
+  navigate('executors', { executorId: payload.executorId })
 }
 
 function applyRouteParams(): void {
@@ -431,19 +473,31 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <div class="view-stack view-wide">
-    <header class="panel toolbar">
-      <div>
-        <h2>{{ t('logs.title') }}</h2>
-        <p class="muted">{{ tab === 'execution' ? t('logs.executionSubtitle') : t('logs.schedulerSubtitle') }}</p>
-      </div>
-      <div class="toolbar__actions">
-        <span v-if="!detailRecord" class="muted">{{ t('logs.total', { total }) }}</span>
+  <div class="view-stack view-wide logs-workbench">
+    <PageHeader
+      class="toolbar logs-header"
+      :title="t('logs.title')"
+      :description="tab === 'execution' ? t('logs.executionSubtitle') : t('logs.schedulerSubtitle')"
+    >
+      <template #actions>
         <button class="btn btn--small" :disabled="loading || lookupsLoading || !canLoad" @click="refreshAll">
+          <AppIcon name="refresh" :size="15" />
           {{ loading || lookupsLoading ? t('common.refreshing') : t('common.refresh') }}
         </button>
-      </div>
-    </header>
+      </template>
+      <template #meta>
+        <div class="logs-context">
+          <div class="logs-context__item">
+            <span class="logs-context__label">{{ t('dashboard.context.instance') }}</span>
+            <strong :title="activeInstance?.name">{{ activeInstance?.name ?? '—' }}</strong>
+          </div>
+          <span class="logs-context__pill">{{ t('logs.total', { total }) }}</span>
+          <span v-if="detailRecord" class="logs-context__pill">
+            {{ t('logs.detailOpened') }} · #{{ detailRecord.id }}
+          </span>
+        </div>
+      </template>
+    </PageHeader>
 
     <section v-if="!activeInstance" class="panel">
       <StatePanel kind="empty" :title="t('dashboard.noInstanceTitle')" :message="t('dashboard.noInstanceMessage')" />
@@ -478,46 +532,58 @@ onBeforeUnmount(() => {
         @close="closeDetail"
         @changed="handleDetailChanged"
         @open-job="openJob"
+        @open-executor="openExecutor"
+        @open-diagnosis="openDiagnosisFromDetail"
       />
     </template>
 
     <template v-else>
-      <section class="panel logs-filter-panel">
-        <div class="logs-tabs">
+      <div class="logs-mode-bar">
+        <div class="logs-tabs logs-tabs--modern" role="tablist" :aria-label="t('logs.title')">
           <button
             class="logs-tab"
             :class="{ 'logs-tab--active': tab === 'scheduler' }"
+            type="button"
+            role="tab"
+            :aria-selected="tab === 'scheduler'"
             @click="setTab('scheduler')"
           >
+            <AppIcon name="logs" :size="15" />
             {{ t('logs.tabScheduler') }}
           </button>
           <button
             class="logs-tab"
             :class="{ 'logs-tab--active': tab === 'execution' }"
+            type="button"
+            role="tab"
+            :aria-selected="tab === 'execution'"
             @click="setTab('execution')"
           >
+            <AppIcon name="activity" :size="15" />
             {{ t('logs.tabExecution') }}
           </button>
         </div>
+      </div>
 
-        <div class="log-filter-grid">
-          <label class="field">
-            <span>{{ t('logs.executor') }}</span>
-            <select v-model.number="filterExecutor" class="select" @change="onExecutorChange">
-              <option :value="-1">{{ t('logs.executorAll') }}</option>
-              <option v-for="executor in executors" :key="executor.id" :value="executor.id">
-                {{ executor.title || executor.name || executor.appname }} (#{{ executor.id }})
-              </option>
-            </select>
-          </label>
+      <section class="panel logs-filter-panel">
+        <div class="log-filter-grid logs-filter-grid--modern">
           <label class="field">
             <span>{{ t('logs.task') }}</span>
-            <select v-model.number="filterJob" class="select" @change="applyFilters">
-              <option :value="0">{{ t('logs.taskAll') }}</option>
-              <option v-for="job in filteredJobs" :key="job.id" :value="job.id">
-                #{{ job.id }} {{ job.name || job.jobDesc }}
-              </option>
-            </select>
+            <AppSelect
+              v-model="filterJob"
+              :options="jobSelectOptions"
+              :aria-label="t('logs.task')"
+              @change="applyFilters"
+            />
+          </label>
+          <label class="field">
+            <span>{{ t('logs.executor') }}</span>
+            <AppSelect
+              v-model="filterExecutor"
+              :options="executorSelectOptions"
+              :aria-label="t('logs.executor')"
+              @change="onExecutorChange"
+            />
           </label>
           <label class="field">
             <span>{{ t('logs.timeFrom') }}</span>
@@ -527,78 +593,62 @@ onBeforeUnmount(() => {
             <span>{{ t('logs.timeTo') }}</span>
             <input v-model="filterTo" class="input" type="datetime-local" />
           </label>
-
-          <label v-if="tab === 'scheduler'" class="field">
+          <label class="field">
             <span>{{ t('logs.triggerResult') }}</span>
-            <select v-model.number="triggerResult" class="select" @change="applyFilters">
-              <option :value="0">{{ t('logs.triggerAll') }}</option>
-              <option :value="1">{{ t('logs.triggerSuccess') }}</option>
-              <option :value="2">{{ t('logs.triggerFailed') }}</option>
-            </select>
+            <AppSelect
+              v-model="triggerResult"
+              :options="triggerSelectOptions"
+              :aria-label="t('logs.triggerResult')"
+              @change="applyFilters"
+            />
           </label>
-
-          <div v-if="tab === 'execution'" class="field log-exec-status-filter">
+          <label class="field">
             <span>{{ t('logs.execStatus') }}</span>
-            <div class="status-tabs" role="tablist">
-              <button
-                class="status-tab"
-                :class="{ 'status-tab--active': logStatus === -1 }"
-                @click="setLogStatus(-1)"
-              >
-                {{ t('logs.filterAll') }}
-              </button>
-              <button
-                class="status-tab"
-                :class="{ 'status-tab--active': logStatus === 1 }"
-                @click="setLogStatus(1)"
-              >
-                {{ t('logs.filterSuccess') }}
-              </button>
-              <button
-                class="status-tab"
-                :class="{ 'status-tab--active': logStatus === 2 }"
-                @click="setLogStatus(2)"
-              >
-                {{ t('logs.filterFailure') }}
-              </button>
-              <button
-                class="status-tab"
-                :class="{ 'status-tab--active': logStatus === 3 }"
-                @click="setLogStatus(3)"
-              >
-                {{ t('logs.filterRunning') }}
-              </button>
-            </div>
-          </div>
+            <AppSelect
+              v-model="logStatus"
+              :options="statusSelectOptions"
+              :aria-label="t('logs.execStatus')"
+              @change="applyFilters"
+            />
+          </label>
+        </div>
 
+        <div class="logs-filter-footer">
+          <div class="logs-filter-footer__left">
+            <span class="muted">{{ t('logs.total', { total }) }}</span>
+            <label class="logs-page-size">
+              <span class="muted">{{ t('logs.pageSize') }}</span>
+              <AppSelect
+                v-model="pageSize"
+                :options="pageSizeSelectOptions"
+                compact
+                :aria-label="t('logs.pageSize')"
+                @change="onPageSizeChange"
+              />
+            </label>
+          </div>
           <div class="log-filter-actions">
+            <button
+              class="btn btn--small log-failure-quick"
+              :class="{ 'log-failure-quick--active': logStatus === 2 }"
+              type="button"
+              @click="toggleFailureQuick"
+            >
+              <AppIcon name="shield" :size="14" />
+              {{ t('logs.failureQuick') }}
+            </button>
             <button class="btn btn--small btn--primary" :disabled="loading" type="button" @click="applyFilters">
+              <AppIcon name="search" :size="15" />
               {{ t('logs.search') }}
             </button>
             <button class="btn btn--small" :disabled="loading" type="button" @click="clearFilters">
+              <AppIcon name="x" :size="14" />
               {{ t('logs.clear') }}
-            </button>
-            <button
-              v-if="tab === 'execution'"
-              class="btn btn--small log-failure-quick"
-              :class="{ 'log-failure-quick--active': logStatus === 2 }"
-              @click="toggleFailureQuick"
-            >
-              {{ t('logs.failureQuick') }}
             </button>
           </div>
         </div>
 
-        <div class="logs-filter-meta">
-          <span class="muted">{{ t('logs.total', { total }) }}</span>
-          <label class="logs-page-size">
-            <span class="muted">{{ t('logs.pageSize') }}</span>
-            <select v-model.number="pageSize" class="select select--compact" @change="onPageSizeChange">
-              <option v-for="size in pageSizeOptions" :key="size" :value="size">{{ size }}</option>
-            </select>
-          </label>
-        </div>
-        <p v-if="tab === 'scheduler' && triggerResult !== 0" class="muted logs-filter-note">
+        <p v-if="triggerResult !== 0" class="muted logs-filter-note">
           {{ t('logs.triggerScanHint', { limit: meta?.log_trigger_filter_scan_limit ?? 1000 }) }}
         </p>
         <p v-if="lookupsWarning" class="notice notice--warn">{{ t('logs.lookupPartial') }}</p>
@@ -610,96 +660,102 @@ onBeforeUnmount(() => {
         <button class="link-button notice__action" @click="load(true)">{{ t('common.retry') }}</button>
       </p>
 
-      <section class="panel table-panel">
-        <StatePanel v-if="loading && rows.length === 0" kind="loading" :message="t('common.loading')" />
-        <div v-else-if="requiresJobId && filterJob === 0" class="chart-empty">{{ t('logs.requireJob') }}</div>
-        <div v-else-if="rows.length === 0 && !error" class="chart-empty">
-          {{ tab === 'scheduler' ? t('logs.empty') : t('logs.emptyExecution') }}
+      <section class="panel table-panel logs-table-panel">
+        <div class="table-toolbar">
+          <span class="logs-table-title">{{ tab === 'execution' ? t('logs.tabExecution') : t('logs.tabScheduler') }}</span>
         </div>
-        <div v-else class="table-scroll">
-          <table v-if="tab === 'scheduler'" class="data-table log-table">
-            <thead>
-              <tr>
-                <th>{{ t('logs.time') }}</th>
-                <th>{{ t('logs.jobId') }} / {{ t('logs.jobName') }}</th>
-                <th>{{ t('logs.executor') }}</th>
-                <th>{{ t('logs.triggerResult') }}</th>
-                <th>{{ t('logs.triggerMsg') }}</th>
-                <th>{{ t('logs.executorAddress') }}</th>
-                <th>{{ t('logs.execStatus') }}</th>
-                <th>{{ t('logs.action') }}</th>
-              </tr>
-            </thead>
-            <tbody>
-              <tr v-for="record in rows" :key="record.id">
-                <td class="mono">{{ formatDateTime(record.trigger_time) }}</td>
-                <td>
-                  <span class="cell-main">{{ record.job_name }}</span>
-                  <span class="muted"> #{{ record.job_id }} · log #{{ record.id }}</span>
-                </td>
-                <td>{{ executorLabelFor(record.job_group) }}</td>
-                <td>
-                  <span :class="triggerResultInfo(record).cls">{{ t(triggerResultInfo(record).key) }}</span>
-                </td>
-                <td class="cell-ellipsis" :title="record.trigger_msg">{{ record.trigger_msg || '—' }}</td>
-                <td class="mono cell-ellipsis" :title="record.executor_address">
-                  {{ record.executor_address || '—' }}
-                </td>
-                <td>
-                  <span :class="executionState(record).cls">{{ t(executionState(record).key) }}</span>
-                </td>
-                <td>
-                  <button class="btn btn--small" @click="openDetail(record)">
-                    {{ t('logs.viewDetail') }}
-                  </button>
-                </td>
-              </tr>
-            </tbody>
-          </table>
 
-          <table v-else class="data-table log-table log-table--execution">
+        <StatePanel v-if="loading && rows.length === 0" kind="loading" :message="t('common.loading')" />
+        <StatePanel
+          v-else-if="requiresJobId && filterJob === 0"
+          kind="empty"
+          :title="t('logs.requireJob')"
+        />
+        <StatePanel
+          v-else-if="rows.length === 0 && !error"
+          kind="empty"
+          :title="tab === 'scheduler' ? t('logs.empty') : t('logs.emptyExecution')"
+        />
+        <div v-else class="table-scroll logs-table-scroll">
+          <table class="data-table log-table log-table--modern">
             <thead>
               <tr>
-                <th>{{ t('logs.executionTime') }}</th>
-                <th>{{ t('logs.jobName') }}</th>
-                <th>{{ t('logs.jobHandler') }}</th>
-                <th>{{ t('logs.executorAddress') }}</th>
-                <th>{{ t('logs.duration') }}</th>
-                <th>{{ t('logs.execStatus') }}</th>
-                <th>{{ t('logs.returnCode') }}</th>
-                <th>{{ t('logs.failReason') }}</th>
-                <th>{{ t('logs.action') }}</th>
+                <th class="log-col-job">{{ t('logs.jobName') }}</th>
+                <th class="log-col-jobid">{{ t('logs.jobId') }}</th>
+                <th class="log-col-executor">{{ t('logs.executor') }}</th>
+                <th class="log-col-time">{{ t('logs.time') }}</th>
+                <th class="log-col-duration">{{ t('logs.duration') }}</th>
+                <th class="log-col-result">{{ t('logs.triggerResult') }}</th>
+                <th class="log-col-result">{{ t('logs.execStatus') }}</th>
+                <th class="log-col-actions">{{ t('logs.action') }}</th>
               </tr>
             </thead>
             <tbody>
-              <tr v-for="record in rows" :key="record.id">
-                <td class="mono">{{ formatDateTime(record.trigger_time) }}</td>
+              <tr
+                v-for="record in rows"
+                :key="record.id"
+                class="clickable-row"
+                tabindex="0"
+                @click="openDetail(record)"
+                @keydown.enter="openDetail(record)"
+              >
+                <td class="log-cell log-cell--job">
+                  <span class="cell-main log-ellipsis" :title="record.job_name || ''">{{ record.job_name }}</span>
+                  <span class="muted table-sub log-ellipsis" :title="record.executor_handler || ''">
+                    {{ record.executor_handler || '—' }}
+                  </span>
+                </td>
+                <td class="mono log-id-cell">#{{ record.job_id }}</td>
+                <td class="log-cell">
+                  <span class="log-ellipsis" :title="executorLabelFor(record.job_group)">
+                    {{ executorLabelFor(record.job_group) }}
+                  </span>
+                  <span class="muted table-sub log-ellipsis">#{{ record.job_group }}</span>
+                </td>
+                <td class="mono log-time-cell">{{ formatDateTime(record.trigger_time) }}</td>
+                <td class="mono log-duration-cell">{{ durationLabel(record) }}</td>
                 <td>
-                  <span class="cell-main">{{ record.job_name }}</span>
-                  <span class="muted"> #{{ record.job_id }}</span>
+                  <span class="badge" :class="triggerResultInfo(record).cls">
+                    <i class="status-dot" />{{ t(triggerResultInfo(record).key) }}
+                  </span>
                 </td>
-                <td class="mono">{{ record.executor_handler || '—' }}</td>
-                <td class="mono cell-ellipsis" :title="record.executor_address">
-                  {{ record.executor_address || '—' }}
-                </td>
-                <td class="mono">{{ durationLabel(record) }}</td>
-                <td>
-                  <span :class="executionState(record).cls">{{ t(executionState(record).key) }}</span>
-                </td>
-                <td class="mono">{{ record.handle_code }}</td>
-                <td class="cell-ellipsis" :title="recordFailureReason(record)">
-                  {{ recordFailureReason(record) }}
+                <td class="log-cell">
+                  <span class="badge" :class="executionState(record).cls">
+                    <i class="status-dot" />{{ t(executionState(record).key) }}
+                  </span>
+                  <span
+                    v-if="isFailedRecord(record)"
+                    class="muted table-sub log-ellipsis"
+                    :title="recordFailureReason(record)"
+                  >
+                    {{ recordFailureReason(record) }}
+                  </span>
                 </td>
                 <td class="log-row-actions">
-                  <button class="btn btn--small" @click="openDetail(record)">
-                    {{ t('logs.viewLog') }}
+                  <button
+                    class="btn btn--small"
+                    type="button"
+                    @click.stop="openDetail(record)"
+                  >
+                    <AppIcon name="logs" :size="13" />
+                    {{ tab === 'scheduler' ? t('logs.viewDetail') : t('logs.viewLog') }}
                   </button>
                   <button
                     v-if="isFailedRecord(record)"
-                    class="btn btn--small"
-                    @click="openDetail(record, true)"
+                    class="btn btn--small log-stack-action"
+                    type="button"
+                    @click.stop="openDetail(record, true)"
                   >
                     {{ t('logs.viewStack') }}
+                  </button>
+                  <button
+                    v-if="isFailedRecord(record)"
+                    class="btn btn--small log-diagnose-action"
+                    type="button"
+                    @click.stop="openDiagnosis(record)"
+                  >
+                    <AppIcon name="shield" :size="13" />
+                    {{ t('logs.diagnose') }}
                   </button>
                 </td>
               </tr>

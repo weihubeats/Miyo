@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount } from '@vue/test-utils'
+import AppSelect from '../components/AppSelect.vue'
 import { setLocale } from '../i18n'
 import { activeInstanceId, instances } from '../stores/instances'
 
@@ -53,7 +54,9 @@ describe('CronDebugView', () => {
 
   it('shows Admin and local next run times after validation', async () => {
     const wrapper = mount(CronDebugView)
-    await wrapper.find('.cron-debug-form__side select').setValue('Asia/Shanghai')
+    const zoneSelect = wrapper.findAllComponents(AppSelect)[0]
+    zoneSelect.vm.$emit('update:modelValue', 'Asia/Shanghai')
+    await wrapper.vm.$nextTick()
     await vi.advanceTimersByTimeAsync(500)
     await flushPromises()
     expect(nextTriggerTime).toHaveBeenCalledWith('prod', 'CRON', '0 0/5 * * * ?', expect.anything())

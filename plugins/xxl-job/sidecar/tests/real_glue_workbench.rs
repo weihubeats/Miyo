@@ -58,6 +58,8 @@ async fn real_glue_workbench_acceptance() {
             https: Some(HttpsConfig::default()),
             is_default: None,
             is_production: None,
+        
+            environment: None,
         })
         .await
         .unwrap();

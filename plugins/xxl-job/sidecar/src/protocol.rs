@@ -377,6 +377,8 @@ pub struct AdminSaveParams {
     pub is_default: Option<bool>,
     #[serde(default)]
     pub is_production: Option<bool>,
+    #[serde(default)]
+    pub environment: Option<String>,
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -440,6 +442,8 @@ pub struct AdminInstanceView {
     pub https: HttpsConfig,
     pub is_default: bool,
     pub is_production: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub environment: Option<String>,
     pub has_password: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub auth_type: Option<AuthKind>,

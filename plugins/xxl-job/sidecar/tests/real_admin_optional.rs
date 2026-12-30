@@ -66,6 +66,8 @@ async fn real_xxl_job_admin_acceptance() {
             https: Some(HttpsConfig::default()),
             is_default: None,
             is_production: None,
+        
+            environment: None,
         })
         .await
         .expect("新增实例失败");
@@ -161,6 +163,8 @@ async fn real_xxl_job_admin_acceptance() {
             https: Some(HttpsConfig::default()),
             is_default: None,
             is_production: None,
+        
+            environment: None,
         })
         .await
         .expect("创建错误密码实例失败");

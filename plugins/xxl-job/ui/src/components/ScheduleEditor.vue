@@ -29,6 +29,7 @@ const adminError = ref('')
 const localError = ref('')
 const localUnsupported = ref(false)
 const mismatch = ref(false)
+let lastScheduleType = props.scheduleType
 
 let timer: number | null = null
 let controller: AbortController | null = null
@@ -107,11 +108,15 @@ async function validateNow(): Promise<void> {
   localError.value = ''
   localUnsupported.value = false
   mismatch.value = false
-  adminTimes.value = []
   adminChecked.value = false
+  if (lastScheduleType !== props.scheduleType) {
+    lastScheduleType = props.scheduleType
+    adminTimes.value = []
+  }
 
   if (props.scheduleType === 'NONE') {
     adminLoading.value = false
+    adminTimes.value = []
     valid.value = true
     emit('validation-change', true)
     return
@@ -142,8 +147,13 @@ async function validateNow(): Promise<void> {
     }
   }
 
+  if (localError.value) {
+    adminTimes.value = []
+  }
+
   if (!raw) {
     adminLoading.value = false
+    adminTimes.value = []
     if (!localError.value) localError.value = formatLocalError({ kind: 'invalid', code: 'empty' })
     setValid(false)
     return
@@ -162,6 +172,7 @@ async function validateNow(): Promise<void> {
     adminChecked.value = true
     const times = response.times ?? []
     adminTimes.value = times
+    adminTimes.value = times
     if (times.length === 0) {
       adminError.value = t('cron.adminNoTime')
       setValid(false)
@@ -174,6 +185,7 @@ async function validateNow(): Promise<void> {
     }
   } catch (err) {
     if (currentSeq === seq && !isCancelled(err)) {
+      adminTimes.value = []
       adminError.value = errorText(err)
       setValid(false)
     }
@@ -268,7 +280,7 @@ onBeforeUnmount(() => {
     <p v-if="localUnsupported" class="muted">{{ t('cron.localUnsupported') }}</p>
     <p v-else-if="mismatch" class="notice notice--warn">{{ t('cron.crossCheckMismatch') }}</p>
 
-    <div v-if="adminTimes.length > 0" class="cron-next">
+    <div v-if="adminTimes.length > 0" class="cron-next" :class="{ 'cron-next--pending': adminLoading }">
       <span class="muted">{{ t('cron.nextTimes') }}</span>
       <ul class="cron-next__list">
         <li v-for="time in adminTimes" :key="time" class="mono">{{ time }}</li>

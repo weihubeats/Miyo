@@ -10,6 +10,7 @@ export const dashboardState = reactive<{
   errorCode: string
   lastUpdatedAt: number
   instanceId: string | null
+  days: number
 }>({
   data: null,
   loading: false,
@@ -17,11 +18,12 @@ export const dashboardState = reactive<{
   errorCode: '',
   lastUpdatedAt: 0,
   instanceId: null,
+  days: 7,
 })
 
 let requestSeq = 0
 let controller: AbortController | null = null
-let inflight: { instanceId: string; promise: Promise<void> } | null = null
+let inflight: { instanceId: string; days: number; promise: Promise<void> } | null = null
 let autoTimer: number | null = null
 let autoInstanceId: string | null = null
 let pageActive = false
@@ -43,32 +45,35 @@ function isCancelled(err: unknown): boolean {
 
 export async function loadDashboard(
   instanceId: string,
-  options: { keepData?: boolean } = {},
+  options: { keepData?: boolean; days?: number } = {},
 ): Promise<void> {
   if (!instanceId) {
     resetDashboard()
     return
   }
-  if (inflight && inflight.instanceId === instanceId) {
+  const days = Math.min(14, Math.max(1, Math.round(options.days ?? dashboardState.days)))
+  if (inflight && inflight.instanceId === instanceId && inflight.days === days) {
     return inflight.promise
   }
   if (controller) controller.abort()
   const switched = dashboardState.instanceId !== instanceId
+  const rangeChanged = dashboardState.days !== days
   requestSeq += 1
   const seq = requestSeq
   controller = new AbortController()
   dashboardState.instanceId = instanceId
+  dashboardState.days = days
   dashboardState.loading = true
   dashboardState.error = ''
   dashboardState.errorCode = ''
-  if (switched || !options.keepData) {
+  if (switched || rangeChanged || !options.keepData) {
     dashboardState.data = null
     dashboardState.lastUpdatedAt = 0
   }
 
   const promise = (async () => {
     try {
-      const data = await dashboardApi.overview(instanceId, 7, controller?.signal)
+      const data = await dashboardApi.overview(instanceId, days, controller?.signal)
       if (seq !== requestSeq) return
       dashboardState.data = data
       dashboardState.lastUpdatedAt = data.generated_at_ms
@@ -87,7 +92,7 @@ export async function loadDashboard(
       }
     }
   })()
-  inflight = { instanceId, promise }
+  inflight = { instanceId, days, promise }
   await promise
 }
 

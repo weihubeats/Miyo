@@ -47,6 +47,8 @@ async fn real_cron_debug_acceptance() {
             https: Some(HttpsConfig::default()),
             is_default: None,
             is_production: None,
+        
+            environment: None,
         })
         .await
         .unwrap();

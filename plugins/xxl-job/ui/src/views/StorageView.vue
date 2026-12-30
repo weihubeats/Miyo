@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import PageHeader from '../components/PageHeader.vue'
 import StatePanel from '../components/StatePanel.vue'
 import {
   deleteStorageValue,
@@ -15,17 +16,16 @@ import {
 
 <template>
   <div class="view-stack">
-    <section class="panel">
-      <div class="panel__head">
-        <div>
-          <h2>私有存储自检</h2>
-          <p class="muted">
-            写入 Sidecar 插件私有数据目录的 `plugin-store.json`（键必须以 `xxl.` 开头）。
-          </p>
-        </div>
+    <PageHeader
+      title="私有存储自检"
+      description="写入 Sidecar 插件私有数据目录的 plugin-store.json（键必须以 xxl. 开头）。"
+    >
+      <template #actions>
         <button class="btn" :disabled="storageBusy.value" @click="loadStorageKeys">刷新键列表</button>
-      </div>
+      </template>
+    </PageHeader>
 
+    <section class="panel">
       <div class="storage-layout">
         <div class="field">
           <label for="storage-key">键</label>

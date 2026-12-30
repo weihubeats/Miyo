@@ -174,6 +174,22 @@ function parseField(expr: string, spec: FieldSpec): Set<number> | CronError {
   return out
 }
 
+export type CronFieldParseOutcome =
+  | { ok: true; values: number[] }
+  | { ok: false; error: CronError }
+
+export function parseCronFieldValue(field: CronField, raw: string): CronFieldParseOutcome {
+  const spec = FIELD_SPECS.find((item) => item.name === field)
+  if (!spec) {
+    return { ok: false, error: { kind: 'invalid', code: 'invalid_token', token: raw } }
+  }
+  const parsed = parseField(raw.trim(), spec)
+  if (parsed instanceof Set) {
+    return { ok: true, values: Array.from(parsed).sort((a, b) => a - b) }
+  }
+  return { ok: false, error: parsed }
+}
+
 export function parseCron(expression: string): CronParseOutcome {
   const trimmed = expression.trim()
   if (!trimmed) {

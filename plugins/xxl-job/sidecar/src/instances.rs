@@ -39,6 +39,9 @@ pub struct StoredInstance {
     /// 生产实例标记：仅用于前端高风险操作提示，不改变 Admin API 行为。
     #[serde(default)]
     pub is_production: bool,
+    /// 显式环境标签（development / testing / staging / production）；旧数据缺省时由前端推断。
+    #[serde(default)]
+    pub environment: Option<String>,
     #[serde(default)]
     pub has_password: bool,
     #[serde(default)]
@@ -100,6 +103,11 @@ pub struct InstanceStore {
     key: Option<MasterKey>,
     state: Mutex<StoreState>,
     load_error: Option<String>,
+}
+
+fn is_production_environment(value: &str) -> bool {
+    let text = value.trim().to_lowercase();
+    text.contains("生产") || text.contains("prod") || text.contains("live")
 }
 
 impl InstanceStore {
@@ -307,9 +315,24 @@ impl InstanceStore {
             .map(|e| e.instance_id.clone())
             .unwrap_or_else(|| format!("adm-{}", uuid::Uuid::new_v4().simple()));
         let created_at_ms = existing.as_ref().map(|e| e.created_at_ms).unwrap_or(now_ms);
-        let is_production = params
-            .is_production
-            .unwrap_or_else(|| existing.as_ref().map(|e| e.is_production).unwrap_or(false));
+        let environment = match params.environment {
+            Some(value) => {
+                let value = value.trim();
+                if value.chars().count() > 32 {
+                    return Err(OperationError::invalid("环境标签不能超过 32 个字符"));
+                }
+                if value.is_empty() {
+                    None
+                } else {
+                    Some(value.to_string())
+                }
+            }
+            None => existing.as_ref().and_then(|e| e.environment.clone()),
+        };
+        let is_production = params.is_production.unwrap_or_else(|| match environment.as_deref() {
+            Some(value) => is_production_environment(value),
+            None => existing.as_ref().map(|e| e.is_production).unwrap_or(false),
+        });
         let stored = StoredInstance {
             instance_id: instance_id.clone(),
             name,
@@ -319,6 +342,7 @@ impl InstanceStore {
             timeout_ms,
             https,
             is_production,
+            environment,
             has_password: true,
             secrets_enc,
             created_at_ms,
@@ -382,6 +406,7 @@ impl InstanceStore {
             timeout_ms: source.timeout_ms,
             https: source.https,
             is_production: source.is_production,
+            environment: source.environment,
             has_password: true,
             secrets_enc: source.secrets_enc,
             created_at_ms: now_ms,
@@ -630,6 +655,7 @@ mod tests {
             https: None,
             is_default: None,
             is_production: None,
+            environment: None,
         }
     }
 
@@ -769,5 +795,29 @@ mod tests {
             endpoint.as_str(),
             "http://127.0.0.1:8080/xxl-job-admin/auth/doLogin"
         );
+    }
+
+    #[test]
+    fn saves_explicit_environment_and_derives_production_flag() {
+        let (data, plugin) = temp_dirs("env");
+        let store = InstanceStore::open(&plugin, Some(&data));
+
+        let mut staging = save_params(None, "staging", Some("pw"));
+        staging.environment = Some("staging".to_string());
+        let created = store.save(staging, 1).unwrap();
+        assert_eq!(created.environment.as_deref(), Some("staging"));
+        assert!(!created.is_production);
+
+        let mut prod = save_params(None, "prod", Some("pw"));
+        prod.environment = Some("production".to_string());
+        let prod = store.save(prod, 2).unwrap();
+        assert_eq!(prod.environment.as_deref(), Some("production"));
+        assert!(prod.is_production);
+
+        let mut gray = save_params(None, "gray", Some("pw"));
+        gray.environment = Some("灰度".to_string());
+        let gray = store.save(gray, 3).unwrap();
+        assert_eq!(gray.environment.as_deref(), Some("灰度"));
+        assert!(!gray.is_production);
     }
 }

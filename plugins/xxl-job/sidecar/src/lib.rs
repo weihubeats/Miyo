@@ -146,16 +146,38 @@ where
     let request_limit = Arc::new(Semaphore::new(MAX_CONCURRENT_REQUESTS));
     let mut requests: JoinSet<()> = JoinSet::new();
 
+    // 读帧必须在独立任务中进行：主循环还会监听任务完成与关闭信号，
+    // 若把 read_frame 直接放进 select!，一次请求完成就会取消正在读取的
+    // read_exact，导致半帧残留在 stdin，下一帧从 JSON 中间开始解析成
+    // 超大长度并断链。
+    let (inbound_tx, mut inbound_rx) = mpsc::channel::<Result<SidecarFrame, FrameError>>(64);
+    let reader_task = tokio::spawn(async move {
+        loop {
+            match read_frame(&mut reader).await {
+                Ok(frame) => {
+                    if inbound_tx.send(Ok(frame)).await.is_err() {
+                        break;
+                    }
+                }
+                Err(err) => {
+                    let _ = inbound_tx.send(Err(err)).await;
+                    break;
+                }
+            }
+        }
+    });
+
     loop {
         let frame = tokio::select! {
-            frame = read_frame(&mut reader) => {
-                match frame {
-                    Ok(frame) => frame,
-                    Err(FrameError::Eof) => break,
-                    Err(err) => {
+            inbound = inbound_rx.recv() => {
+                match inbound {
+                    Some(Ok(frame)) => frame,
+                    Some(Err(FrameError::Eof)) => break,
+                    Some(Err(err)) => {
                         tracing::warn!(error = %err, "读取宿主帧失败");
                         break;
                     }
+                    None => break,
                 }
             }
             Some(_) = requests.join_next(), if !requests.is_empty() => continue,
@@ -204,6 +226,7 @@ where
     }
 
     // 退出时必须取消仍在途的 Admin 请求，避免关闭插件后任务继续占用资源。
+    reader_task.abort();
     requests.abort_all();
     while requests.join_next().await.is_some() {}
     drop(tx);

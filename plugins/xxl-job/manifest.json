@@ -2,7 +2,7 @@
   "id": "com.miyo.xxl-job",
   "name": "XXL-JOB 管理工作台",
   "description": "XXL-JOB 调度管理工作台：支持多 Admin 实例、任务管理、GLUE 源码与历史版本、Cron 调试、执行器管理、调度日志与执行日志；数据全部来自 Admin HTTP API。",
-  "version": "0.8.0",
+  "version": "0.0.1",
   "authors": [
     "Miyo"
   ],

@@ -59,6 +59,7 @@ export interface StorageKeysData {
 }
 
 export type AuthKind = 'legacy' | 'sso'
+export type InstanceEnvironment = string
 
 export interface HttpsConfig {
   verify_tls: boolean
@@ -75,6 +76,7 @@ export interface AdminInstanceView {
   https: HttpsConfig
   is_default: boolean
   is_production: boolean
+  environment?: InstanceEnvironment | null
   has_password: boolean
   auth_type?: AuthKind
   authenticated: boolean
@@ -101,6 +103,7 @@ export interface AdminSaveParams {
   https?: HttpsConfig
   is_default?: boolean
   is_production?: boolean
+  environment?: InstanceEnvironment
 }
 
 export interface AdminTestParams {

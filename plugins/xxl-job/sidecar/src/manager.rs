@@ -458,6 +458,7 @@ fn build_view(
         https: stored.https.clone(),
         is_default: default_instance_id == Some(stored.instance_id.as_str()),
         is_production: stored.is_production,
+        environment: stored.environment.clone(),
         has_password: stored.has_password && stored.secrets_enc.is_some(),
         auth_type,
         authenticated,

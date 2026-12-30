@@ -121,10 +121,18 @@ export const executorApi = {
       { instance_id: instanceId, id },
       signalOptions(signal),
     ),
-  create: (instanceId: string, executor: Record<string, unknown>) =>
-    sidecarRequest<unknown>('executor.insert', { instance_id: instanceId, executor }),
-  update: (instanceId: string, executor: Record<string, unknown>) =>
-    sidecarRequest<unknown>('executor.update', { instance_id: instanceId, executor }),
+  create: (instanceId: string, executor: Record<string, unknown>, signal?: AbortSignal) =>
+    sidecarRequest<unknown>(
+      'executor.insert',
+      { instance_id: instanceId, executor },
+      signalOptions(signal),
+    ),
+  update: (instanceId: string, executor: Record<string, unknown>, signal?: AbortSignal) =>
+    sidecarRequest<unknown>(
+      'executor.update',
+      { instance_id: instanceId, executor },
+      signalOptions(signal),
+    ),
   remove: (instanceId: string, id: number) =>
     sidecarRequest<unknown>('executor.delete', { instance_id: instanceId, id }),
 }

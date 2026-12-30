@@ -1,24 +1,51 @@
 <script setup lang="ts">
+import AppSelect from '../components/AppSelect.vue'
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import ConfirmDialog from '../components/ConfirmDialog.vue'
 import ExecutorEditorDrawer from '../components/ExecutorEditorDrawer.vue'
+import PageHeader from '../components/PageHeader.vue'
 import StatePanel from '../components/StatePanel.vue'
 import { t } from '../i18n'
-import { navigate } from '../router'
+import { navigate, routerState } from '../router'
 import { activeInstance, activeInstanceId } from '../stores/instances'
+import { recordAudit } from '../stores/audit'
 import { executorApi, jobApi } from '../services/api'
+import {
+  detailStatusView,
+  executorMode,
+  hasAccessToken,
+  listConfiguredAddresses,
+  listRegistryNodes,
+  matchesExecutorFilters,
+  recordStatusView,
+  splitConfiguredAddresses,
+  statusView,
+  type ExecutorModeFilter,
+  type ExecutorStatusFilter,
+} from '../services/executorDisplay'
 import { formatDateTime, jobName } from '../services/display'
 import type { ExecutorDetail, ExecutorMeta, ExecutorRecord, JobRecord } from '../types'
 
 type EditorMode = 'create' | 'edit' | 'copy'
 type DialogKind = 'blocked' | 'confirm'
 
-interface SelectionStatus {
-  key: 'executors.statusOnline' | 'executors.statusOffline' | 'executors.statusManual' | 'executors.statusUnconfigured'
-  cls: string
-}
-
 const pageSizeOptions = [10, 20, 50, 100]
+const pageSizeSelectOptions = pageSizeOptions.map((size) => ({ value: size, label: String(size) }))
+const modeSelectOptions = computed(() => [
+  { value: 'all', label: t('executors.filterAllModes') },
+  { value: 'auto', label: t('executors.addressTypeAuto') },
+  { value: 'manual', label: t('executors.addressTypeManual') },
+])
+const statusSelectOptions = computed(() => [
+  { value: 'all', label: t('executors.filterAllStatuses') },
+  { value: 'online', label: t('executors.statusOnline') },
+  { value: 'offline', label: t('executors.statusOffline') },
+  { value: 'manualConfigured', label: t('executors.statusManual') },
+  { value: 'manualUnconfigured', label: t('executors.statusUnconfigured') },
+])
+const FILTER_PAGE_SIZE = 500
+const FILTER_SCAN_LIMIT = 2000
+let routeExecutorId: number | null = null
 
 const rows = ref<ExecutorRecord[]>([])
 const total = ref(0)
@@ -26,8 +53,13 @@ const page = ref(1)
 const pageSize = ref(20)
 const searchAppname = ref('')
 const searchTitle = ref('')
+const searchMode = ref<ExecutorModeFilter>('all')
+const searchStatus = ref<ExecutorStatusFilter>('all')
 const appliedAppname = ref('')
 const appliedTitle = ref('')
+const appliedMode = ref<ExecutorModeFilter>('all')
+const appliedStatus = ref<ExecutorStatusFilter>('all')
+const filterLimited = ref(false)
 const listLoading = ref(false)
 const listError = ref('')
 const meta = ref<ExecutorMeta | null>(null)
@@ -83,24 +115,37 @@ const selectedTitle = computed(
 const selectedAppname = computed(
   () => detail.value?.appname || selected.value?.appname || '',
 )
-const detailIsManual = computed(() => detail.value?.address_type === 1)
-const detailNodes = computed(() =>
-  detail.value
-    ? detailIsManual.value
-      ? (detail.value.configured_addresses ?? [])
-      : (detail.value.registry_nodes ?? [])
-    : [],
+const detailIsManual = computed(
+  () => !!detail.value && executorMode(detail.value.address_type) === 'manual',
 )
-const selectedStatus = computed(() => {
-  if (detail.value) {
-    return statusFor(
-      detail.value.address_type === 1,
-      (detail.value.registry_nodes ?? []).length,
-      (detail.value.configured_addresses ?? []).length,
+const detailOnlineNodes = computed(() => {
+  if (!detail.value || detailIsManual.value) return []
+  return (detail.value.registry_nodes ?? []).filter(
+    (item): item is string => typeof item === 'string' && item.length > 0,
+  )
+})
+const detailConfiguredAddresses = computed(() => {
+  if (!detail.value) return []
+  if (detail.value.configured_addresses?.length) {
+    return detail.value.configured_addresses.filter(
+      (item): item is string => typeof item === 'string' && item.length > 0,
     )
   }
-  if (selected.value) return recordStatus(selected.value)
-  return statusFor(false, 0, 0)
+  return splitConfiguredAddresses(detail.value.address_list)
+})
+const tokenStatus = computed(() => {
+  if (meta.value && !meta.value.executor_access_token_supported) {
+    return { text: t('executors.detail.tokenUnsupported'), cls: 'status status--muted' }
+  }
+  if (hasAccessToken(detail.value)) {
+    return { text: t('executors.detail.tokenConfigured'), cls: 'status status--success' }
+  }
+  return { text: t('executors.detail.tokenNotConfigured'), cls: 'status status--muted' }
+})
+const selectedStatus = computed(() => {
+  if (detail.value) return detailStatusView(detail.value)
+  if (selected.value) return recordStatusView(selected.value)
+  return statusView(false, 0, 0)
 })
 const deleteDialogTitle = computed(() =>
   deleteDialog.value === 'blocked' ? t('executors.deleteBlockedTitle') : t('executors.deleteConfirmTitle'),
@@ -134,73 +179,42 @@ function showNotice(message: string, kind: 'success' | 'warn' = 'success'): void
   }, 4200)
 }
 
-function addressTypeOf(value: unknown): 'auto' | 'manual' {
-  return Number(value ?? 0) === 1 ? 'manual' : 'auto'
-}
-
-function splitAddresses(value: unknown): string[] {
-  if (typeof value !== 'string') return []
-  return value
-    .split(',')
-    .map((item) => item.trim())
-    .filter((item) => item.length > 0)
-}
-
-function nodesOf(row: ExecutorRecord): string[] {
-  return Array.isArray(row.registryList)
-    ? row.registryList.filter((item): item is string => typeof item === 'string' && item.length > 0)
-    : []
-}
-
-function recordNodes(row: ExecutorRecord): number {
-  return addressTypeOf(row.addressType) === 'manual' ? splitAddresses(row.addressList).length : nodesOf(row).length
-}
-
-function recordStatus(row: ExecutorRecord): SelectionStatus {
-  return statusFor(
-    addressTypeOf(row.addressType) === 'manual',
-    nodesOf(row).length,
-    splitAddresses(row.addressList).length,
-  )
-}
-
-function statusFor(manual: boolean, nodeCount: number, addressCount: number): SelectionStatus {
-  if (manual) {
-    return addressCount > 0
-      ? { key: 'executors.statusManual', cls: 'status status--muted' }
-      : { key: 'executors.statusUnconfigured', cls: 'status status--failed' }
-  }
-  return nodeCount > 0
-    ? { key: 'executors.statusOnline', cls: 'status status--success' }
-    : { key: 'executors.statusOffline', cls: 'status status--failed' }
-}
-
 function rowTitle(row: ExecutorRecord): string {
   return row.title || row.name || row.appname
 }
 
 function rowOnlineText(row: ExecutorRecord): string {
-  if (addressTypeOf(row.addressType) === 'manual') return '—'
-  return t('executors.nodeCount', { count: nodesOf(row).length })
+  if (executorMode(row.addressType) === 'manual') return '—'
+  return t('executors.nodeCount', { count: listRegistryNodes(row).length })
 }
 
 function rowAddressText(row: ExecutorRecord): string {
-  return t('executors.addressCount', { count: recordNodes(row) })
+  return t('executors.addressCount', { count: listConfiguredAddresses(row).length })
 }
 
 function applySearch(): void {
   appliedAppname.value = searchAppname.value.trim()
   appliedTitle.value = searchTitle.value.trim()
+  appliedMode.value = searchMode.value
+  appliedStatus.value = searchStatus.value
   page.value = 1
   void loadList()
 }
 
-function clearSearch(): void {
+function resetFilterState(): void {
   searchAppname.value = ''
   searchTitle.value = ''
+  searchMode.value = 'all'
+  searchStatus.value = 'all'
   appliedAppname.value = ''
   appliedTitle.value = ''
+  appliedMode.value = 'all'
+  appliedStatus.value = 'all'
   page.value = 1
+}
+
+function clearSearch(): void {
+  resetFilterState()
   void loadList()
 }
 
@@ -233,6 +247,45 @@ async function loadMeta(): Promise<void> {
   }
 }
 
+async function loadFilteredPage(
+  instanceId: string,
+  signal: AbortSignal,
+  seq: number,
+): Promise<{ items: ExecutorRecord[]; total: number } | null> {
+  const items: ExecutorRecord[] = []
+  let fetched = 0
+  let serverTotal = 0
+  while (fetched < FILTER_SCAN_LIMIT) {
+    const size = Math.min(FILTER_PAGE_SIZE, FILTER_SCAN_LIMIT - fetched)
+    const pageResult = await executorApi.list(
+      {
+        instanceId,
+        appname: appliedAppname.value,
+        title: appliedTitle.value,
+        offset: fetched,
+        pagesize: size,
+      },
+      signal,
+    )
+    if (seq !== listSeq) return null
+    serverTotal = pageResult.total
+    items.push(...pageResult.items)
+    fetched += pageResult.items.length
+    if (pageResult.items.length === 0 || fetched >= pageResult.total) break
+  }
+  const filtered = items.filter((row) =>
+    matchesExecutorFilters(row, appliedMode.value, appliedStatus.value),
+  )
+  filterLimited.value = serverTotal > fetched
+  const maxPage = Math.max(1, Math.ceil(filtered.length / pageSize.value))
+  if (page.value > maxPage) page.value = maxPage
+  const start = (page.value - 1) * pageSize.value
+  return {
+    items: filtered.slice(start, start + pageSize.value),
+    total: filtered.length,
+  }
+}
+
 async function loadList(options: { reloadDetail?: boolean } = {}): Promise<void> {
   const instanceId = activeInstanceId.value
   if (!instanceId || !canLoad.value) {
@@ -246,25 +299,38 @@ async function loadList(options: { reloadDetail?: boolean } = {}): Promise<void>
   listController = new AbortController()
   listLoading.value = true
   listError.value = ''
+  filterLimited.value = false
   try {
-    const result = await executorApi.list(
-      {
-        instanceId,
-        appname: appliedAppname.value,
-        title: appliedTitle.value,
-        offset: (page.value - 1) * pageSize.value,
-        pagesize: pageSize.value,
-      },
-      listController.signal,
-    )
-    if (seq !== listSeq) return
-    rows.value = result.items
-    total.value = result.total
-    if (rows.value.length === 0 && total.value > 0 && page.value > 1) {
-      page.value = Math.max(1, Math.ceil(total.value / pageSize.value))
-      void loadList(options)
-      return
+    let items: ExecutorRecord[]
+    let resultTotal: number
+    const filtering = appliedMode.value !== 'all' || appliedStatus.value !== 'all'
+    if (filtering) {
+      const result = await loadFilteredPage(instanceId, listController.signal, seq)
+      if (!result || seq !== listSeq) return
+      items = result.items
+      resultTotal = result.total
+    } else {
+      const result = await executorApi.list(
+        {
+          instanceId,
+          appname: appliedAppname.value,
+          title: appliedTitle.value,
+          offset: (page.value - 1) * pageSize.value,
+          pagesize: pageSize.value,
+        },
+        listController.signal,
+      )
+      if (seq !== listSeq) return
+      items = result.items
+      resultTotal = result.total
+      if (items.length === 0 && resultTotal > 0 && page.value > 1) {
+        page.value = Math.max(1, Math.ceil(resultTotal / pageSize.value))
+        void loadList(options)
+        return
+      }
     }
+    rows.value = items
+    total.value = resultTotal
     if (rows.value.length === 0) {
       clearSelection()
       return
@@ -404,9 +470,15 @@ function openCopy(): void {
 
 async function handleSaved(payload: { mode: EditorMode }): Promise<void> {
   editorOpen.value = false
-  if (payload.mode === 'create') showNotice(t('executors.savedCreate'))
-  else if (payload.mode === 'copy') showNotice(t('executors.savedCopy'))
-  else showNotice(t('executors.savedUpdate'))
+  if (payload.mode === 'create') {
+    showNotice(t('executors.savedCreate'))
+    resetFilterState()
+  } else if (payload.mode === 'copy') {
+    showNotice(t('executors.savedCopy'))
+    resetFilterState()
+  } else {
+    showNotice(t('executors.savedUpdate'))
+  }
   await loadList({ reloadDetail: true })
 }
 
@@ -437,13 +509,30 @@ async function confirmDeletion(): Promise<void> {
   }
   if (deleting.value) return
   deleting.value = true
+  const executorName = selectedTitle.value
+  const instance = activeInstance.value
   try {
     await executorApi.remove(instanceId, id)
+    void recordAudit({
+      instance,
+      action: 'executor.delete',
+      targetId: id,
+      targetName: executorName,
+      result: 'success',
+    })
     deleteDialog.value = null
     showNotice(t('executors.deleteSuccess'))
     clearSelection()
     await loadList()
   } catch (err) {
+    void recordAudit({
+      instance,
+      action: 'executor.delete',
+      targetId: id,
+      targetName: executorName,
+      result: 'failed',
+      errorMessage: errorMessage(err),
+    })
     deleteDialog.value = null
     showNotice(t('executors.deleteFailed', { message: errorMessage(err) }), 'warn')
   } finally {
@@ -463,14 +552,30 @@ function syncNarrow(): void {
   wasNarrow = next
 }
 
+function applyRouteParams(): void {
+  const id = Number(routerState.params.executorId)
+  routeExecutorId = Number.isInteger(id) && id > 0 ? id : null
+}
+
+function applyRouteExecutor(): void {
+  const target = routeExecutorId
+  routeExecutorId = null
+  if (target === null) return
+  if (rows.value.some((item) => item.id === target)) {
+    selectExecutor(target)
+    return
+  }
+  selectedId.value = target
+  detailOpen.value = true
+  void loadDetail(target)
+  void loadJobs(target)
+}
+
 async function resetForInstance(): Promise<void> {
-  searchAppname.value = ''
-  searchTitle.value = ''
-  appliedAppname.value = ''
-  appliedTitle.value = ''
-  page.value = 1
+  resetFilterState()
   clearSelection()
   await Promise.all([loadMeta(), loadList()])
+  applyRouteExecutor()
 }
 
 watch(activeInstanceId, () => void resetForInstance())
@@ -491,6 +596,7 @@ onMounted(() => {
   mediaQuery = window.matchMedia('(max-width: 960px)')
   syncNarrow()
   mediaQuery.addEventListener('change', syncNarrow)
+  applyRouteParams()
   void resetForInstance()
 })
 
@@ -510,20 +616,16 @@ onBeforeUnmount(() => {
 
 <template>
   <div class="view-stack view-wide">
-    <header class="panel toolbar">
-      <div>
-        <h2>{{ t('executors.title') }}</h2>
-        <p class="muted">{{ t('executors.subtitle') }}</p>
-      </div>
-      <div class="toolbar__actions">
+    <PageHeader class="toolbar" :title="t('executors.title')" :description="t('executors.subtitle')">
+      <template #actions>
         <button class="btn btn--small btn--primary" :disabled="!canLoad" @click="openCreate">
           {{ t('executors.new') }}
         </button>
         <button class="btn btn--small" :disabled="listLoading || !canLoad" @click="refreshAll">
           {{ listLoading ? t('common.refreshing') : t('executors.refresh') }}
         </button>
-      </div>
-    </header>
+      </template>
+    </PageHeader>
 
     <section v-if="!activeInstance" class="panel">
       <StatePanel kind="empty" :title="t('dashboard.noInstanceTitle')" :message="t('dashboard.noInstanceMessage')" />
@@ -575,6 +677,24 @@ onBeforeUnmount(() => {
                 @keyup.enter="applySearch"
               />
             </label>
+            <label class="field">
+              <span>{{ t('executors.filterMode') }}</span>
+              <AppSelect
+                v-model="searchMode"
+                :options="modeSelectOptions"
+                :aria-label="t('executors.filterMode')"
+                @change="applySearch"
+              />
+            </label>
+            <label class="field">
+              <span>{{ t('executors.filterStatus') }}</span>
+              <AppSelect
+                v-model="searchStatus"
+                :options="statusSelectOptions"
+                :aria-label="t('executors.filterStatus')"
+                @change="applySearch"
+              />
+            </label>
             <div class="exec-filters__actions">
               <button class="btn btn--small btn--primary" :disabled="listLoading" @click="applySearch">
                 {{ t('executors.search') }}
@@ -587,10 +707,18 @@ onBeforeUnmount(() => {
 
           <div class="exec-list__meta">
             <span class="muted">{{ t('executors.totalCount', { count: total }) }}</span>
-            <select v-model.number="pageSize" class="select select--compact" @change="onPageSizeChange">
-              <option v-for="size in pageSizeOptions" :key="size" :value="size">{{ size }}</option>
-            </select>
+            <AppSelect
+              v-model="pageSize"
+              :options="pageSizeSelectOptions"
+              compact
+              :aria-label="t('tasks.pageSize')"
+              @change="onPageSizeChange"
+            />
           </div>
+
+          <p v-if="filterLimited" class="notice notice--warn">
+            {{ t('executors.filterScanLimited', { count: FILTER_SCAN_LIMIT }) }}
+          </p>
 
           <div v-if="listError" class="exec-list__state">
             <StatePanel kind="error" :title="t('executors.loadFailed')" :message="listError" />
@@ -600,7 +728,10 @@ onBeforeUnmount(() => {
             <StatePanel kind="loading" :message="t('common.loading')" />
           </div>
           <div v-else-if="rows.length === 0" class="exec-list__state">
-            <StatePanel kind="empty" :title="t('executors.empty')" />
+            <StatePanel
+              kind="empty"
+              :title="appliedAppname || appliedTitle || appliedMode !== 'all' || appliedStatus !== 'all' ? t('executors.emptyFiltered') : t('executors.empty')"
+            />
           </div>
           <div v-else class="exec-items" :class="{ 'exec-items--loading': listLoading }">
             <button
@@ -613,16 +744,27 @@ onBeforeUnmount(() => {
             >
               <div class="exec-item__top">
                 <span class="exec-item__name">{{ rowTitle(row) }}</span>
-                <span :class="recordStatus(row).cls">{{ t(recordStatus(row).key) }}</span>
+                <span :class="recordStatusView(row).cls">{{ t(recordStatusView(row).key) }}</span>
               </div>
-              <div class="exec-item__app mono">{{ row.appname }}</div>
+              <div class="exec-item__app mono">
+                <span>{{ row.appname }}</span>
+                <span class="exec-item__id">#{{ row.id }}</span>
+              </div>
               <div class="exec-item__meta">
-                <span class="exec-tag">
-                  {{ addressTypeOf(row.addressType) === 'manual' ? t('executors.addressTypeManual') : t('executors.addressTypeAuto') }}
+                <span
+                  class="exec-tag"
+                  :class="executorMode(row.addressType) === 'manual' ? 'exec-tag--manual' : 'exec-tag--auto'"
+                >
+                  {{ executorMode(row.addressType) === 'manual' ? t('executors.addressTypeManual') : t('executors.addressTypeAuto') }}
                 </span>
-                <span>{{ rowAddressText(row) }}</span>
-                <span :title="addressTypeOf(row.addressType) === 'manual' ? t('executors.noOnlineVerification') : undefined">
+                <span
+                  class="exec-item__nodes"
+                  :title="executorMode(row.addressType) === 'manual' ? t('executors.noOnlineVerification') : undefined"
+                >
                   {{ t('executors.onlineNodes') }}: {{ rowOnlineText(row) }}
+                </span>
+                <span v-if="executorMode(row.addressType) === 'manual'" class="exec-item__addresses">
+                  {{ rowAddressText(row) }}
                 </span>
                 <span class="exec-time">{{ formatDateTime(row.updateTime) }}</span>
               </div>
@@ -664,6 +806,9 @@ onBeforeUnmount(() => {
                 <p class="mono muted">{{ selectedAppname }} · #{{ selectedId }}</p>
               </div>
               <div class="exec-detail__actions">
+                <button class="btn btn--small" @click="viewAssociatedJobs">
+                  {{ t('executors.detail.viewJobs') }}
+                </button>
                 <button class="btn btn--small" :disabled="!selectedAppname" @click="openCopy">
                   {{ t('executors.copy') }}
                 </button>
@@ -684,7 +829,7 @@ onBeforeUnmount(() => {
             </header>
 
             <div class="exec-detail__body">
-              <p v-if="detailError" class="notice notice--warn">
+              <p v-if="detailError && detail" class="notice notice--warn">
                 {{ detailError }}
                 <button class="link-button notice__action" @click="selectedId !== null && loadDetail(selectedId)">
                   {{ t('common.retry') }}
@@ -692,17 +837,28 @@ onBeforeUnmount(() => {
               </p>
 
               <StatePanel
-                v-if="detailLoading && !detail"
+                v-if="detailError && !detail && !detailLoading"
+                kind="error"
+                :title="t('executors.loadFailed')"
+                :message="detailError"
+              >
+                <button class="btn btn--small" @click="selectedId !== null && loadDetail(selectedId)">
+                  {{ t('common.retry') }}
+                </button>
+              </StatePanel>
+
+              <StatePanel
+                v-else-if="detailLoading && !detail"
                 kind="loading"
                 :message="t('common.loading')"
               />
 
               <template v-else-if="detail">
                 <section class="exec-card">
-                  <h3>{{ t('executors.detail.configured') }}</h3>
-                  <p class="notice" :class="detailIsManual ? 'notice--warn' : 'notice--info'">
-                    {{ detailIsManual ? t('executors.detail.manualHint') : t('executors.detail.autoConfigHint') }}
-                  </p>
+                  <header class="exec-card__head">
+                    <h3>{{ t('executors.detail.basic') }}</h3>
+                    <span class="badge">#{{ detail.id }}</span>
+                  </header>
                   <dl class="exec-kv">
                     <div>
                       <dt>{{ t('executors.name') }}</dt>
@@ -713,6 +869,10 @@ onBeforeUnmount(() => {
                       <dd class="mono">{{ detail.appname }}</dd>
                     </div>
                     <div>
+                      <dt>{{ t('executors.detail.executorId') }}</dt>
+                      <dd class="mono">{{ detail.id }}</dd>
+                    </div>
+                    <div>
                       <dt>{{ t('executors.detail.registration') }}</dt>
                       <dd>
                         <span :class="detailIsManual ? 'status status--muted' : 'status status--success'">
@@ -721,14 +881,10 @@ onBeforeUnmount(() => {
                       </dd>
                     </div>
                     <div>
-                      <dt>{{ t('executors.detail.configured') }}</dt>
+                      <dt>{{ t('executors.detail.accessToken') }}</dt>
                       <dd>
-                        {{ detailIsManual ? t('executors.addressCount', { count: (detail.configured_addresses ?? []).length }) : t('executors.detail.autoConfig') }}
+                        <span :class="tokenStatus.cls">{{ tokenStatus.text }}</span>
                       </dd>
-                    </div>
-                    <div>
-                      <dt>{{ t('executors.addressList') }}</dt>
-                      <dd class="mono">{{ detail.address_list || '—' }}</dd>
                     </div>
                     <div>
                       <dt>{{ t('executors.detail.lastUpdated') }}</dt>
@@ -739,18 +895,60 @@ onBeforeUnmount(() => {
 
                 <section class="exec-card">
                   <header class="exec-card__head">
-                    <h3>{{ detailIsManual ? t('executors.detail.nodeAddresses') : t('executors.detail.onlineMachines') }}</h3>
-                    <span class="badge">{{ detailNodes.length }}</span>
+                    <h3>{{ t('executors.detail.registrationConfig') }}</h3>
+                    <span :class="detailIsManual ? 'exec-tag exec-tag--manual' : 'exec-tag exec-tag--auto'">
+                      {{ detailIsManual ? t('executors.addressTypeManual') : t('executors.addressTypeAuto') }}
+                    </span>
                   </header>
-                  <ul v-if="detailNodes.length > 0" class="exec-node-list">
-                    <li v-for="node in detailNodes" :key="node">
-                      <span class="status-dot" :class="detailIsManual ? '' : 'status-dot--ok'" />
-                      <span class="mono exec-node-list__address">{{ node }}</span>
-                      <span v-if="detailIsManual" class="status status--muted">{{ t('executors.noOnlineVerification') }}</span>
-                      <span v-else class="status status--success">{{ t('executors.statusOnline') }}</span>
-                    </li>
-                  </ul>
-                  <p v-else class="muted">{{ t('executors.detail.noNodes') }}</p>
+                  <p class="notice" :class="detailIsManual ? 'notice--warn' : 'notice--info'">
+                    {{ detailIsManual ? t('executors.detail.manualHint') : t('executors.detail.autoConfigHint') }}
+                  </p>
+                  <template v-if="detailIsManual">
+                    <div class="exec-config-head">
+                      <span class="exec-config-head__label">{{ t('executors.configuredAddresses') }}</span>
+                      <span class="muted">{{ t('executors.addressCount', { count: detailConfiguredAddresses.length }) }}</span>
+                    </div>
+                    <ul v-if="detailConfiguredAddresses.length > 0" class="exec-address-list">
+                      <li v-for="address in detailConfiguredAddresses" :key="address">
+                        <span class="mono exec-address-list__address">{{ address }}</span>
+                        <span class="status status--muted" :title="t('executors.detail.manualAddressNote')">
+                          {{ t('executors.noOnlineVerification') }}
+                        </span>
+                      </li>
+                    </ul>
+                    <p v-else class="muted">{{ t('executors.statusUnconfigured') }}</p>
+                  </template>
+                  <dl v-else class="exec-kv">
+                    <div>
+                      <dt>{{ t('executors.configuredAddresses') }}</dt>
+                      <dd>{{ t('executors.detail.autoAddressEmpty') }}</dd>
+                    </div>
+                    <div>
+                      <dt>{{ t('executors.detail.configured') }}</dt>
+                      <dd>{{ t('executors.detail.autoConfig') }}</dd>
+                    </div>
+                  </dl>
+                </section>
+
+                <section class="exec-card">
+                  <header class="exec-card__head">
+                    <h3>{{ t('executors.detail.registrationNodes') }}</h3>
+                    <span v-if="!detailIsManual" class="badge">{{ detailOnlineNodes.length }}</span>
+                  </header>
+                  <template v-if="detailIsManual">
+                    <p class="notice notice--warn">{{ t('executors.detail.manualNoNodes') }}</p>
+                  </template>
+                  <template v-else>
+                    <p class="exec-card__sub">{{ t('executors.detail.autoRegisteredNodes') }}</p>
+                    <ul v-if="detailOnlineNodes.length > 0" class="exec-node-list">
+                      <li v-for="node in detailOnlineNodes" :key="node">
+                        <span class="status-dot status-dot--ok" />
+                        <span class="mono exec-node-list__address">{{ node }}</span>
+                        <span class="status status--success">{{ t('executors.statusOnline') }}</span>
+                      </li>
+                    </ul>
+                    <p v-else class="muted">{{ t('executors.detail.noNodes') }}</p>
+                  </template>
                 </section>
 
                 <section class="exec-card">

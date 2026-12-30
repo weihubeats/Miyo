@@ -1,13 +1,16 @@
 <script setup lang="ts">
+import AppSelect from '../components/AppSelect.vue'
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import CodeEditor from '../components/CodeEditor.vue'
 import ConfirmDialog from '../components/ConfirmDialog.vue'
 import DiffViewer from '../components/DiffViewer.vue'
 import ManualTriggerDrawer from '../components/ManualTriggerDrawer.vue'
+import PageHeader from '../components/PageHeader.vue'
 import StatePanel from '../components/StatePanel.vue'
 import { t, type MessageKey } from '../i18n'
 import { navigate, setNavigationBlocker, type ViewId } from '../router'
 import { activeInstance, activeInstanceId } from '../stores/instances'
+import { recordAudit } from '../stores/audit'
 import { glueApi, jobApi } from '../services/api'
 import { formatDateTime, jobName } from '../services/display'
 import type { GlueHistoryResult, GlueVersion, JobRecord } from '../types'
@@ -26,6 +29,13 @@ const SCAN_PAGE_SIZE = 100
 const MAX_SCAN_PAGES = 5
 
 type EditorLanguage = 'java' | 'javascript' | 'python' | 'text'
+
+const EDITOR_LANGUAGE_KEYS: Record<EditorLanguage, MessageKey> = {
+  java: 'glue.lang.java',
+  javascript: 'glue.lang.javascript',
+  python: 'glue.lang.python',
+  text: 'glue.lang.text',
+}
 
 const jobs = ref<JobRecord[]>([])
 const jobsLoading = ref(false)
@@ -78,6 +88,13 @@ const typeCounts = computed(() => {
   }
   return counts
 })
+const typeSelectOptions = computed(() => [
+  { value: 'ALL', label: `${t('glue.allTypes')} (${jobs.value.length})` },
+  ...GLUE_TYPES.map((type) => ({
+    value: type,
+    label: `${glueTypeLabel(type)} (${typeCounts.value[type] ?? 0})`,
+  })),
+])
 const filteredJobs = computed(() => {
   if (typeFilter.value === 'ALL') return jobs.value
   return jobs.value.filter((job) => job.glueType === typeFilter.value)
@@ -92,6 +109,13 @@ const editorLanguage = computed<EditorLanguage>(() =>
   languageFor(selectedJob.value?.glueType ?? history.value?.current.glue_type ?? ''),
 )
 const editorReady = computed(() => !!history.value)
+const editorLanguageLabel = computed(() => t(EDITOR_LANGUAGE_KEYS[editorLanguage.value]))
+const saveState = computed<'saved' | 'modified' | 'saving'>(() =>
+  saving.value ? 'saving' : dirty.value ? 'modified' : 'saved',
+)
+const saveStatusLabel = computed(() => t(`glue.status.${saveState.value}` as MessageKey))
+const editorLineCount = computed(() => (source.value ? source.value.split('\n').length : 0))
+const editorCharCount = computed(() => charCount(source.value))
 const saveRemarkValid = computed(() => {
   const count = charCount(saveRemark.value.trim())
   return count >= 4 && count <= 100
@@ -346,12 +370,29 @@ async function confirmSave(): Promise<void> {
   }
   saving.value = true
   saveError.value = ''
+  const instance = activeInstance.value
+  const targetName = jobName(selectedJob.value) || t('glue.unknownJob')
   try {
     await glueApi.save(instanceId, jobId, source.value, saveRemark.value.trim())
+    void recordAudit({
+      instance,
+      action: 'glue.save',
+      targetId: jobId,
+      targetName,
+      result: 'success',
+    })
     showSavePreview.value = false
     await reloadHistory(true)
     showNotice(t('glue.saved'))
   } catch (err) {
+    void recordAudit({
+      instance,
+      action: 'glue.save',
+      targetId: jobId,
+      targetName,
+      result: 'failed',
+      errorMessage: errorMessage(err),
+    })
     saveError.value = errorMessage(err)
   } finally {
     saving.value = false
@@ -382,13 +423,30 @@ async function confirmRollback(): Promise<void> {
   if (rollbackNoChange.value) return
   rollbackBusy.value = true
   rollbackError.value = ''
+  const instance = activeInstance.value
+  const targetName = jobName(selectedJob.value) || t('glue.unknownJob')
   try {
     await glueApi.rollback(instanceId, jobId, target.version.id)
+    void recordAudit({
+      instance,
+      action: 'glue.rollback',
+      targetId: jobId,
+      targetName,
+      result: 'success',
+    })
     historyModal.value = null
     selectedHistoryId.value = 0
     await reloadHistory(true)
     showNotice(t('glue.rollbackDone', { id: target.version.id }))
   } catch (err) {
+    void recordAudit({
+      instance,
+      action: 'glue.rollback',
+      targetId: jobId,
+      targetName,
+      result: 'failed',
+      errorMessage: errorMessage(err),
+    })
     rollbackError.value = errorMessage(err)
   } finally {
     rollbackBusy.value = false
@@ -485,20 +543,16 @@ onBeforeUnmount(() => {
 
 <template>
   <div class="view-stack view-wide glue-view">
-    <header class="panel toolbar">
-      <div>
-        <h2>{{ t('glue.title') }}</h2>
-        <p class="muted">{{ t('glue.subtitle') }}</p>
-      </div>
-      <div class="toolbar__actions">
+    <PageHeader class="toolbar" :title="t('glue.title')" :description="t('glue.subtitle')">
+      <template #actions>
         <span v-if="jobs.length" class="muted">
           {{ t('glue.jobCount', { count: filteredJobs.length, total: jobs.length }) }}
         </span>
         <button class="btn btn--small" :disabled="jobsLoading || !canLoad" @click="loadJobs">
           {{ jobsLoading ? t('common.refreshing') : t('common.refresh') }}
         </button>
-      </div>
-    </header>
+      </template>
+    </PageHeader>
 
     <section v-if="!activeInstance" class="panel">
       <StatePanel kind="empty" :title="t('dashboard.noInstanceTitle')" :message="t('dashboard.noInstanceMessage')" />
@@ -537,14 +591,12 @@ onBeforeUnmount(() => {
             </label>
             <label class="field">
               <span>{{ t('glue.typeFilter') }}</span>
-              <select v-model="typeFilter" class="select" @change="loadJobs">
-                <option value="ALL">
-                  {{ t('glue.allTypes') }} ({{ jobs.length }})
-                </option>
-                <option v-for="type in GLUE_TYPES" :key="type" :value="type">
-                  {{ glueTypeLabel(type) }} ({{ typeCounts[type] ?? 0 }})
-                </option>
-              </select>
+              <AppSelect
+                v-model="typeFilter"
+                :options="typeSelectOptions"
+                :aria-label="t('glue.typeFilter')"
+                @change="loadJobs"
+              />
             </label>
           </div>
           <p v-if="jobsTruncated" class="notice notice--warn">
@@ -603,10 +655,19 @@ onBeforeUnmount(() => {
                   <h3>{{ selectedJob ? displayName(selectedJob) : t('glue.unknownJob') }}</h3>
                   <span class="glue-type-tag">{{ glueTypeLabel(history.current.glue_type) }}</span>
                   <span v-if="dirty" class="glue-dirty">{{ t('glue.unsaved') }}</span>
+                  <span
+                    class="glue-save-state"
+                    :class="{
+                      'glue-save-state--saved': saveState === 'saved',
+                      'glue-save-state--modified': saveState === 'modified',
+                      'glue-save-state--saving': saveState === 'saving',
+                    }"
+                  >
+                    {{ saveStatusLabel }}
+                  </span>
                 </div>
                 <p class="muted">
                   #{{ selectedId }} · {{ t('glue.currentRemark') }} {{ history.current.glue_remark || t('glue.noRemark') }}
-                  · {{ t('glue.updatedAt') }} {{ formatDateTime(history.current.glue_updatetime) }}
                 </p>
               </div>
               <div class="glue-detail-actions">
@@ -621,6 +682,38 @@ onBeforeUnmount(() => {
                 </button>
               </div>
             </header>
+
+            <section class="glue-task-info" :aria-label="t('glue.taskInfo')">
+              <dl class="glue-task-info__grid">
+                <div>
+                  <dt>{{ t('trigger.executorGroup') }}</dt>
+                  <dd class="mono">#{{ selectedJob?.jobGroup ?? '—' }}</dd>
+                </div>
+                <div>
+                  <dt>{{ t('glue.handler') }}</dt>
+                  <dd class="mono">{{ selectedJob?.executorHandler || '—' }}</dd>
+                </div>
+                <div>
+                  <dt>{{ t('glue.updatedAt') }}</dt>
+                  <dd>{{ formatDateTime(history.current.glue_updatetime) }}</dd>
+                </div>
+                <div>
+                  <dt>{{ t('glue.statusLabel') }}</dt>
+                  <dd>
+                    <span
+                      class="glue-save-state"
+                      :class="{
+                        'glue-save-state--saved': saveState === 'saved',
+                        'glue-save-state--modified': saveState === 'modified',
+                        'glue-save-state--saving': saveState === 'saving',
+                      }"
+                    >
+                      {{ saveStatusLabel }}
+                    </span>
+                  </dd>
+                </div>
+              </dl>
+            </section>
 
             <p v-if="notice" class="notice notice--success">{{ notice }}</p>
             <p v-if="detailError" class="notice notice--warn">{{ detailError }}</p>
@@ -652,10 +745,12 @@ onBeforeUnmount(() => {
               <div class="glue-editor-toolbar">
                 <div class="glue-editor-toolbar__meta">
                   <span class="glue-type-tag">{{ glueTypeLabel(history.current.glue_type) }}</span>
-                  <span class="muted">{{ t('glue.editorHint') }}</span>
+                  <span class="glue-editor-pill">{{ t('glue.language') }}: {{ editorLanguageLabel }}</span>
+                  <span class="glue-editor-pill">{{ t('glue.editorStatusLabel') }}: {{ t('glue.editorEditable') }}</span>
+                  <span class="muted glue-editor-toolbar__hint">{{ t('glue.editorHint') }}</span>
                 </div>
                 <div class="glue-editor-toolbar__actions">
-                  <button class="btn btn--small" :disabled="saving" @click="source = baseline">
+                  <button class="btn btn--small" :disabled="saving || !dirty" @click="source = baseline">
                     {{ t('glue.reset') }}
                   </button>
                   <button
@@ -668,13 +763,30 @@ onBeforeUnmount(() => {
                 </div>
               </div>
               <p class="notice notice--warn glue-risk-note">{{ t('glue.saveRisk') }}</p>
-              <div class="glue-editor-wrap">
-                <CodeEditor
-                  v-if="editorReady"
-                  v-model="source"
-                  :language="editorLanguage"
-                  :placeholder-text="t('glue.editorPlaceholder')"
-                />
+              <div class="glue-editor-shell">
+                <div class="glue-editor-wrap">
+                  <CodeEditor
+                    v-if="editorReady"
+                    v-model="source"
+                    :language="editorLanguage"
+                    :placeholder-text="t('glue.editorPlaceholder')"
+                  />
+                </div>
+                <footer class="glue-editor-statusbar">
+                  <span class="glue-editor-statusbar__item">{{ editorLanguageLabel }}</span>
+                  <span class="glue-editor-statusbar__item">{{ t('glue.lineCount', { count: editorLineCount }) }}</span>
+                  <span class="glue-editor-statusbar__item">{{ t('glue.charCount', { count: editorCharCount }) }}</span>
+                  <span class="glue-editor-statusbar__spacer"></span>
+                  <span
+                    class="glue-editor-statusbar__save"
+                    :class="{
+                      'glue-editor-statusbar__save--modified': saveState === 'modified',
+                      'glue-editor-statusbar__save--saving': saveState === 'saving',
+                    }"
+                  >
+                    {{ t('glue.statusLabel') }}: {{ saveStatusLabel }}
+                  </span>
+                </footer>
               </div>
             </div>
 
@@ -682,6 +794,10 @@ onBeforeUnmount(() => {
               <p class="notice notice--info">{{ t('glue.historyNotice') }}</p>
               <div class="glue-history-layout">
                 <aside class="glue-history-list">
+                  <div class="glue-history-list__head">
+                    <span>{{ t('glue.tab.history') }}</span>
+                    <span class="muted">{{ history.versions.length }}</span>
+                  </div>
                   <button
                     type="button"
                     class="glue-version-card"
@@ -713,7 +829,7 @@ onBeforeUnmount(() => {
                     <span class="glue-version-card__head">
                       <strong>{{ t('glue.versionId', { id: version.id }) }}</strong>
                       <span class="glue-version-card__time">
-                        {{ version.add_time || t('glue.timeUnavailable') }}
+                        {{ t('glue.savedAt') }} {{ version.add_time || t('glue.timeUnavailable') }}
                       </span>
                     </span>
                     <span class="glue-version-card__remark">
@@ -756,6 +872,12 @@ onBeforeUnmount(() => {
                         {{ t('glue.rollback') }}
                       </button>
                     </div>
+                  </div>
+                  <div class="glue-history-editor-bar">
+                    <span class="glue-type-tag">{{ glueTypeLabel(history.current.glue_type) }}</span>
+                    <span class="glue-editor-pill">{{ t('glue.language') }}: {{ editorLanguageLabel }}</span>
+                    <span class="glue-editor-pill">{{ t('glue.editorStatusLabel') }}: {{ t('glue.editorReadonly') }}</span>
+                    <span class="muted">{{ t('glue.historyEditorHint') }}</span>
                   </div>
                   <div class="glue-history-editor">
                     <CodeEditor

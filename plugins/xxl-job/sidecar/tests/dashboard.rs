@@ -229,6 +229,8 @@ async fn setup(scenario: Scenario) -> (InstanceManager, String, Arc<Mutex<Vec<Re
             https: Some(HttpsConfig::default()),
             is_default: None,
             is_production: None,
+        
+            environment: None,
         })
         .await
         .unwrap();

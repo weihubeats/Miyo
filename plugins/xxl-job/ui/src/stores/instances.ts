@@ -1,5 +1,6 @@
 import { computed, reactive, ref } from 'vue'
 import { adminApi } from '../services/admin'
+import { recordAudit } from './audit'
 import type {
   AdminInstanceView,
   AdminSaveParams,
@@ -14,6 +15,11 @@ export const activeInstanceId = ref<string | null>(null)
 export const instancesLoading = ref(false)
 export const instancesError = ref('')
 export const instanceNotice = ref('')
+export const testConnectionError = ref('')
+
+export function dismissInstanceNotice(): void {
+  instanceNotice.value = ''
+}
 export const instanceBusy = reactive<{ value: string }>({ value: '' })
 
 export const activeInstance = computed(
@@ -59,13 +65,35 @@ export async function selectInstance(instanceId: string): Promise<void> {
 export async function saveInstance(params: AdminSaveParams): Promise<AdminInstanceView | null> {
   instanceBusy.value = 'save'
   instanceNotice.value = ''
+  const action = params.instance_id ? 'instance.update' : 'instance.create'
+  const fallback = {
+    instance_id: params.instance_id ?? '',
+    name: params.name,
+    base_url: params.base_url,
+    is_production: params.is_production ?? false,
+  }
   try {
     const data = await adminApi.save(params)
     instanceNotice.value = params.instance_id ? '实例已更新' : '实例已创建'
+    void recordAudit({
+      instance: data.instance,
+      action,
+      targetId: data.instance.instance_id,
+      targetName: data.instance.name,
+      result: 'success',
+    })
     await loadInstances()
     activeInstanceId.value = data.instance.instance_id
     return data.instance
   } catch (err) {
+    void recordAudit({
+      instance: fallback,
+      action,
+      targetId: params.instance_id ?? '',
+      targetName: params.name,
+      result: 'failed',
+      errorMessage: errorText(err),
+    })
     instanceNotice.value = errorText(err)
     throw err
   } finally {
@@ -76,12 +104,30 @@ export async function saveInstance(params: AdminSaveParams): Promise<AdminInstan
 export async function duplicateInstance(instanceId: string): Promise<void> {
   instanceBusy.value = 'duplicate'
   instanceNotice.value = ''
+  const source = instances.value.find((item) => item.instance_id === instanceId)
   try {
     const data = await adminApi.duplicate(instanceId)
     instanceNotice.value = `已复制为「${data.instance.name}」`
+    void recordAudit({
+      instance: data.instance,
+      action: 'instance.create',
+      targetId: data.instance.instance_id,
+      targetName: data.instance.name,
+      result: 'success',
+    })
     await loadInstances()
     activeInstanceId.value = data.instance.instance_id
   } catch (err) {
+    if (source) {
+      void recordAudit({
+        instance: source,
+        action: 'instance.create',
+        targetId: '',
+        targetName: source.name,
+        result: 'failed',
+        errorMessage: errorText(err),
+      })
+    }
     instanceNotice.value = errorText(err)
   } finally {
     instanceBusy.value = ''
@@ -91,15 +137,36 @@ export async function duplicateInstance(instanceId: string): Promise<void> {
 export async function deleteInstance(instanceId: string): Promise<boolean> {
   instanceBusy.value = 'delete'
   instanceNotice.value = ''
+  const existing = instances.value.find((item) => item.instance_id === instanceId) ?? {
+    instance_id: instanceId,
+    name: instanceId,
+    base_url: '',
+    is_production: false,
+  }
   try {
     const data = await adminApi.remove(instanceId)
     instanceNotice.value = data.session_released
       ? '实例已删除，内存会话已清理'
       : '实例已删除'
+    void recordAudit({
+      instance: existing,
+      action: 'instance.delete',
+      targetId: instanceId,
+      targetName: existing.name,
+      result: 'success',
+    })
     if (activeInstanceId.value === instanceId) activeInstanceId.value = null
     await loadInstances()
     return true
   } catch (err) {
+    void recordAudit({
+      instance: existing,
+      action: 'instance.delete',
+      targetId: instanceId,
+      targetName: existing.name,
+      result: 'failed',
+      errorMessage: errorText(err),
+    })
     instanceNotice.value = errorText(err)
     return false
   } finally {
@@ -123,13 +190,11 @@ export async function setDefaultInstance(instanceId: string): Promise<void> {
 
 export async function testConnection(params: AdminTestParams): Promise<AdminTestData | null> {
   instanceBusy.value = 'test'
-  instanceNotice.value = ''
+  testConnectionError.value = ''
   try {
-    const data = await adminApi.test(params)
-    instanceNotice.value = `测试连接成功（认证方式：${data.auth_type === 'sso' ? 'xxl-sso' : '旧版登录'}）`
-    return data
+    return await adminApi.test(params)
   } catch (err) {
-    instanceNotice.value = errorText(err)
+    testConnectionError.value = errorText(err)
     return null
   } finally {
     instanceBusy.value = ''
@@ -165,20 +230,27 @@ export async function logoutInstance(instanceId: string): Promise<void> {
   }
 }
 
+let statusRequestSeq = 0
+
 export async function refreshStatus(instanceId: string): Promise<SessionStatusData | null> {
+  const seq = ++statusRequestSeq
   try {
     const data = await adminApi.status(instanceId)
+    if (seq !== statusRequestSeq || activeInstanceId.value !== instanceId) return data
     instanceNotice.value = data.session_expired
       ? data.last_error ?? '会话已过期，请重新登录'
       : data.authenticated
-        ? '会话有效'
+        ? ''
         : data.state === 'error'
           ? data.last_error ?? '查询会话状态失败'
           : ''
     await loadInstances()
-    instancesError.value = ''
+    if (seq === statusRequestSeq && activeInstanceId.value === instanceId) {
+      instancesError.value = ''
+    }
     return data
   } catch (err) {
+    if (seq !== statusRequestSeq || activeInstanceId.value !== instanceId) return null
     instancesError.value = errorText(err)
     return null
   }

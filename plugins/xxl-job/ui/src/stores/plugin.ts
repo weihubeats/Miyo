@@ -8,6 +8,7 @@ import {
 } from '../services/sidecar'
 import type { StorageKeysData, StorageGetData } from '../types'
 import { loadSettings } from './settings'
+import { loadAuditRecords } from './audit'
 
 export const storageKeys = reactive<string[]>([])
 export const storageDraftKey = reactive({ value: 'xxl.ui.prefs' })
@@ -35,6 +36,7 @@ export const sidecarPhaseLabel = computed(() => {
 export async function bootPlugin(): Promise<void> {
   await startSidecarMonitor()
   await loadSettings()
+  await loadAuditRecords()
   await loadStorageKeys()
 }
 

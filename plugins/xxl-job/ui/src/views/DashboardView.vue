@@ -1,12 +1,14 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import AppIcon from '../components/AppIcon.vue'
 import TrendChart from '../components/TrendChart.vue'
 import SuccessRateChart from '../components/SuccessRateChart.vue'
 import LogDetailDrawer from '../components/LogDetailDrawer.vue'
+import PageHeader from '../components/PageHeader.vue'
 import StatePanel from '../components/StatePanel.vue'
-import { t } from '../i18n'
+import { t, type MessageKey } from '../i18n'
 import { navigate } from '../router'
-import { activeInstance, activeInstanceId, instances, instancesLoading, loginInstance, selectInstance } from '../stores/instances'
+import { activeInstance, activeInstanceId, instances, instancesLoading, loginInstance } from '../stores/instances'
 import {
   dashboardState,
   loadDashboard,
@@ -19,11 +21,10 @@ import {
 import { settings } from '../stores/settings'
 import type { DashboardLogRecord, LogRecord } from '../types'
 import {
-  dashboardRecordStatusText,
   formatDateTime,
   formatNumber,
-  statusClass,
 } from '../services/display'
+import { formatUptime } from '../services/format'
 
 interface MetricCard {
   key: string
@@ -39,7 +40,6 @@ const loginBusy = ref(false)
 const loginError = ref('')
 const detailRecord = ref<LogRecord | null>(null)
 
-const instanceOptions = computed(() => instances.value)
 const needsLogin = computed(
   () =>
     !!activeInstance.value &&
@@ -47,21 +47,6 @@ const needsLogin = computed(
     (!activeInstance.value.authenticated ||
       ['SESSION_EXPIRED', 'AUTH_FAILED'].includes(dashboardState.errorCode)),
 )
-const connectionTone = computed(() => {
-  const instance = activeInstance.value
-  if (!instance) return 'muted'
-  if (instance.session_expired || instance.state === 'error') return 'bad'
-  if (instance.state === 'authenticated') return 'ok'
-  return 'warn'
-})
-const connectionText = computed(() => {
-  const instance = activeInstance.value
-  if (!instance) return t('connection.unavailable')
-  if (instance.session_expired) return t('connection.expired')
-  if (instance.state === 'authenticated') return t('connection.authenticated')
-  if (instance.state === 'error') return t('connection.error')
-  return t('connection.loggedOut')
-})
 const updatedText = computed(() =>
   dashboardState.lastUpdatedAt
     ? t('dashboard.updatedAt', { time: formatDateTime(dashboardState.lastUpdatedAt) })
@@ -74,6 +59,30 @@ const autoRefreshText = computed(() =>
       })
     : t('dashboard.autoRefreshOff'),
 )
+
+const authText = computed(() => {
+  const instance = activeInstance.value
+  if (!instance) return t('connection.unavailable')
+  if (instance.session_expired) return t('connection.expired')
+  if (instance.state === 'authenticated' || instance.authenticated) return t('connection.authenticated')
+  if (instance.state === 'error') return t('connection.error')
+  return t('connection.loggedOut')
+})
+
+const authBadgeClass = computed(() => {
+  const instance = activeInstance.value
+  if (!instance) return 'badge--idle'
+  if (instance.session_expired) return 'badge--starting'
+  if (instance.state === 'authenticated' || instance.authenticated) return 'badge--running'
+  if (instance.state === 'error') return 'badge--error'
+  return 'badge--idle'
+})
+
+const rangeOptions: Array<{ value: number; key: MessageKey }> = [
+  { value: 1, key: 'dashboard.range.1d' },
+  { value: 7, key: 'dashboard.range.7d' },
+  { value: 14, key: 'dashboard.range.14d' },
+]
 
 const metricCards = computed<MetricCard[]>(() => {
   const data = dashboardState.data
@@ -191,8 +200,6 @@ const warningMessages = computed(() => {
 })
 
 const recentRecords = computed(() => dashboardState.data?.recent_records ?? [])
-const recentFailures = computed(() => dashboardState.data?.recent_failures ?? [])
-const recentExecutions = computed(() => dashboardState.data?.recent_executions ?? [])
 const failureRanking = computed(() => dashboardState.data?.failure_ranking ?? [])
 const maxFailure = computed(() =>
   Math.max(1, ...failureRanking.value.map((row) => row.failure_count)),
@@ -209,17 +216,46 @@ function maybeLoad(): void {
   }
 }
 
-async function onInstanceChange(event: Event): Promise<void> {
-  const value = (event.target as HTMLSelectElement).value
-  if (!value) return
-  loginError.value = ''
-  await selectInstance(value)
-}
-
 async function refresh(): Promise<void> {
   const id = activeInstanceId.value
   if (!id) return
   await loadDashboard(id, { keepData: true })
+}
+
+async function setRange(days: number): Promise<void> {
+  const id = activeInstanceId.value
+  if (!id || dashboardState.days === days || dashboardState.loading) return
+  await loadDashboard(id, { days })
+}
+
+function durationText(record: DashboardLogRecord): string {
+  if (record.handle_code === 0 || !record.trigger_time || !record.handle_time) return '—'
+  const start = Date.parse(record.trigger_time.replace(' ', 'T'))
+  const end = Date.parse(record.handle_time.replace(' ', 'T'))
+  if (!Number.isFinite(start) || !Number.isFinite(end) || end < start) return '—'
+  return formatUptime(end - start)
+}
+
+function triggerResultText(record: DashboardLogRecord): string {
+  return record.trigger_code === 200
+    ? t('dashboard.recent.triggerSuccess')
+    : t('dashboard.recent.triggerFailed')
+}
+
+function triggerResultClass(record: DashboardLogRecord): string {
+  return record.trigger_code === 200 ? 'badge--running' : 'badge--error'
+}
+
+function handleResultText(record: DashboardLogRecord): string {
+  if (record.handle_code === 0) return t('dashboard.recent.running')
+  if (record.handle_code === 200) return t('dashboard.recent.success')
+  return t('dashboard.recent.failed')
+}
+
+function handleResultClass(record: DashboardLogRecord): string {
+  if (record.handle_code === 0) return 'badge--starting'
+  if (record.handle_code === 200) return 'badge--running'
+  return 'badge--error'
 }
 
 async function onLogin(): Promise<void> {
@@ -270,6 +306,10 @@ function openFailureLogs(jobId?: number): void {
   else navigate('logs', { status: 2 })
 }
 
+function openDiagnosis(jobId: number): void {
+  navigate('diagnosis', { jobId })
+}
+
 watch(activeInstanceId, (id) => {
   loginError.value = ''
   resetDashboard()
@@ -300,46 +340,39 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <div class="dashboard">
-    <header class="dash-toolbar panel">
-      <div class="dash-toolbar__main">
-        <div>
-          <h2>{{ t('dashboard.title') }}</h2>
-          <p class="muted">{{ t('dashboard.subtitle') }}</p>
-        </div>
-        <label class="instance-picker">
-          <span class="muted">{{ t('dashboard.instance') }}</span>
-          <select
-            class="select"
-            :value="activeInstanceId ?? ''"
-            :disabled="instanceOptions.length === 0"
-            @change="onInstanceChange"
-          >
-            <option v-if="instanceOptions.length === 0" value="">—</option>
-            <option v-for="instance in instanceOptions" :key="instance.instance_id" :value="instance.instance_id">
-              {{ instance.name }}
-            </option>
-          </select>
-        </label>
-        <span class="conn-pill" :class="`conn-pill--${connectionTone}`">
-          <i class="status-dot" />{{ connectionText }}
-        </span>
-      </div>
-      <div class="dash-toolbar__actions">
-        <span class="muted dash-updated">{{ updatedText }}</span>
-        <span class="muted dash-auto">{{ autoRefreshText }}</span>
+  <div class="dashboard dash-workbench">
+    <PageHeader class="dashboard-header" :title="t('dashboard.title')" :description="t('dashboard.subtitle')">
+      <template #actions>
         <button
           class="btn btn--small"
           :disabled="!activeInstance || dashboardState.loading"
           @click="refresh"
         >
+          <AppIcon name="refresh" :size="14" />
           {{ dashboardState.loading ? t('common.refreshing') : t('dashboard.refresh') }}
         </button>
         <button class="btn btn--small" @click="navigate('settings')">
+          <AppIcon name="settings" :size="14" />
           {{ t('common.settings') }}
         </button>
-      </div>
-    </header>
+      </template>
+      <template #meta>
+        <div class="dash-context">
+          <div class="dash-context__item dash-context__item--instance">
+            <span class="dash-context__label">{{ t('dashboard.context.instance') }}</span>
+            <strong :title="activeInstance?.name">{{ activeInstance?.name ?? '—' }}</strong>
+          </div>
+          <div class="dash-context__item">
+            <span class="dash-context__label">{{ t('dashboard.context.auth') }}</span>
+            <span class="badge" :class="authBadgeClass">
+              <i class="status-dot" />{{ authText }}
+            </span>
+          </div>
+          <span class="dash-meta-pill">{{ updatedText }}</span>
+          <span class="dash-meta-pill">{{ autoRefreshText }}</span>
+        </div>
+      </template>
+    </PageHeader>
 
     <section v-if="instancesLoading && instances.length === 0" class="panel">
       <StatePanel kind="loading" :message="t('common.loading')" />
@@ -397,257 +430,219 @@ onBeforeUnmount(() => {
         {{ warningMessages.join(' · ') }}
       </section>
 
-      <section v-if="dashboardState.loading && !dashboardState.data" class="metric-grid">
-        <div v-for="n in 8" :key="n" class="metric-card metric-skeleton">
-          <span class="skeleton-line skeleton-line--sm" />
-          <span class="skeleton-line skeleton-line--lg" />
-          <span class="skeleton-line skeleton-line--sm" />
+      <section v-if="dashboardState.loading && !dashboardState.data" class="panel">
+        <StatePanel kind="loading" :message="t('dashboard.loading')" />
+        <div class="dash-skeleton-grid">
+          <span v-for="n in 8" :key="n" class="skeleton-line skeleton-line--block dash-skeleton-cell" />
         </div>
       </section>
 
-      <section v-else-if="dashboardState.data" class="metric-grid">
-        <component
-          :is="metric.action ? 'button' : 'div'"
-          v-for="metric in metricCards"
-          :key="metric.key"
-          class="metric-card"
-          :class="[
-            `metric-card--${metric.tone}`,
-            { 'metric-card--action': !!metric.action },
-          ]"
-          :title="metric.title"
-          @click="metric.action?.()"
-        >
-          <span class="metric-label">{{ metric.label }}</span>
-          <span class="metric-value">{{ metric.value }}</span>
-          <span class="metric-sub">{{ metric.sub }}</span>
-        </component>
-      </section>
-
-      <section v-if="dashboardState.loading && !dashboardState.data" class="dash-mid">
-        <div class="dash-mid__left">
-          <div class="panel skeleton-panel">
-            <span class="skeleton-line skeleton-line--sm" />
-            <span class="skeleton-line skeleton-line--block" />
-          </div>
-          <div class="panel skeleton-panel">
-            <span class="skeleton-line skeleton-line--sm" />
-            <span class="skeleton-line skeleton-line--block" />
-          </div>
-        </div>
-        <div class="dash-mid__right">
-          <div class="panel skeleton-panel">
-            <span class="skeleton-line skeleton-line--sm" />
-            <span class="skeleton-line skeleton-line--block" />
-          </div>
-          <div class="panel skeleton-panel">
-            <span class="skeleton-line skeleton-line--sm" />
-            <span class="skeleton-line skeleton-line--block" />
-          </div>
+      <section v-else-if="dashboardState.data" class="panel dash-metrics-panel">
+        <div class="metric-grid dash-metrics-grid">
+          <component
+            :is="metric.action ? 'button' : 'div'"
+            v-for="metric in metricCards"
+            :key="metric.key"
+            class="metric-card"
+            :class="[
+              `metric-card--${metric.tone}`,
+              {
+                'metric-card--action': !!metric.action,
+                'metric-card--failure': metric.key === 'todayFailure',
+              },
+            ]"
+            :title="metric.title"
+            @click="metric.action?.()"
+          >
+            <span class="metric-label">{{ metric.label }}</span>
+            <span class="metric-value">{{ metric.value }}</span>
+            <span class="metric-sub">{{ metric.sub }}</span>
+          </component>
         </div>
       </section>
 
-      <section v-if="dashboardState.data" class="dash-mid">
-        <div class="dash-mid__left">
-          <div class="panel chart-panel">
-            <div class="panel__head panel__head--tight">
-              <div>
-                <h2>{{ t('dashboard.trend.title') }}</h2>
-                <p class="muted">{{ t('dashboard.trend.subtitle', { days: 7 }) }}</p>
-              </div>
+      <section v-if="dashboardState.data" class="dash-analytics-grid">
+        <div class="panel chart-panel dash-trend-panel">
+          <div class="panel__head panel__head--tight dash-panel-head">
+            <div>
+              <h2>{{ t('dashboard.trend.title') }}</h2>
+              <p class="muted">{{ t('dashboard.trend.subtitle', { days: dashboardState.days }) }}</p>
             </div>
-            <TrendChart
-              :points="dashboardState.data.trends"
-              :unsupported="!dashboardState.data.logs_supported"
-            />
-          </div>
-          <div class="panel chart-panel">
-            <div class="panel__head panel__head--tight">
-              <div>
-                <h2>{{ t('dashboard.successRate.title') }}</h2>
-                <p class="muted">{{ t('dashboard.successRate.subtitle') }}</p>
-              </div>
+            <div class="dash-range-switch" role="group" :aria-label="t('dashboard.range.label')">
+              <span class="dash-range-switch__label">{{ t('dashboard.range.label') }}</span>
+              <button
+                v-for="option in rangeOptions"
+                :key="option.value"
+                type="button"
+                class="dash-range-btn"
+                :class="{ 'dash-range-btn--active': dashboardState.days === option.value }"
+                :disabled="dashboardState.loading"
+                @click="setRange(option.value)"
+              >
+                {{ t(option.key) }}
+              </button>
             </div>
-            <SuccessRateChart
-              :points="dashboardState.data.trends"
-              :unsupported="!dashboardState.data.logs_supported"
-            />
           </div>
+          <TrendChart
+            :points="dashboardState.data.trends"
+            :unsupported="!dashboardState.data.logs_supported"
+          />
         </div>
 
-        <div class="dash-mid__right">
-          <div class="panel list-panel">
-            <div class="panel__head panel__head--tight">
-              <div>
-                <h2>{{ t('dashboard.executors.title') }}</h2>
-                <p class="muted">{{ executorOnlineText }}</p>
-              </div>
+        <div class="panel chart-panel dash-rate-panel">
+          <div class="panel__head panel__head--tight dash-panel-head">
+            <div>
+              <h2>{{ t('dashboard.successRate.title') }}</h2>
+              <p class="muted">{{ t('dashboard.successRate.subtitle') }}</p>
             </div>
-            <div v-if="dashboardState.data.executors.length === 0" class="chart-empty">
-              {{ t('dashboard.executors.empty') }}
-            </div>
-            <ul v-else class="executor-list">
-              <li v-for="executor in dashboardState.data.executors" :key="executor.id">
-                <span class="status-dot" :class="executor.online ? 'status-dot--ok' : 'status-dot--bad'" />
-                <div class="executor-list__main">
-                  <strong>{{ executor.title || executor.appname || `#${executor.id}` }}</strong>
-                  <span class="muted">{{ executor.appname }}</span>
-                </div>
-                <span class="executor-list__nodes">
-                  {{ t('dashboard.executors.nodes', { count: executor.online_nodes }) }}
-                </span>
-              </li>
-            </ul>
           </div>
-
-          <div class="panel list-panel">
-            <div class="panel__head panel__head--tight">
-              <div>
-                <h2>{{ t('dashboard.failureRank.title') }}</h2>
-                <p class="muted">
-                  {{
-                    t('dashboard.failureRank.subtitle', {
-                      basis: t('dashboard.failureRank.basis', {
-                        count: dashboardState.data.failure_sample_limit,
-                      }),
-                    })
-                  }}
-                </p>
-              </div>
-            </div>
-            <div v-if="failureRanking.length === 0" class="chart-empty">
-              {{ t('dashboard.failureRank.empty') }}
-            </div>
-            <ul v-else class="rank-list">
-              <li v-for="(row, index) in failureRanking" :key="row.job_id">
-                <button class="rank-row" @click="openFailureLogs(row.job_id)">
-                  <span class="rank-index">{{ index + 1 }}</span>
-                  <span class="rank-main">
-                    <span class="rank-name">
-                      {{ row.job_name || t('dashboard.failureRank.unknownJob', { id: row.job_id }) }}
-                    </span>
-                    <span class="rank-bar-track">
-                      <span
-                        class="rank-bar-fill"
-                        :style="{ width: rankWidth(row.failure_count) }"
-                      />
-                    </span>
-                  </span>
-                  <span class="rank-count">
-                    {{ t('dashboard.failureRank.failures', { count: row.failure_count }) }}
-                  </span>
-                </button>
-              </li>
-            </ul>
-          </div>
+          <SuccessRateChart
+            :points="dashboardState.data.trends"
+            :unsupported="!dashboardState.data.logs_supported"
+          />
         </div>
       </section>
 
-      <section v-if="dashboardState.data" class="dash-bottom">
-        <div class="panel table-panel">
+      <section v-if="dashboardState.data" class="dash-operations-grid">
+        <div class="panel list-panel dash-executor-panel">
           <div class="panel__head panel__head--tight">
             <div>
-              <h2>{{ t('dashboard.recent.title') }}</h2>
-              <p class="muted">
-                {{ t('dashboard.recent.subtitle', { count: recentRecords.length }) }}
-              </p>
+              <h2>{{ t('dashboard.executors.title') }}</h2>
+              <p class="muted">{{ executorOnlineText }}</p>
             </div>
-            <button class="link-button" @click="navigate('logs')">{{ t('dashboard.recent.viewAll') }}</button>
           </div>
-          <div v-if="recentRecords.length === 0" class="chart-empty">
-            {{ t('dashboard.recent.empty') }}
+          <div v-if="dashboardState.data.executors.length === 0" class="chart-empty">
+            {{ t('dashboard.executors.empty') }}
           </div>
-          <div v-else class="table-scroll">
-            <table class="data-table">
-              <thead>
-                <tr>
-                  <th>{{ t('dashboard.recent.job') }}</th>
-                  <th>{{ t('dashboard.recent.triggerTime') }}</th>
-                  <th>{{ t('dashboard.recent.status') }}</th>
-                  <th>{{ t('dashboard.recent.executor') }}</th>
-                </tr>
-              </thead>
-              <tbody>
-                <tr
-                  v-for="record in recentRecords"
-                  :key="record.id"
-                  class="clickable-row"
-                  tabindex="0"
-                  @click="openDetail(record)"
-                  @keydown.enter="openDetail(record)"
-                >
-                  <td>
-                    <span class="cell-main">
-                      {{ record.job_name || t('dashboard.recent.noJobName') }}
-                    </span>
-                  </td>
-                  <td class="mono">{{ formatDateTime(record.trigger_time) }}</td>
-                  <td>
-                    <span :class="statusClass(record.handle_code)">
-                      {{ dashboardRecordStatusText(record, t) }}
-                    </span>
-                  </td>
-                  <td class="mono cell-ellipsis" :title="record.executor_address">
-                    {{ record.executor_address || '—' }}
-                  </td>
-                </tr>
-              </tbody>
-            </table>
-          </div>
+          <ul v-else class="executor-list dash-executor-list">
+            <li v-for="executor in dashboardState.data.executors" :key="executor.id">
+              <span class="dash-executor-icon">
+                <AppIcon name="server" :size="16" />
+              </span>
+              <div class="executor-list__main">
+                <strong>{{ executor.title || executor.appname || `#${executor.id}` }}</strong>
+                <span class="muted mono">{{ executor.appname || `#${executor.id}` }}</span>
+              </div>
+              <div class="dash-executor-meta">
+                <span class="badge" :class="executor.online ? 'badge--running' : 'badge--idle'">
+                  <i class="status-dot" />
+                  {{ executor.online ? t('dashboard.executors.online') : t('dashboard.executors.offline') }}
+                </span>
+                <span class="tag-soft">{{ t('dashboard.executors.nodes', { count: executor.online_nodes }) }}</span>
+              </div>
+            </li>
+          </ul>
         </div>
 
-        <div class="dash-bottom__side">
-          <div class="panel list-panel">
-            <div class="panel__head panel__head--tight">
-              <div>
-                <h2>{{ t('dashboard.recentFailures.title') }}</h2>
-                <p class="muted">{{ t('dashboard.recentFailures.subtitle') }}</p>
-              </div>
+        <div class="panel list-panel dash-failure-panel">
+          <div class="panel__head panel__head--tight">
+            <div>
+              <h2>{{ t('dashboard.failureRank.title') }}</h2>
+              <p class="muted">
+                {{
+                  t('dashboard.failureRank.subtitle', {
+                    basis: t('dashboard.failureRank.basis', {
+                      count: dashboardState.data.failure_sample_limit,
+                    }),
+                  })
+                }}
+              </p>
             </div>
-            <div v-if="recentFailures.length === 0" class="chart-empty">
-              {{ t('dashboard.recentFailures.empty') }}
-            </div>
-            <ul v-else class="event-list">
-              <li v-for="record in recentFailures" :key="record.id">
-                <button class="event-row" @click="openDetail(record)">
-                  <span class="event-row__title">
-                    {{ record.job_name || t('dashboard.recent.noJobName') }}
-                    <span class="status status--failed">{{ t('dashboard.recent.failed') }}</span>
-                  </span>
-                  <span class="muted">{{ formatDateTime(record.trigger_time) }}</span>
-                  <span class="event-row__msg">
-                    {{ record.handle_msg || record.trigger_msg || t('dashboard.recent.openDetail') }}
-                  </span>
-                </button>
-              </li>
-            </ul>
           </div>
+          <div v-if="failureRanking.length === 0" class="chart-empty">
+            {{ t('dashboard.failureRank.empty') }}
+          </div>
+          <ul v-else class="rank-list dash-rank-list">
+            <li v-for="(row, index) in failureRanking" :key="row.job_id">
+              <div class="rank-row">
+                <span class="rank-index" :class="{ 'rank-index--top': index < 3 }">{{ index + 1 }}</span>
+                <div class="rank-main">
+                  <span class="rank-name">
+                    {{ row.job_name || t('dashboard.failureRank.unknownJob', { id: row.job_id }) }}
+                  </span>
+                  <span class="rank-bar-track">
+                    <span class="rank-bar-fill" :style="{ width: rankWidth(row.failure_count) }" />
+                  </span>
+                </div>
+                <span class="rank-count">
+                  {{ t('dashboard.failureRank.failures', { count: row.failure_count }) }}
+                </span>
+                <div class="dash-rank-actions">
+                  <button class="btn btn--small rank-action" @click="openFailureLogs(row.job_id)">
+                    <AppIcon name="logs" :size="14" />
+                    {{ t('dashboard.failureRank.viewLogs') }}
+                  </button>
+                  <button class="btn btn--small rank-action" @click="openDiagnosis(row.job_id)">
+                    <AppIcon name="shield" :size="14" />
+                    {{ t('dashboard.failureRank.diagnose') }}
+                  </button>
+                </div>
+              </div>
+            </li>
+          </ul>
+        </div>
+      </section>
 
-          <div class="panel list-panel">
-            <div class="panel__head panel__head--tight">
-              <div>
-                <h2>{{ t('dashboard.recentExecutions.title') }}</h2>
-                <p class="muted">{{ t('dashboard.recentExecutions.subtitle') }}</p>
-              </div>
-            </div>
-            <div v-if="recentExecutions.length === 0" class="chart-empty">
-              {{ t('dashboard.recentExecutions.empty') }}
-            </div>
-            <ul v-else class="event-list">
-              <li v-for="record in recentExecutions" :key="record.id">
-                <button class="event-row" @click="openDetail(record)">
-                  <span class="event-row__title">
-                    {{ record.job_name || t('dashboard.recent.noJobName') }}
-                    <span :class="statusClass(record.handle_code)">
-                      {{ dashboardRecordStatusText(record, t) }}
-                    </span>
-                  </span>
-                  <span class="muted">{{ formatDateTime(record.handle_time) }}</span>
-                  <span class="event-row__msg">{{ record.executor_address || '—' }}</span>
-                </button>
-              </li>
-            </ul>
+      <section v-if="dashboardState.data" class="panel table-panel dash-recent-panel">
+        <div class="panel__head panel__head--tight">
+          <div>
+            <h2>{{ t('dashboard.recent.title') }}</h2>
+            <p class="muted">{{ t('dashboard.recent.subtitle', { count: recentRecords.length }) }}</p>
           </div>
+          <button class="link-button" @click="navigate('logs')">{{ t('dashboard.recent.viewAll') }}</button>
+        </div>
+        <div v-if="recentRecords.length === 0" class="chart-empty">
+          {{ t('dashboard.recent.empty') }}
+        </div>
+        <div v-else class="table-scroll dash-recent-scroll">
+          <table class="data-table dash-recent-table">
+            <thead>
+              <tr>
+                <th>{{ t('dashboard.recent.job') }}</th>
+                <th>{{ t('dashboard.recent.executor') }}</th>
+                <th>{{ t('dashboard.recent.triggerTime') }}</th>
+                <th>{{ t('dashboard.recent.duration') }}</th>
+                <th>{{ t('dashboard.recent.triggerResult') }}</th>
+                <th>{{ t('dashboard.recent.handleResult') }}</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr
+                v-for="record in recentRecords"
+                :key="record.id"
+                class="clickable-row"
+                tabindex="0"
+                @click="openDetail(record)"
+                @keydown.enter="openDetail(record)"
+              >
+                <td>
+                  <span class="cell-main">
+                    {{ record.job_name || t('dashboard.recent.noJobName') }}
+                  </span>
+                </td>
+                <td class="dash-recent-executor">
+                  <span class="mono dash-cell-ellipsis" :title="record.executor_address">
+                    {{ record.executor_address || '—' }}
+                  </span>
+                  <span class="muted mono dash-cell-ellipsis" :title="record.executor_handler">
+                    {{ record.executor_handler || '—' }}
+                  </span>
+                </td>
+                <td class="mono">{{ formatDateTime(record.trigger_time) }}</td>
+                <td class="mono">{{ durationText(record) }}</td>
+                <td>
+                  <span class="badge" :class="triggerResultClass(record)">
+                    <i class="status-dot" />{{ triggerResultText(record) }}
+                  </span>
+                </td>
+                <td>
+                  <span class="badge" :class="handleResultClass(record)">
+                    <i class="status-dot" />{{ handleResultText(record) }}
+                  </span>
+                </td>
+              </tr>
+            </tbody>
+          </table>
         </div>
       </section>
     </template>

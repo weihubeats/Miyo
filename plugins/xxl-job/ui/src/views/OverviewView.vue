@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed } from 'vue'
+import PageHeader from '../components/PageHeader.vue'
 import StatePanel from '../components/StatePanel.vue'
 import {
   formatUptime,
@@ -27,17 +28,22 @@ async function onRetry(): Promise<void> {
 
 <template>
   <div class="view-stack">
-    <section class="panel">
-      <div class="panel__head">
-        <div>
-          <h2>Sidecar 状态</h2>
-          <p class="muted">受 Miyo Sidecar Supervisor 托管：握手鉴权、心跳与崩溃自动重启。</p>
-        </div>
+    <PageHeader
+      title="Sidecar 状态"
+      description="受 Miyo Sidecar Supervisor 托管：握手鉴权、心跳与崩溃自动重启。"
+    >
+      <template #actions>
         <span class="badge" :class="`badge--${runtime?.phase ?? 'idle'}`">
           {{ sidecarPhaseLabel }}
         </span>
-      </div>
+        <button class="btn" :disabled="sidecarHealthLoading" @click="reloadHealth">
+          {{ sidecarHealthLoading ? '健康检查中…' : '健康检查' }}
+        </button>
+        <button class="btn" @click="onRetry">重新启动 Sidecar</button>
+      </template>
+    </PageHeader>
 
+    <section class="panel">
       <dl class="meta-grid">
         <div>
           <dt>进程 PID</dt>
@@ -64,12 +70,6 @@ async function onRetry(): Promise<void> {
         Sidecar 当前不可用，可尝试重新启动。
       </p>
 
-      <div class="actions">
-        <button class="btn btn--primary" :disabled="sidecarHealthLoading" @click="reloadHealth">
-          {{ sidecarHealthLoading ? '健康检查中…' : '健康检查' }}
-        </button>
-        <button class="btn" @click="onRetry">重新启动 Sidecar</button>
-      </div>
     </section>
 
     <section class="panel">

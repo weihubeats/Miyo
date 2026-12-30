@@ -1,10 +1,12 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import AppIcon from './AppIcon.vue'
 import ConfirmDialog from './ConfirmDialog.vue'
 import { t } from '../i18n'
 import { jobApi, logApi } from '../services/api'
 import { formatDateTime, rawLogToRecord } from '../services/display'
 import { activeInstance } from '../stores/instances'
+import { recordAudit } from '../stores/audit'
 import type { LogRecord } from '../types'
 
 const props = defineProps<{
@@ -20,6 +22,8 @@ const emit = defineEmits<{
   (event: 'close'): void
   (event: 'changed'): void
   (event: 'open-job', payload: { jobId: number; jobGroup: number }): void
+  (event: 'open-executor', payload: { executorId: number }): void
+  (event: 'open-diagnosis'): void
 }>()
 
 type LogState = 'trigger-failed' | 'running' | 'success' | 'failed'
@@ -75,10 +79,10 @@ const statusLabel = computed(() => {
 })
 const statusCls = computed(() =>
   state.value === 'success'
-    ? 'status status--success'
+    ? 'badge badge--running'
     : state.value === 'running'
-      ? 'status status--running'
-      : 'status status--failed',
+      ? 'badge badge--starting'
+      : 'badge badge--error',
 )
 const jobTitle = computed(() => props.jobName || rec.value?.job_name || `#${rec.value?.job_id ?? ''}`)
 const viewed = computed(() => {
@@ -92,7 +96,15 @@ const matchCount = computed(() => {
   const re = new RegExp(escapeRegExp(term), 'gi')
   return (content.value.match(re) ?? []).length
 })
-const renderedLog = computed(() => renderLog(viewed.value.text, appliedSearch.value.trim()))
+const viewedStartLine = computed(() => {
+  if (!viewed.value.limited) return 1
+  const totalLines = content.value.split('\n').length
+  const shownLines = viewed.value.text.split('\n').length
+  return Math.max(1, totalLines - shownLines + 1)
+})
+const renderedLog = computed(() =>
+  renderLog(viewed.value.text, appliedSearch.value.trim(), viewedStartLine.value),
+)
 const stackText = computed(() => {
   if (!content.value) return rec.value?.handle_msg?.trim() ?? ''
   const lines = content.value.split('\n')
@@ -101,6 +113,10 @@ const stackText = computed(() => {
     return lines.slice(start, Math.min(lines.length, start + 300)).join('\n').trim()
   }
   return isFailed.value ? (rec.value?.handle_msg?.trim() ?? '') : ''
+})
+const loadedLabel = computed(() => {
+  if (!content.value) return t('logDetail.noLog')
+  return t('logDetail.loadedSize', { size: content.value.length.toLocaleString() })
 })
 const liveDuration = computed(() => {
   const r = rec.value
@@ -193,15 +209,16 @@ function highlightLine(line: string, term: string): string {
   return out
 }
 
-function renderLog(text: string, term: string): string {
+function renderLog(text: string, term: string, startLine: number): string {
   if (!text) return ''
   return text
     .split('\n')
-    .map((line) => {
+    .map((line, index) => {
       const cls = ERROR_KEYWORDS.test(line) ? 'log-line log-line--error' : 'log-line'
-      return `<span class="${cls}">${highlightLine(line, term)}</span>`
+      const lineNo = startLine + index
+      return `<span class="${cls}"><span class="log-line__no">${lineNo}</span><span class="log-line__text">${highlightLine(line, term)}</span></span>`
     })
-    .join('\n')
+    .join('')
 }
 
 function showNotice(message: string): void {
@@ -454,9 +471,18 @@ async function confirmAction(): Promise<void> {
   if (!action || !r || actionBusy.value) return
   actionBusy.value = true
   actionError.value = ''
+  const instance = activeInstance.value
+  const targetName = props.jobName || '—'
   try {
     if (action === 'kill') {
       await logApi.kill(props.instanceId, r.id)
+      void recordAudit({
+        instance,
+        action: 'log.kill',
+        targetId: r.id,
+        targetName,
+        result: 'success',
+      })
       showNotice(t('logDetail.killDone'))
       await refreshRecord(true)
     } else {
@@ -466,11 +492,26 @@ async function confirmAction(): Promise<void> {
         r.executor_param ?? '',
         r.executor_address ?? '',
       )
+      void recordAudit({
+        instance,
+        action: 'log.retry',
+        targetId: r.job_id,
+        targetName,
+        result: 'success',
+      })
       showNotice(t('logDetail.retryDone'))
     }
     emit('changed')
     actionDialog.value = null
   } catch (err) {
+    void recordAudit({
+      instance,
+      action: action === 'kill' ? 'log.kill' : 'log.retry',
+      targetId: action === 'kill' ? r.id : r.job_id,
+      targetName,
+      result: 'failed',
+      errorMessage: errorMessage(err),
+    })
     actionError.value = t(action === 'kill' ? 'logDetail.killFailed' : 'logDetail.retryFailed', {
       message: errorMessage(err),
     })
@@ -483,6 +524,11 @@ async function confirmAction(): Promise<void> {
 function openTask(): void {
   const r = rec.value
   if (r) emit('open-job', { jobId: r.job_id, jobGroup: r.job_group })
+}
+
+function openExecutor(): void {
+  const r = rec.value
+  if (r && r.job_group > 0) emit('open-executor', { executorId: r.job_group })
 }
 
 function close(): void {
@@ -525,70 +571,111 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <section v-if="open && rec" class="panel log-detail-workspace">
+  <section v-if="open && rec" class="panel log-detail-workspace log-detail-workspace--modern">
     <header class="log-detail-workspace__head">
       <div class="log-detail-workspace__heading">
-        <button class="btn btn--small" @click="close">{{ t('logDetail.back') }}</button>
-        <div>
+        <button class="btn btn--small" @click="close">
+          <AppIcon name="chevron-left" :size="14" />
+          {{ t('logDetail.back') }}
+        </button>
+        <div class="log-detail-workspace__title-block">
           <div class="log-detail-workspace__title-row">
             <h2>{{ jobTitle }}</h2>
-            <span :class="statusCls">{{ statusLabel }}</span>
+            <span class="badge" :class="statusCls">
+              <i class="status-dot" />{{ statusLabel }}
+            </span>
+            <span class="tag-soft">{{ liveDuration }}</span>
           </div>
-          <p class="muted">
-            {{ t('logDetail.subtitle', { id: rec.id }) }} ·
-            {{ formatDateTime(rec.trigger_time) }}
-          </p>
+          <div class="log-detail-workspace__submeta">
+            <span>{{ t('logDetail.logId') }} <b class="mono">#{{ rec.id }}</b></span>
+            <span>{{ formatDateTime(rec.trigger_time) }}</span>
+            <span>{{ t('logDetail.handler') }} <b class="mono">{{ rec.executor_handler || '—' }}</b></span>
+            <span>{{ t('logDetail.duration') }} <b>{{ liveDuration }}</b></span>
+          </div>
         </div>
       </div>
       <div class="log-detail-workspace__actions">
-        <button v-if="isRunning" class="btn btn--small btn--danger" :disabled="actionBusy" @click="requestKill">
+        <button
+          v-if="isRunning"
+          class="btn btn--small btn--danger"
+          :disabled="actionBusy"
+          :title="t('logDetail.killMessage')"
+          @click="requestKill"
+        >
+          <AppIcon name="x" :size="14" />
           {{ t('logDetail.kill') }}
         </button>
         <button v-if="isFailed" class="btn btn--small" :disabled="actionBusy" @click="requestRetry">
+          <AppIcon name="refresh" :size="14" />
           {{ t('logDetail.retry') }}
         </button>
-        <button class="btn btn--small" @click="openTask">{{ t('logDetail.openTask') }}</button>
+        <button v-if="isFailed" class="btn btn--small" @click="emit('open-diagnosis')">
+          <AppIcon name="shield" :size="14" />
+          {{ t('logDetail.diagnose') }}
+        </button>
+        <button class="btn btn--small" @click="openTask">
+          <AppIcon name="tasks" :size="14" />
+          {{ t('logDetail.openTask') }}
+        </button>
+        <button class="btn btn--small" :disabled="rec.job_group <= 0" @click="openExecutor">
+          <AppIcon name="server" :size="14" />
+          {{ t('logDetail.openExecutor') }}
+        </button>
         <button class="btn btn--small" :disabled="loading" @click="reload">
+          <AppIcon name="refresh" :size="14" />
           {{ loading ? t('logDetail.refreshing') : t('logDetail.refresh') }}
         </button>
       </div>
     </header>
 
-    <p class="muted log-detail-workspace__hint">{{ t('logDetail.actionHint') }}</p>
+    <p class="muted log-detail-workspace__hint">
+      <AppIcon name="shield" :size="14" />
+      {{ t('logDetail.actionHint') }}
+    </p>
     <p v-if="isProduction" class="notice notice--danger" role="alert">{{ t('prod.banner') }}</p>
     <p v-if="notice" class="notice notice--success">{{ notice }}</p>
     <p v-if="actionError" class="notice notice--warn">{{ actionError }}</p>
 
     <div class="log-detail-workspace__body">
       <div class="log-detail-workspace__main">
-        <section class="log-card">
+        <section class="log-card log-viewer-card">
           <header class="log-card__head">
-            <h3>{{ t('logDetail.logContent') }}</h3>
+            <div>
+              <h3>{{ t('logDetail.logContent') }}</h3>
+              <p class="muted log-viewer__caption">
+                {{ loadedLabel }}
+              </p>
+            </div>
             <div class="log-card__tools">
-              <input
-                v-model="searchTerm"
-                class="input log-search"
-                :placeholder="t('logDetail.searchPlaceholder')"
-                @keyup.enter="applySearch"
-              />
+              <label class="log-search-wrap">
+                <AppIcon name="search" :size="14" />
+                <input
+                  v-model="searchTerm"
+                  class="input log-search"
+                  :placeholder="t('logDetail.searchPlaceholder')"
+                  @keyup.enter="applySearch"
+                />
+              </label>
               <button class="btn btn--small" @click="applySearch">{{ t('logDetail.search') }}</button>
               <button v-if="appliedSearch" class="btn btn--small" @click="clearSearch">
                 {{ t('logDetail.clearSearch') }}
               </button>
-              <span v-if="appliedSearch" class="muted">
+              <span v-if="appliedSearch" class="muted log-search-count">
                 {{ matchCount > 0 ? t('logDetail.matches', { count: matchCount }) : t('logDetail.searchNoMatch') }}
               </span>
             </div>
           </header>
 
           <div class="log-viewer__toolbar">
-            <span v-if="loading" class="muted">{{ t('logDetail.loading') }}</span>
-            <button v-if="loading" class="btn btn--small btn--danger" @click="cancelRequest">
-              {{ t('logDetail.cancelRequest') }}
-            </button>
-            <span v-else-if="tracking" class="badge badge--starting">{{ t('logDetail.tracking') }}</span>
-            <span v-else-if="ended" class="muted">{{ t('logDetail.end') }}</span>
-            <span v-else-if="cancelled" class="muted">{{ t('logDetail.cancelled') }}</span>
+            <div class="log-viewer__state">
+              <span v-if="loading" class="muted">{{ t('logDetail.loading') }}</span>
+              <button v-if="loading" class="btn btn--small btn--danger" @click="cancelRequest">
+                {{ t('logDetail.cancelRequest') }}
+              </button>
+              <span v-else-if="tracking" class="badge badge--starting">{{ t('logDetail.tracking') }}</span>
+              <span v-else-if="ended" class="muted">{{ t('logDetail.end') }}</span>
+              <span v-else-if="cancelled" class="muted">{{ t('logDetail.cancelled') }}</span>
+            </div>
             <span class="log-viewer__spacer" />
             <button class="btn btn--small" @click="toggleAutoScroll">
               {{ autoScroll ? t('logDetail.pauseScroll') : t('logDetail.resumeScroll') }}
@@ -640,66 +727,78 @@ onBeforeUnmount(() => {
       </div>
 
       <aside class="log-detail-workspace__side">
-        <section ref="stackBox" class="log-card">
-          <h3>{{ t('logDetail.errorStack') }}</h3>
-          <pre v-if="stackText" class="log-stack">{{ stackText }}</pre>
-          <p v-else class="muted">{{ t('logDetail.noStack') }}</p>
-          <p v-if="stackText && content && isFailed" class="muted log-card__caption">{{ t('logDetail.stackLines') }}</p>
-        </section>
+        <div class="log-side-panel">
+          <section class="log-side-section">
+            <h3><AppIcon name="code" :size="14" />{{ t('logDetail.params') }}</h3>
+            <pre class="log-param">{{ rec.executor_param || '—' }}</pre>
+          </section>
 
-        <section class="log-card">
-          <h3>{{ t('logDetail.title') }}</h3>
-          <dl class="log-meta">
-            <div>
-              <dt>{{ t('logDetail.jobId') }}</dt>
-              <dd class="mono">#{{ rec.job_id }}</dd>
+          <section class="log-side-section">
+            <h3><AppIcon name="logs" :size="14" />{{ t('logDetail.scheduleInfo') }}</h3>
+            <dl class="log-meta">
+              <div>
+                <dt>{{ t('logDetail.jobId') }}</dt>
+                <dd class="mono">#{{ rec.job_id }}</dd>
+              </div>
+              <div>
+                <dt>{{ t('logDetail.logId') }}</dt>
+                <dd class="mono">#{{ rec.id }}</dd>
+              </div>
+              <div>
+                <dt>{{ t('logDetail.executor') }}</dt>
+                <dd>{{ executorName || '—' }}</dd>
+              </div>
+              <div>
+                <dt>{{ t('logDetail.handler') }}</dt>
+                <dd class="mono">{{ rec.executor_handler || '—' }}</dd>
+              </div>
+              <div>
+                <dt>{{ t('logDetail.executionTime') }}</dt>
+                <dd>{{ formatDateTime(rec.trigger_time) }}</dd>
+              </div>
+              <div>
+                <dt>{{ t('logDetail.duration') }}</dt>
+                <dd>{{ liveDuration }}</dd>
+              </div>
+              <div class="log-meta__wide">
+                <dt>{{ t('logDetail.triggerMsg') }}</dt>
+                <dd class="log-meta__pre">{{ rec.trigger_msg || '—' }}</dd>
+              </div>
+              <div class="log-meta__wide">
+                <dt>{{ t('logDetail.handleMsg') }}</dt>
+                <dd class="log-meta__pre">{{ rec.handle_msg || '—' }}</dd>
+              </div>
+            </dl>
+          </section>
+
+          <section class="log-side-section">
+            <h3><AppIcon name="link" :size="14" />{{ t('logDetail.executorAddress') }}</h3>
+            <p class="mono log-side-address">{{ rec.executor_address || '—' }}</p>
+          </section>
+
+          <section class="log-side-section">
+            <h3><AppIcon name="check" :size="14" />{{ t('logDetail.returnCode') }}</h3>
+            <div class="log-code-grid">
+              <div>
+                <span>{{ t('logDetail.triggerCode') }}</span>
+                <strong class="mono">{{ rec.trigger_code }}</strong>
+              </div>
+              <div>
+                <span>{{ t('logDetail.returnCode') }}</span>
+                <strong class="mono">{{ rec.handle_code }}</strong>
+              </div>
             </div>
-            <div>
-              <dt>{{ t('logDetail.logId') }}</dt>
-              <dd class="mono">#{{ rec.id }}</dd>
-            </div>
-            <div>
-              <dt>{{ t('logDetail.executor') }}</dt>
-              <dd>{{ executorName || '—' }}</dd>
-            </div>
-            <div>
-              <dt>{{ t('logDetail.handler') }}</dt>
-              <dd class="mono">{{ rec.executor_handler || '—' }}</dd>
-            </div>
-            <div>
-              <dt>{{ t('logDetail.executionTime') }}</dt>
-              <dd>{{ formatDateTime(rec.trigger_time) }}</dd>
-            </div>
-            <div>
-              <dt>{{ t('logDetail.duration') }}</dt>
-              <dd>{{ liveDuration }}</dd>
-            </div>
-            <div>
-              <dt>{{ t('logDetail.returnCode') }}</dt>
-              <dd class="mono">{{ rec.handle_code }}</dd>
-            </div>
-            <div>
-              <dt>{{ t('logDetail.triggerCode') }}</dt>
-              <dd class="mono">{{ rec.trigger_code }}</dd>
-            </div>
-            <div class="log-meta__wide">
-              <dt>{{ t('logDetail.executorAddress') }}</dt>
-              <dd class="mono">{{ rec.executor_address || '—' }}</dd>
-            </div>
-            <div class="log-meta__wide">
-              <dt>{{ t('logDetail.params') }}</dt>
-              <dd class="mono log-meta__pre">{{ rec.executor_param || '—' }}</dd>
-            </div>
-            <div class="log-meta__wide">
-              <dt>{{ t('logDetail.triggerMsg') }}</dt>
-              <dd class="log-meta__pre">{{ rec.trigger_msg || '—' }}</dd>
-            </div>
-            <div class="log-meta__wide">
-              <dt>{{ t('logDetail.handleMsg') }}</dt>
-              <dd class="log-meta__pre">{{ rec.handle_msg || '—' }}</dd>
-            </div>
-          </dl>
-        </section>
+          </section>
+
+          <section ref="stackBox" class="log-side-section">
+            <h3><AppIcon name="shield" :size="14" />{{ t('logDetail.errorStack') }}</h3>
+            <pre v-if="stackText" class="log-stack">{{ stackText }}</pre>
+            <p v-else class="muted">{{ t('logDetail.noStack') }}</p>
+            <p v-if="stackText && content && isFailed" class="muted log-card__caption">
+              {{ t('logDetail.stackLines') }}
+            </p>
+          </section>
+        </div>
       </aside>
     </div>
 
