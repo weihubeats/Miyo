@@ -22,6 +22,8 @@ const props = defineProps<{
   auth: AuthSpec
   /** 打开即按当前语言自动生成，切语言时自动重新生成（导出弹窗用）。 */
   autoGenerate?: boolean
+  /** 是否脱敏敏感字段（默认开启；导出弹窗跟随全局导出设置）。 */
+  sanitize?: boolean
 }>()
 
 /** 卸载后丢弃异步结果：防止关闭弹窗后仍在写状态 / 弹 Toast。 */
@@ -59,6 +61,7 @@ async function generateCode(): Promise<void> {
       headers: props.headers,
       body: props.body,
       auth: props.auth,
+      sanitize: props.sanitize ?? true,
     })
     if (disposed) return
     generatedCode.value = code

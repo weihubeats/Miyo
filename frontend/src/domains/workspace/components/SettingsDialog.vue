@@ -52,6 +52,7 @@ import SettingsAiTab from '@/domains/agent/components/settings/SettingsAiTab.vue
 import CustomSelect from '@/components/ui/CustomSelect.vue'
 import EnvWorkspace from '@/domains/environment/components/env/EnvWorkspace.vue'
 import { errorText } from '@/utils/errorText'
+import { exportRedactSensitive, setExportRedactSensitive } from '@/utils/exportPrefs'
 
 import type {
   LogFile,
@@ -1040,6 +1041,21 @@ const projectSummary = computed(() => {
                     :model-value="mockBind"
                     :options="MOCK_BIND_OPTIONS"
                     @change="saveMockBind"
+                  />
+                </div>
+              </div>
+
+              <div class="miyo-card p-5">
+                <div class="flex items-center justify-between gap-4">
+                  <div class="max-w-md">
+                    <div class="text-sm font-medium text-ink1">{{ t('settings.exportRedact') }}</div>
+                    <p class="mt-0.5 text-xs text-ink2">{{ t('settings.exportRedactDesc') }}</p>
+                  </div>
+                  <Switch
+                    class="shrink-0"
+                    :model-value="exportRedactSensitive"
+                    :label="t('settings.exportRedact')"
+                    @update:model-value="setExportRedactSensitive"
                   />
                 </div>
               </div>

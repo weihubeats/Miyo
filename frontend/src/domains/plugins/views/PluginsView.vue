@@ -457,12 +457,16 @@ function closeDetail(): void {
     <PageHeader :title="t('plugins.title')">
       <SegmentedControl v-model="tab" :options="tabItems" size="sm" />
       <template #actions>
-        <IconButton
-          name="upload"
-          :size="15"
+        <button
+          class="miyo-btn miyo-btn-sm pg-import-btn"
+          type="button"
           :title="t('plugins.installFromFile')"
+          :aria-label="t('plugins.installFromFile')"
           @click="pickAndInspect('install')"
-        />
+        >
+          <Icon name="file-plus" :size="14" />
+          <span>{{ t('plugins.importPackage') }}</span>
+        </button>
       </template>
     </PageHeader>
 
@@ -588,6 +592,9 @@ function closeDetail(): void {
         />
         <article v-for="item in marketItems" v-else :key="item.entry.id" class="pg-card">
           <div class="pg-card-main pg-card-static">
+            <span class="pg-icon pg-icon--fallback" aria-hidden="true">
+              <Icon name="package" :size="18" />
+            </span>
             <div class="pg-card-text">
               <div class="pg-card-title">
                 <span class="pg-name">{{ item.entry.name }}</span>
@@ -610,6 +617,11 @@ function closeDetail(): void {
                 />
               </div>
               <p class="pg-desc">{{ item.entry.description }}</p>
+              <div class="pg-meta">
+                <span>{{ item.entry.authors.join(', ') || '—' }}</span>
+                <span>·</span>
+                <span>{{ item.entry.permissions.length }} {{ t('plugins.permCount') }}</span>
+              </div>
               <!-- 权限声明：安装前明示（最小知情） -->
               <div class="pg-perms-row">
                 <span
@@ -850,28 +862,41 @@ function closeDetail(): void {
 }
 
 .pg-market-tools {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  margin-bottom: 8px;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 10px 12px;
+  margin-bottom: 4px;
+  padding: 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  background: var(--bg-elevated);
 }
 /* 搜索框：统一 SearchInput，仅保留通栏占位 */
 .pg-market-search {
   width: 100%;
 }
 .pg-market-cats {
+  grid-column: 1 / -1;
   display: flex;
   gap: 6px;
   flex-wrap: wrap;
+  padding-top: 2px;
 }
 .pg-cat-chip {
-  border: 1px solid var(--border);
+  border: 1px solid transparent;
   background: transparent;
   color: var(--text-2);
-  border-radius: var(--radius-md);
-  padding: 3px 10px;
+  border-radius: var(--radius-pill);
+  padding: 5px 12px;
   font-size: var(--fs-xs);
+  line-height: 1.2;
   cursor: pointer;
+  transition: background var(--dur) var(--ease), color var(--dur) var(--ease), border-color var(--dur) var(--ease);
+}
+.pg-cat-chip:hover {
+  background: var(--bg-hover);
+  color: var(--text-1);
 }
 .pg-cat-chip.active {
   background: var(--accent);
@@ -933,6 +958,13 @@ function closeDetail(): void {
   border-radius: var(--radius-md);
   object-fit: contain;
   background: var(--bg-hover);
+}
+.pg-icon--fallback {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: 1px solid var(--border);
+  color: var(--text-3);
 }
 
 .pg-card-text {
@@ -999,11 +1031,16 @@ function closeDetail(): void {
 /* 市场索引信任徽章 */
 .pg-market-trust {
   flex-shrink: 0;
-  padding: 3px 10px;
+  justify-self: end;
+  display: inline-flex;
+  align-items: center;
+  height: 24px;
+  padding: 0 10px;
   border-radius: var(--radius-pill);
   border: 1px solid var(--border);
   font-size: var(--fs-2xxs);
   color: var(--text-3);
+  background: var(--bg-hover);
   cursor: help;
 }
 .pg-market-trust.official {
@@ -1039,8 +1076,10 @@ function closeDetail(): void {
 .pg-perms-row {
   display: flex;
   flex-wrap: wrap;
-  gap: 6px;
-  margin-top: 8px;
+  gap: 5px;
+  margin-top: 10px;
+  padding-top: 9px;
+  border-top: 1px solid var(--border);
 }
 .pg-perm-chip {
   font-size: var(--fs-2xxs);
@@ -1127,4 +1166,12 @@ function closeDetail(): void {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+
+.pg-import-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  white-space: nowrap;
+}
+
 </style>

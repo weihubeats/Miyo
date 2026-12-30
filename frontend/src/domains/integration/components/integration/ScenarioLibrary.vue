@@ -22,6 +22,7 @@ import { useMiyoApi } from '@/composables/useMiyoApi'
 import { useToast } from '@/composables/useToast'
 import { useTauriEvent } from '@/composables/useTauriEvent'
 import { errorText } from '@/utils/errorText'
+import { exportRedactSensitive } from '@/utils/exportPrefs'
 import { buildScenarioExport, parseScenarioImport } from '@/utils/scenarioIO'
 import { formatDateTime } from '@/utils/dateTime'
 import CustomSelect from '@/components/ui/CustomSelect.vue'
@@ -757,6 +758,7 @@ async function onExport(item: ScenarioLibraryItem): Promise<void> {
     const { json, redactedFields } = buildScenarioExport(
       s,
       (id) => workspace.endpoints.find((e) => e.id === id),
+      exportRedactSensitive.value,
     )
     await api.writeTextFile(path, json)
     if (redactedFields.length) {

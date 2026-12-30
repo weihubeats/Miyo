@@ -71,11 +71,12 @@ function endpointUrlTemplate(ep: Endpoint): string {
 export function buildScenarioExport(
   scenario: Scenario,
   endpointOf: (id: string) => Endpoint | undefined,
+  redact = true,
 ): { json: string; redactedFields: string[] } {
   const redactedFields: string[] = []
   const steps = scenario.steps.map((s) => {
     const step = inlineStepFromEndpoint(s, endpointOf(s.endpoint_id ?? ''))
-    if (step.request) {
+    if (redact && step.request) {
       const [spec, masked] = redactSpecForExport(
         step.request.spec as unknown as Record<string, unknown>,
         step.name ?? step.request.url,

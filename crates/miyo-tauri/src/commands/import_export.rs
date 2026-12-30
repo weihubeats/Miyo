@@ -59,13 +59,20 @@ pub async fn read_text_file(path: String) -> CommandResult<String> {
 
 /// 导出项目接口为 OpenAPI 3.0 JSON 文本（含响应示例）。
 #[tauri::command(rename_all = "camelCase")]
-pub async fn export_openapi(state: State<'_, AppState>, project_id: Uuid) -> CommandResult<String> {
+pub async fn export_openapi(
+    state: State<'_, AppState>,
+    project_id: Uuid,
+    redact: Option<bool>,
+) -> CommandResult<String> {
     let project = repo::get_project(&state.db, project_id).await?;
     let mut endpoints = repo::list_endpoints(&state.db, project_id).await?;
-    // 导出脱敏：auth / 敏感头 / body 凭证替换占位符（文档会离开本机）。
-    for ep in &mut endpoints {
-        let mut log = miyo_sync::redact::RedactionLog::default();
-        miyo_sync::redact::redact_request_spec(&mut ep.request, &mut log, &ep.name);
+    // 导出脱敏：auth / 敏感头 / body 凭证替换占位符（文档会离开本机）；
+    // 用户明确关闭开关时直接导出明文。
+    if redact.unwrap_or(true) {
+        for ep in &mut endpoints {
+            let mut log = miyo_sync::redact::RedactionLog::default();
+            miyo_sync::redact::redact_request_spec(&mut ep.request, &mut log, &ep.name);
+        }
     }
 
     // 批量一次查询（去 N+1）。
@@ -202,6 +209,7 @@ pub async fn export_docs(
     project_id: Uuid,
     endpoint_id: Option<Uuid>,
     format: ExportFormat,
+    redact: Option<bool>,
 ) -> CommandResult<ExportedDoc> {
     let project = repo::get_project(&state.db, project_id).await?;
     let mut endpoints: Vec<Endpoint> = repo::list_endpoints(&state.db, project_id)
@@ -218,9 +226,12 @@ pub async fn export_docs(
 
     // 导出脱敏：文档 / 脚本会离开本机，auth / 敏感头 / body 凭证一律占位符；
     // 被脱敏的字段清单随 ExportedDoc 返回（导出预览提示）。
+    let should_redact = redact.unwrap_or(true);
     let mut redacted = miyo_sync::redact::RedactionLog::default();
-    for ep in &mut endpoints {
-        miyo_sync::redact::redact_request_spec(&mut ep.request, &mut redacted, &ep.name);
+    if should_redact {
+        for ep in &mut endpoints {
+            miyo_sync::redact::redact_request_spec(&mut ep.request, &mut redacted, &ep.name);
+        }
     }
     // 批量一次查询（去 N+1）；空列表不上 map，保持原有"无示例不占位"语义。
     let all_ids: Vec<Uuid> = endpoints.iter().map(|e| e.id).collect();
@@ -229,14 +240,16 @@ pub async fn export_docs(
             .await
             .unwrap_or_default();
     examples_by_endpoint.retain(|_, v| !v.is_empty());
-    for examples in examples_by_endpoint.values_mut() {
-        for ex in examples {
-            for (k, v) in ex.headers.iter_mut() {
-                if miyo_sync::redact::is_sensitive_key(k) && !v.is_empty() {
-                    *v = miyo_sync::redact::PLACEHOLDER.to_string();
-                    redacted
-                        .entries
-                        .push(format!("响应示例 {} 的响应头 {}", ex.name, k));
+    if should_redact {
+        for examples in examples_by_endpoint.values_mut() {
+            for ex in examples {
+                for (k, v) in ex.headers.iter_mut() {
+                    if miyo_sync::redact::is_sensitive_key(k) && !v.is_empty() {
+                        *v = miyo_sync::redact::PLACEHOLDER.to_string();
+                        redacted
+                            .entries
+                            .push(format!("响应示例 {} 的响应头 {}", ex.name, k));
+                    }
                 }
             }
         }
@@ -368,6 +381,7 @@ pub async fn export_smoke_docs(
     endpoint_id: Option<Uuid>,
     include_results: bool,
     run_results: Option<HashMap<Uuid, miyo_openapi::smoke::SmokeRunResult>>,
+    redact: Option<bool>,
 ) -> CommandResult<ExportedDoc> {
     let project = repo::get_project(&state.db, project_id).await?;
     let mut endpoints: Vec<Endpoint> = repo::list_endpoints(&state.db, project_id)
@@ -383,9 +397,12 @@ pub async fn export_smoke_docs(
     }
 
     // 导出脱敏（与 export_docs 同口径）。
+    let should_redact = redact.unwrap_or(true);
     let mut redacted = miyo_sync::redact::RedactionLog::default();
-    for ep in &mut endpoints {
-        miyo_sync::redact::redact_request_spec(&mut ep.request, &mut redacted, &ep.name);
+    if should_redact {
+        for ep in &mut endpoints {
+            miyo_sync::redact::redact_request_spec(&mut ep.request, &mut redacted, &ep.name);
+        }
     }
     let mut cases_by_endpoint: HashMap<Uuid, Vec<miyo_core::model::TestCase>> = HashMap::new();
     // 批量一次查询（去 N+1：E 个接口原来 E 次往返）；错误退化为无用例，
@@ -395,7 +412,9 @@ pub async fn export_smoke_docs(
         .await
         .unwrap_or_default()
     {
-        miyo_sync::redact::redact_test_case(&mut case);
+        if should_redact {
+            miyo_sync::redact::redact_test_case(&mut case);
+        }
         cases_by_endpoint
             .entry(case.request_id)
             .or_default()

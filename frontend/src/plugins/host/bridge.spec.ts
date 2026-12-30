@@ -335,6 +335,19 @@ describe('HostRpcBridge 分发', () => {
     expect(invokeMock.mock.calls.length).toBe(before) // 熔断期不经 IPC
   })
 
+  it('命令错误对象保留真实 message，不回执 [object Object]', async () => {
+    invokeMock.mockImplementation((cmd: string) => {
+      if (cmd === 'plugin:miyo|plugin_session_create') return Promise.resolve('tok-err')
+      return Promise.reject({ code: 'INTERNAL', message: 'sidecar 会话已终止' })
+    })
+    const { bridge, outFrames } = makeRealBridge()
+    bridge.handleMessage({ v: RPC_VERSION, type: 'req', id: 'err-obj', method: 'storage.keys' })
+    await vi.waitFor(() => expect(outFrames).toHaveLength(1))
+    const frame = outFrames[0] as { ok: boolean; error: { code: string; message: string } }
+    expect(frame.ok).toBe(false)
+    expect(frame.error.message).toBe('sidecar 会话已终止')
+  })
+
   it('取消：cancel 后真实结果到达不回执；未知 id 静默忽略', async () => {
     // 挂起直到手动放行：保证请求处于在途态
     let release: (v: string[]) => void = () => {}

@@ -144,4 +144,14 @@ describe('scenarioIO 导入', () => {
     expect(parsed.steps[0].enabled).toBe(false)
     expect(parsed.steps[0].request).toBeTruthy()
   })
+
+  it('关闭导出脱敏后保留原始请求凭据', () => {
+    const ep = makeEndpoint()
+    ep.request.headers.push({ key: 'Authorization', value: 'Bearer secret-token', enabled: true, description: '', field_type: 'string', required: true, example: '' })
+    const scenario = makeScenario()
+    scenario.steps[0] = { endpoint_id: 'ep-1', enabled: true, extract: [], assertions: [] }
+    const { json, redactedFields } = buildScenarioExport(scenario, (id) => (id === 'ep-1' ? ep : undefined), false)
+    expect(redactedFields).toEqual([])
+    expect(json).toContain('secret-token')
+  })
 })

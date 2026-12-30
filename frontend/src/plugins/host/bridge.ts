@@ -26,6 +26,20 @@ import type { PluginSession } from '@/plugins/sdk'
 /** 请求超时（宿主侧等待 SDK 完成；SDK 内部 IPC 自带错误通道）。 */
 export const REQUEST_TIMEOUT_MS = 15_000
 
+function bridgeErrorMessage(err: unknown): string {
+  if (err instanceof Error) return err.message
+  if (typeof err === 'string') return err
+  if (err && typeof err === 'object' && 'message' in err) {
+    const message = (err as { message?: unknown }).message
+    if (typeof message === 'string' && message) return message
+  }
+  try {
+    return JSON.stringify(err) ?? String(err)
+  } catch {
+    return String(err)
+  }
+}
+
 export interface BridgeOptions {
   /** 消息源校验：仅接受该窗口发来的帧。 */
   sourceWindow: Window
@@ -131,9 +145,10 @@ export class HostRpcBridge {
       })
       .catch((err: unknown) => {
         clearTimeout(timer)
-        const code = err instanceof Error && err.message.startsWith('PLUGIN_') ? RPC_ERRORS.PERMISSION_DENIED : RPC_ERRORS.INTERNAL
+        const message = bridgeErrorMessage(err)
+        const code = message.startsWith('PLUGIN_') ? RPC_ERRORS.PERMISSION_DENIED : RPC_ERRORS.INTERNAL
         // 走 fail：熔断计数 + 取消守卫（fail 内部已挡已取消请求的回执）
-        this.fail(id, code, err instanceof Error ? err.message : String(err))
+        this.fail(id, code, message)
       })
       .finally(() => {
         this.inflight -= 1

@@ -33,6 +33,7 @@ import Modal from '@/components/ui/Modal.vue'
 import EmptyState from '@/components/ui/EmptyState.vue'
 import type { BodySpec, ExecuteRequestArgs, ExecuteResponse, GraphQLSpec } from '@/types/miyoApi.d'
 import { redactUrlQuery } from '@/utils/exportRedact'
+import { exportRedactSensitive } from '@/utils/exportPrefs'
 import { errorText } from '@/utils/errorText'
 
 const route = useRoute()
@@ -445,6 +446,11 @@ function dq(s: string): string {
   return s.replace(/\\/g, '\\\\').replace(/"/g, '\\"').replace(/\n/g, '\\n').replace(/\r/g, '\\r').replace(/\t/g, '\\t')
 }
 
+function codegenUrl(): string {
+  const url = gqlUrl.value.trim()
+  return exportRedactSensitive.value ? redactUrlQuery(url) : url
+}
+
 function gqlJsonBody(): string {
   const payload: Record<string, unknown> = { query: gql.value.query }
   const vars = parseVariables(gql.value.variables)
@@ -454,7 +460,7 @@ function gqlJsonBody(): string {
 }
 
 const curlCode = computed(() => {
-  let out = `curl -X POST '${sq(redactUrlQuery(gqlUrl.value.trim()))}'`
+  let out = `curl -X POST '${sq(codegenUrl())}'`
   out += ` \\\n     -H 'Content-Type: application/json'`
   out += ` \\\n     --data '${sq(gqlJsonBody())}'`
   return out
@@ -463,7 +469,7 @@ const curlCode = computed(() => {
 const apolloCode = computed(() => {
   let out = `import { ApolloClient, InMemoryCache, gql } from '@apollo/client';\n\n`
   out += `const client = new ApolloClient({\n`
-  out += `  uri: '${sq(redactUrlQuery(gqlUrl.value.trim()))}',\n`
+  out += `  uri: '${sq(codegenUrl())}',\n`
   out += `  cache: new InMemoryCache(),\n`
   out += `});\n\n`
   out += `const QUERY = gql\`\n${gql.value.query}\n\`;\n\n`

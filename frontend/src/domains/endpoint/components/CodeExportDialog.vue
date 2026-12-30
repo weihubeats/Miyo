@@ -9,6 +9,7 @@ import CodePanel from '@/domains/endpoint/components/CodePanel.vue'
 import Modal from '@/components/ui/Modal.vue'
 import { useLocaleStore } from '@/stores/locale'
 import type { AuthSpec, BodySpec, HttpMethod, KeyValue } from '@/types/miyoApi.d'
+import { exportRedactSensitive } from '@/utils/exportPrefs'
 
 defineProps<{
   method: HttpMethod
@@ -34,6 +35,7 @@ const t = locale.t
       :headers="headers"
       :body="body"
       :auth="auth"
+      :sanitize="exportRedactSensitive"
       auto-generate
     />
     <template #footer>

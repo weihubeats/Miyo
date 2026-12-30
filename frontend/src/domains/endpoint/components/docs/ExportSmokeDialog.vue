@@ -19,6 +19,7 @@ import { useMiyoApi } from '@/composables/useMiyoApi'
 import { useToast } from '@/composables/useToast'
 import type { Endpoint, ExportedDoc } from '@/types/miyoApi.d'
 import { errorText } from '@/utils/errorText'
+import { exportRedactSensitive } from '@/utils/exportPrefs'
 
 const props = defineProps<{
   /** 仅导出当前接口时使用。 */
@@ -73,6 +74,7 @@ async function startExport(): Promise<void> {
       endpointId: scope.value === 'current' ? props.draft!.id : null,
       includeResults: includeResults.value,
       ...(includeResults.value ? { runResults: runResultsPayload() } : {}),
+      redact: exportRedactSensitive.value,
     })
 
     // 2) 目录选择框（NSOpenPanel 目录树可正常展开下级）→ 拼接默认文件名落盘。

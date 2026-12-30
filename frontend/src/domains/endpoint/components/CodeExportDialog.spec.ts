@@ -2,6 +2,7 @@ import { flushPromises, mount } from '@vue/test-utils'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createPinia, setActivePinia } from 'pinia'
 import CodeExportDialog from '@/domains/endpoint/components/CodeExportDialog.vue'
+import { setExportRedactSensitive } from '@/utils/exportPrefs'
 import { useLocaleStore } from '@/stores/locale'
 import { collectErrors } from '@/testUtils/componentTest'
 import { makeCodegenInputs } from '@/testUtils/draftFixture'
@@ -47,6 +48,19 @@ describe('CodeExportDialog：导出接口代码', () => {
     closeBtn?.click()
     await flushPromises()
     expect(wrapper.emitted('close')).toBeTruthy()
+    wrapper.unmount()
+  })
+
+  it('关闭全局导出脱敏后向 codegen 传递 sanitize=false', async () => {
+    setExportRedactSensitive(false)
+    codegenRender.mockResolvedValue('curl -X GET "https://api.example.com?token=plain"')
+    const wrapper = mount(CodeExportDialog, {
+      props: { ...makeCodegenInputs() },
+      attachTo: document.body,
+    })
+    await flushPromises()
+    expect(codegenRender).toHaveBeenCalledWith(expect.objectContaining({ sanitize: false }))
+    setExportRedactSensitive(true)
     wrapper.unmount()
   })
 

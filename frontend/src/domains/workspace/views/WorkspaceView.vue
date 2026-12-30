@@ -42,6 +42,7 @@ import { lazyComponent } from '@/composables/lazyComponent'
 import { usePluginManager } from '@/plugins/manager'
 import type { IconName } from '@/components/ui/Icon.vue'
 import { errorText } from '@/utils/errorText'
+import { exportRedactSensitive } from '@/utils/exportPrefs'
 
 // 低频重型面板按需加载（composables/lazyComponent.ts：骨架 + 可翻译的错误重试层）。
 // 侧栏历史 / Cookie 页签与四个弹窗都是 v-if 打开才渲染，首次点开才拉各自 chunk，
@@ -271,7 +272,7 @@ async function onRestored(projectId: string): Promise<void> {
 async function exportOpenapi(): Promise<void> {
   if (!store.project) return
   try {
-    const text = await api.exportOpenapi(store.project.id)
+    const text = await api.exportOpenapi(store.project.id, exportRedactSensitive.value)
     const blob = new Blob([text], { type: 'application/json' })
     const url = URL.createObjectURL(blob)
     const a = document.createElement('a')
@@ -294,6 +295,7 @@ async function exportMarkdown(): Promise<void> {
       projectId: project.id,
       endpointId: null,
       format: 'markdown',
+      redact: exportRedactSensitive.value,
     })
     const dir = await open({ directory: true, title: t('exportdocs.saveDirTitle') })
     if (!dir || Array.isArray(dir)) return

@@ -39,6 +39,7 @@ import { applyPathVars } from '@/utils/pathVariables'
 import { formatDateTime } from '@/utils/dateTime'
 import { generateScenarioScript, type ScriptAuth, type ScriptStep } from '@/utils/scenarioScript'
 import { EXPORT_PLACEHOLDER, isSensitiveKeyName, redactJsonText, redactUrlQuery } from '@/utils/exportRedact'
+import { exportRedactSensitive } from '@/utils/exportPrefs'
 import { parseScenarioScript, ScriptParseError } from '@/utils/scenarioScriptParse'
 import { copyText } from '@/utils/clipboard'
 import CustomSelect from '@/components/ui/CustomSelect.vue'
@@ -1654,7 +1655,7 @@ async function exportScript(): Promise<void> {
     const path = await api.joinPath(dir, `${base}.mjs`)
     // 导出用脱敏再生成（不用 scriptDraft 原文）：真实凭证不写入 .mjs，
     // 敏感值以占位符出现，接手方按提示回填。
-    await api.writeTextFile(path, generateScriptText(true))
+    await api.writeTextFile(path, generateScriptText(exportRedactSensitive.value))
     toast.success(t('scenario.scriptExported'), { message: path })
   } catch (err) {
     toast.error(t('scenario.scriptExportFail'), {

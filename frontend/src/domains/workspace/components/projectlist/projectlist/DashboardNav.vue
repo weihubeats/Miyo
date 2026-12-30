@@ -35,7 +35,7 @@ interface NavEntry {
 }
 
 /** 核心导航项（静态；插件项经 PluginManager 动态插入）。 */
-const CORE_NAV_ITEMS: NavEntry[] = [
+const CORE_NAV_ITEMS = computed<NavEntry[]>(() => [
   { key: 'dashboard', label: t('pnav.dashboard'), icon: 'gauge', route: '/projects', order: 0, isPlugin: false },
   { key: 'integration', label: t('pnav.integration'), icon: 'beaker', route: '/integration', order: 10, isPlugin: false },
   { key: 'realtime', label: t('pnav.realtime'), icon: 'globe', route: '/realtime', order: 20, isPlugin: false },
@@ -51,7 +51,7 @@ const CORE_NAV_ITEMS: NavEntry[] = [
     badgeTipKey: 'ai.betaTipShort',
   },
   { key: 'plugins', label: t('pnav.plugins'), icon: 'plug', route: '/plugins', order: 90, isPlugin: false },
-]
+])
 
 const manager = usePluginManager()
 
@@ -69,7 +69,7 @@ const pluginNavItems = computed<NavEntry[]>(() =>
 
 /** 合并导航（核心 + 插件；核心 order 0-90，插件默认 100 起）。 */
 const NAV_ITEMS = computed<NavEntry[]>(() =>
-  [...CORE_NAV_ITEMS, ...pluginNavItems.value].sort(
+  [...CORE_NAV_ITEMS.value, ...pluginNavItems.value].sort(
     (a, b) => a.order - b.order || a.key.localeCompare(b.key),
   ),
 )

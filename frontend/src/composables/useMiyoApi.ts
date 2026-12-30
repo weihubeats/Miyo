@@ -726,6 +726,7 @@ export function useMiyoApi() {
     headers: KeyValue[]
     body: BodySpec
     auth: AuthSpec
+    sanitize?: boolean
   }) => run(() => call<string>('codegen_render', args))
 
   // ---------- 请求历史 ----------
@@ -931,14 +932,15 @@ export function useMiyoApi() {
   const importDocument = (text: string) =>
     run(() => call<ImportResult>('import_document', { text }))
 
-  const exportOpenapi = (projectId: string) =>
-    run(() => call<string>('export_openapi', { projectId }))
+  const exportOpenapi = (projectId: string, redact = true) =>
+    run(() => call<string>('export_openapi', { projectId, redact }))
 
   /** 多格式文档导出：endpointId 为 null 时导出整个项目。 */
   const exportDocs = (args: {
     projectId?: string
     endpointId?: string | null
     format: ExportFormat
+    redact?: boolean
   }) => run(() => call<ExportedDoc>('export_docs', args))
 
   /** 导出测试用例为冒烟测试文档：endpointId 为 null 时导出整个项目；includeResults 附带运行结果，runResults 为前端内存态运行元信息。 */
@@ -947,6 +949,7 @@ export function useMiyoApi() {
     endpointId?: string | null
     includeResults: boolean
     runResults?: Record<string, { status: number; durationMs: number }>
+    redact?: boolean
   }) => run(() => call<ExportedDoc>('export_smoke_docs', args))
 
   /** 写入磁盘（路径来自原生保存框）。 */

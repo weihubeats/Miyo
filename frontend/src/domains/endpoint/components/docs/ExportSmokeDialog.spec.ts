@@ -99,6 +99,7 @@ describe('ExportSmokeDialog：导出流程', () => {
       projectId: 'pj-1',
       endpointId: 'ep-1',
       includeResults: false,
+      redact: true,
     })
     expect(dialogMock.open).toHaveBeenCalledWith(
       expect.objectContaining({ directory: true }),
@@ -122,6 +123,7 @@ describe('ExportSmokeDialog：导出流程', () => {
       projectId: 'pj-1',
       endpointId: null,
       includeResults: false,
+      redact: true,
     })
     wrapper.unmount()
   })
@@ -143,6 +145,7 @@ describe('ExportSmokeDialog：导出流程', () => {
       endpointId: 'ep-1',
       includeResults: true,
       runResults: { 'case-1': { status: 200, durationMs: 320 } },
+      redact: true,
     })
     wrapper.unmount()
   })

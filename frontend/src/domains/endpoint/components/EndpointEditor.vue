@@ -71,6 +71,7 @@ import ToolsDrawer from '@/domains/workspace/components/ToolsDrawer.vue'
 import VarSuggest from '@/components/ui/VarSuggest.vue'
 import type { TabItem } from '@/components/ui/Tabs.vue'
 import { errorText } from '@/utils/errorText'
+import { exportRedactSensitive } from '@/utils/exportPrefs'
 
 import type {
   HttpMethod,
@@ -1165,6 +1166,7 @@ onUnmounted(() => {
           :headers="draft.request.headers"
           :body="draft.request.body"
           :auth="draft.request.auth"
+          :sanitize="exportRedactSensitive"
         />
         <div class="save-group">
           <button class="miyo-btn save-main" type="button" @click="save">
@@ -1288,6 +1290,7 @@ onUnmounted(() => {
           :headers="draft.request.headers"
           :body="draft.request.body"
           :auth="draft.request.auth"
+          :sanitize="exportRedactSensitive"
         />
       </div>
 

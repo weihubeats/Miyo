@@ -3,6 +3,7 @@
  * 插件路由不存在、核心路由全部可达；安装 java 插件后入口出现、卸载后恢复原状
  * （最终验收标准的自动化断言）。
  */
+import { nextTick } from 'vue'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { mount } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
@@ -68,6 +69,27 @@ describe('Core 无插件回归（最终验收标准）', () => {
     expect(labels).toContain('仪表板')
     expect(labels).toContain('插件中心')
     expect(labels.join('|')).not.toContain('Java')
+  })
+
+  it('未知路由（例如已卸载插件的旧地址）重定向回项目首页', async () => {
+    await router.push('/removed-plugin/xxl-job')
+    expect(router.currentRoute.value.path).toBe('/projects')
+  })
+
+  it('切换语言后核心导航文案随语言刷新', async () => {
+    invokeMock.mockImplementation(async (cmd: string) => {
+      if (cmd.endsWith('plugin_list_installed')) return []
+      throw new Error(`unexpected ${cmd}`)
+    })
+    await usePluginManager().boot()
+    await router.push('/projects')
+    const wrapper = mount(DashboardNav, { global: { plugins: [router] } })
+    expect(wrapper.text()).toContain('仪表板')
+    useLocaleStore().setMode('en')
+    await nextTick()
+    expect(wrapper.text()).toContain('Dashboard')
+    expect(wrapper.text()).toContain('Plugins')
+    wrapper.unmount()
   })
 
   it('安装并启用 Java 插件：导航出现入口；卸载后导航与路由复原', async () => {

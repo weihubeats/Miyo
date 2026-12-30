@@ -74,4 +74,11 @@ const router = createRouter({
   ],
 })
 
+// 卸载/停用插件会注销其动态路由；浏览器历史里仍可能残留旧地址（例如点返回）。
+// 未匹配任何路由时兜底回项目首页，避免 RouterView 渲染空白。
+router.beforeEach((to) => {
+  if (!to.matched.length && to.path !== '/') return '/projects'
+  return true
+})
+
 export default router

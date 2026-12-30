@@ -7,6 +7,7 @@ import { flushPromises, mount } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import ExportDocsDialog from '@/domains/endpoint/components/docs/ExportDocsDialog.vue'
+import { setExportRedactSensitive } from '@/utils/exportPrefs'
 import { useLocaleStore } from '@/stores/locale'
 import { makeDraft } from '@/testUtils/draftFixture'
 import type { Endpoint } from '@/types/miyoApi.d'
@@ -118,6 +119,7 @@ describe('ExportDocsDialog：导出流程', () => {
       projectId: 'pj-1',
       endpointId: 'ep-1',
       format: 'openapi_json',
+      redact: true,
     })
     expect(dialogMock.open).toHaveBeenCalledWith(
       expect.objectContaining({ directory: true }),
@@ -127,6 +129,18 @@ describe('ExportDocsDialog：导出流程', () => {
       '{"openapi":"3.0.0"}',
     )
     expect(wrapper.emitted('close')).toHaveLength(1)
+    wrapper.unmount()
+  })
+
+  it('关闭全局导出脱敏后传递 redact=false', async () => {
+    setExportRedactSensitive(false)
+    const wrapper = mountDialog()
+    await flushPromises()
+    await click('.m-foot .miyo-btn-primary')
+    expect(apiMock.exportDocs).toHaveBeenCalledWith(
+      expect.objectContaining({ redact: false }),
+    )
+    setExportRedactSensitive(true)
     wrapper.unmount()
   })
 
