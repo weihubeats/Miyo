@@ -86,8 +86,14 @@ pub async fn export_openapi(
             .await
             .unwrap_or_default();
 
-    miyo_openapi::export::export_project(&project.name, &endpoints, &examples_by_endpoint)
-        .map_err(CommandError::from)
+    let folders = repo::list_folders(&state.db, project_id).await?;
+    miyo_openapi::export::export_project_with_folders(
+        &project.name,
+        &endpoints,
+        &examples_by_endpoint,
+        &folders,
+    )
+    .map_err(CommandError::from)
 }
 
 // ---------- 文档导出（文档预览页「导出文档」） ----------
@@ -264,7 +270,14 @@ pub async fn export_docs(
             &folders,
         ))
     } else {
-        render_docs(format, &project.name, &endpoints, &examples_by_endpoint)
+        let folders = repo::list_folders(&state.db, project_id).await?;
+        render_docs(
+            format,
+            &project.name,
+            &endpoints,
+            &examples_by_endpoint,
+            &folders,
+        )
     }?;
 
     // 命名基准：单接口 → 接口名（空名回退 method-path）；整个项目 → 项目名
@@ -295,17 +308,25 @@ fn render_docs(
     project_name: &str,
     endpoints: &[Endpoint],
     examples: &HashMap<Uuid, Vec<ResponseExample>>,
+    folders: &[miyo_core::model::Folder],
 ) -> CommandResult<String> {
     match format {
-        ExportFormat::OpenapiJson => {
-            miyo_openapi::export::export_project(project_name, endpoints, examples)
-                .map_err(CommandError::from)
-        }
+        ExportFormat::OpenapiJson => miyo_openapi::export::export_project_with_folders(
+            project_name,
+            endpoints,
+            examples,
+            folders,
+        )
+        .map_err(CommandError::from),
         // 结构值直转 YAML（原来 JSON 文本 → Value → YAML 双重编解码）。
         ExportFormat::OpenapiYaml => {
-            let value =
-                miyo_openapi::export::export_project_value(project_name, endpoints, examples)
-                    .map_err(CommandError::from)?;
+            let value = miyo_openapi::export::export_project_value_with_folders(
+                project_name,
+                endpoints,
+                examples,
+                folders,
+            )
+            .map_err(CommandError::from)?;
             serde_norway::to_string(&value)
                 .map_err(|e| CommandError::with_code(CommandErrorCode::Export, e.to_string()))
         }
@@ -525,31 +546,31 @@ mod tests {
         let examples = examples_of(&ep);
 
         // OpenAPI JSON：可解析且为 3.x 版本
-        let json = render_docs(ExportFormat::OpenapiJson, "P", &eps, &examples).unwrap();
+        let json = render_docs(ExportFormat::OpenapiJson, "P", &eps, &examples, &[]).unwrap();
         let v: serde_json::Value = serde_json::from_str(&json).unwrap();
         assert!(v["openapi"].as_str().unwrap().starts_with('3'));
 
         // OpenAPI YAML：可解析回同一结构
-        let yaml = render_docs(ExportFormat::OpenapiYaml, "P", &eps, &examples).unwrap();
+        let yaml = render_docs(ExportFormat::OpenapiYaml, "P", &eps, &examples, &[]).unwrap();
         let yv: serde_norway::Value = serde_norway::from_str(&yaml).unwrap();
         assert!(yv.get("openapi").is_some());
 
         // Postman：Collection v2.1 schema
-        let postman = render_docs(ExportFormat::Postman, "P", &eps, &examples).unwrap();
+        let postman = render_docs(ExportFormat::Postman, "P", &eps, &examples, &[]).unwrap();
         assert!(postman.contains("collection/v2.1.0"));
 
         // Markdown：标题开头 + 接口名
-        let md = render_docs(ExportFormat::Markdown, "演示项目", &eps, &examples).unwrap();
+        let md = render_docs(ExportFormat::Markdown, "演示项目", &eps, &examples, &[]).unwrap();
         assert!(md.starts_with("# 演示项目"));
         assert!(md.contains("创建订单"));
 
         // HTML：单页文档，含接口卡片，无脚本
-        let html = render_docs(ExportFormat::Html, "P", &eps, &examples).unwrap();
+        let html = render_docs(ExportFormat::Html, "P", &eps, &examples, &[]).unwrap();
         assert!(html.starts_with("<!DOCTYPE html>"));
         assert!(html.contains("/api/v1/orders"));
 
         // cURL 脚本：shebang + curl 命令 + body 数据
-        let sh = render_docs(ExportFormat::CurlScript, "P", &eps, &examples).unwrap();
+        let sh = render_docs(ExportFormat::CurlScript, "P", &eps, &examples, &[]).unwrap();
         assert!(sh.starts_with("#!/bin/sh"));
         assert!(sh.contains("curl -X POST '/api/v1/orders'"));
         assert!(sh.contains("--data"));
