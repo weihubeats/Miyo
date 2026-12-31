@@ -41,8 +41,8 @@ const PAGES = [
   { src: 'docs/en/AGENT.md', slug: 'agent', lang: 'en', title: 'Agent Integration', pair: 'docs/AGENT.md', desc: 'MCP server and local HTTP control plane: save a cURL or backend snippet as an endpoint.' },
   { src: 'docs/CLI.md', slug: 'cli', lang: 'zh', title: 'CLI 测试运行器', pair: 'docs/en/CLI.md', desc: 'miyo-cli：在终端 / CI 无头运行测试集合，输出 JUnit 报告，失败即流水线红。' },
   { src: 'docs/en/CLI.md', slug: 'cli', lang: 'en', title: 'CLI Test Runner', pair: 'docs/CLI.md', desc: 'miyo-cli: run API collections headlessly in CI with JUnit reports — fail the pipeline on regressions.' },
-  { src: 'docs/PLUGINS.md', slug: 'plugins', lang: 'zh', title: '插件与工作台', pair: 'docs/en/PLUGINS.md', desc: 'Java 方法实时调试（Attach 2.0）与 Kafka 调试工作台：功能说明、界面截图与安装使用指南。' },
-  { src: 'docs/en/PLUGINS.md', slug: 'plugins', lang: 'en', title: 'Plugins & Workbenches', pair: 'docs/PLUGINS.md', desc: 'Java live method debugging (Attach 2.0) and the Kafka dashboard plugin: features, screenshots and setup guides.' },
+  { src: 'docs/PLUGINS.md', slug: 'plugins', lang: 'zh', title: '插件与工作台', pair: 'docs/en/PLUGINS.md', desc: 'Java 方法实时调试（Attach 2.0）、Kafka 调试工作台与 XXL-JOB 管理工作台：功能说明、界面截图与安装使用指南。' },
+  { src: 'docs/en/PLUGINS.md', slug: 'plugins', lang: 'en', title: 'Plugins & Workbenches', pair: 'docs/PLUGINS.md', desc: 'Java live method debugging (Attach 2.0), the Kafka dashboard plugin and the XXL-JOB management workbench: features, screenshots and setup guides.' },
   { src: 'CHANGELOG.md', slug: 'changelog', lang: 'zh', title: '更新日志', pair: null, desc: 'Miyo 各版本变化速览。' },
 ]
 
@@ -216,7 +216,15 @@ nav { position: sticky; top: 0; z-index: 10; background: rgba(13,17,23,.85); bac
 .doc-content th, .doc-content td { padding: 10px 14px; text-align: left; border-bottom: 1px solid var(--border); vertical-align: top; }
 .doc-content th { background: var(--bg-soft); font-weight: 600; color: #fff; }
 .doc-content tr:last-child td { border-bottom: none; }
-.doc-content img { max-width: 100%; border-radius: 12px; border: 1px solid var(--border); margin: 8px 0; }
+.doc-content img { max-width: 100%; border-radius: 12px; border: 1px solid var(--border); margin: 8px 0; cursor: zoom-in; transition: border-color .15s ease; }
+.doc-content img:hover { border-color: var(--accent); }
+.lightbox { position: fixed; inset: 0; z-index: 100; display: none; align-items: center; justify-content: center; background: rgba(4,6,10,.93); backdrop-filter: blur(6px); padding: 28px; }
+.lightbox.open { display: flex; }
+.lightbox img { max-width: 100%; max-height: calc(100vh - 110px); border-radius: 12px; border: 1px solid var(--border); box-shadow: 0 30px 80px rgba(0,0,0,.6); background: #000; }
+.lightbox-caption { margin-top: 12px; color: var(--muted); font-size: 14px; text-align: center; }
+.lightbox-close { position: fixed; top: 22px; right: 24px; width: 42px; height: 42px; border-radius: 50%; border: 1px solid var(--border); background: rgba(19,25,36,.9); color: var(--text); font-size: 20px; cursor: pointer; }
+.lightbox-close:hover { border-color: var(--accent); }
+body.lightbox-open { overflow: hidden; }
 .doc-content details { background: var(--bg-soft); border: 1px solid var(--border); border-radius: 12px; padding: 12px 16px; margin: 16px 0; }
 .doc-content summary { cursor: pointer; font-weight: 600; }
 .doc-meta { font-size: 13px; color: var(--muted); margin-top: 48px; padding-top: 16px; border-top: 1px solid var(--border); }
@@ -335,7 +343,7 @@ function buildPage(page, md) {
 <meta property="og:image" content="${ogImage}">
 <meta property="og:image:width" content="2880">
 <meta property="og:image:height" content="1600">
-<meta property="og:image:alt" content="Miyo — lightweight cross-platform API client">
+<meta property="og:image:alt" content="Miyo — developer debugging workbench">
 <meta name="twitter:card" content="summary_large_image">
 <meta name="twitter:title" content="${escapeHtml(page.title)} — Miyo">
 <meta name="twitter:description" content="${escapeHtml(desc)}">
@@ -353,6 +361,8 @@ ${CSS}
   <div class="container nav-inner">
     <a class="brand" href="${homeHref}"><img src="${assetRel}/logo.png" alt=""> Miyo</a>
     <div class="nav-links">
+      <a href="${homeHref}#features">${page.lang === 'zh' ? '功能' : 'Features'}</a>
+      <a href="${homeHref}#plugins">${page.lang === 'zh' ? '插件' : 'Plugins'}</a>
       <a class="active" href="${docsAnchor}">${page.lang === 'zh' ? '文档' : 'Docs'}</a>
       ${pairHref ? `<a href="${pairHref}">${page.lang === 'zh' ? 'English' : '中文'}</a>` : `<a href="${page.lang === 'en' ? homeZh : homeEn}">${page.lang === 'zh' ? 'English' : '中文'}</a>`}
       <a href="https://github.com/weihubeats/Miyo">GitHub</a>
@@ -398,6 +408,34 @@ ${html}
     });
   }, { rootMargin: '-80px 0px -65% 0px', threshold: 0 });
   byId.forEach(function (_, el) { io.observe(el); });
+})();
+(function () {
+  var imgs = Array.prototype.slice.call(document.querySelectorAll('.doc-content img'));
+  if (!imgs.length) return;
+  var box = document.createElement('div');
+  box.className = 'lightbox';
+  box.setAttribute('role', 'dialog');
+  box.setAttribute('aria-modal', 'true');
+  box.innerHTML = '<button class="lightbox-close" type="button" aria-label="Close">✕</button><div style="max-width:1280px;max-height:100%;display:flex;flex-direction:column;align-items:center"><img alt=""><div class="lightbox-caption"></div></div>';
+  document.body.appendChild(box);
+  var boxImg = box.querySelector('img');
+  var boxCap = box.querySelector('.lightbox-caption');
+  function close() { box.classList.remove('open'); document.body.classList.remove('lightbox-open'); }
+  imgs.forEach(function (img) {
+    img.setAttribute('tabindex', '0');
+    img.setAttribute('role', 'button');
+    function open() {
+      boxImg.src = img.currentSrc || img.src;
+      boxImg.alt = img.alt || '';
+      boxCap.textContent = img.alt || '';
+      box.classList.add('open');
+      document.body.classList.add('lightbox-open');
+    }
+    img.addEventListener('click', open);
+    img.addEventListener('keydown', function (e) { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); open(); } });
+  });
+  box.addEventListener('click', close);
+  document.addEventListener('keydown', function (e) { if (e.key === 'Escape') close(); });
 })();
 </script>
 

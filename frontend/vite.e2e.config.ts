@@ -20,6 +20,7 @@ export default defineConfig({
       '@tauri-apps/api/window': fileURLToPath(new URL('./src/e2e/mockWindows.ts', import.meta.url)),
       '@tauri-apps/api/webview': fileURLToPath(new URL('./src/e2e/mockWindows.ts', import.meta.url)),
       '@tauri-apps/api/webviewWindow': fileURLToPath(new URL('./src/e2e/mockWindows.ts', import.meta.url)),
+      '@tauri-apps/plugin-dialog': fileURLToPath(new URL('./src/e2e/mockDialog.ts', import.meta.url)),
     },
   },
   server: { host: '127.0.0.1', port: 5199, strictPort: true },

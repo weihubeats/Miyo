@@ -69,8 +69,19 @@ export function applyTheme(mode: ThemeMode): void {
   root.dataset.theme = mode === 'system' ? hostTheme : mode
 }
 
-onHostTheme((mode) => {
+let hostStyle: 'studio' | 'minimal' | 'soft' = 'studio'
+const injectedStyle = document.documentElement.getAttribute('data-host-style')
+if (injectedStyle === 'studio' || injectedStyle === 'minimal' || injectedStyle === 'soft') {
+  hostStyle = injectedStyle
+  document.documentElement.dataset.hostStyle = hostStyle
+}
+
+onHostTheme((mode, style) => {
   hostTheme = mode
+  if (style) {
+    hostStyle = style
+    document.documentElement.dataset.hostStyle = hostStyle
+  }
   applyTheme(settings.theme)
 })
 
