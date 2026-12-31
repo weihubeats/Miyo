@@ -988,7 +988,7 @@ watch(
               </button>
               <div class="more-version">
                 <span>com.miyo.kafka</span>
-                <span>v0.1.2</span>
+                <span>v0.1.3</span>
               </div>
             </div>
           </div>

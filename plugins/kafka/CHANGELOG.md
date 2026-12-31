@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.1.3
+
+- 统一下拉选择组件，全部原生 select 替换为与 XXL-JOB 工作台一致的自定义下拉样式；
+- 修复 Topic 消费者查询：调整查询预算与 Group 保留逻辑，保留有活跃成员分配的 Consumer Group 并展示失败原因。
+
 ## 0.1.1
 
 - Topic 详情新增「消费者」：列出在此 Topic 上有成员分配或已提交 Offset 的 Consumer Groups，展示状态、成员分配、Committed Offset、LEO、Lag；
