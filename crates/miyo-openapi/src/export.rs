@@ -3,7 +3,7 @@
 use std::collections::HashMap;
 
 use indexmap::IndexMap;
-use miyo_core::model::{BodySpec, Endpoint, HttpMethod, KeyValue, ResponseExample};
+use miyo_core::model::{BodySpec, Endpoint, Folder, HttpMethod, KeyValue, ResponseExample};
 use miyo_core::AppError;
 use openapiv3::{
     Info, MediaType, OpenAPI, Operation, Parameter, ParameterData, ParameterSchemaOrContent,
@@ -55,7 +55,18 @@ pub fn export_project(
     endpoints: &[Endpoint],
     examples_by_endpoint: &HashMap<uuid::Uuid, Vec<ResponseExample>>,
 ) -> Result<String, AppError> {
-    let value = export_project_value(project_name, endpoints, examples_by_endpoint)?;
+    export_project_with_folders(project_name, endpoints, examples_by_endpoint, &[])
+}
+
+/// 将一组接口导出为 OpenAPI 3.0 JSON 文本，并按文件夹层级写入接口的 `tags`。
+pub fn export_project_with_folders(
+    project_name: &str,
+    endpoints: &[Endpoint],
+    examples_by_endpoint: &HashMap<uuid::Uuid, Vec<ResponseExample>>,
+    folders: &[Folder],
+) -> Result<String, AppError> {
+    let value =
+        export_project_value_with_folders(project_name, endpoints, examples_by_endpoint, folders)?;
     serde_json::to_string_pretty(&value).map_err(|e| AppError::OpenApi(format!("导出失败：{e}")))
 }
 
@@ -66,6 +77,19 @@ pub fn export_project_value(
     endpoints: &[Endpoint],
     examples_by_endpoint: &HashMap<uuid::Uuid, Vec<ResponseExample>>,
 ) -> Result<serde_json::Value, AppError> {
+    export_project_value_with_folders(project_name, endpoints, examples_by_endpoint, &[])
+}
+
+/// 同 [`export_project_value`]，并按文件夹层级写入接口的 `tags`。
+///
+/// 每个接口的 tag 是它所在文件夹从根到自身的名称，用 ` / ` 连接，
+/// 这样导入方仍能还原目录层级；不在任何文件夹中的接口不带 tag。
+pub fn export_project_value_with_folders(
+    project_name: &str,
+    endpoints: &[Endpoint],
+    examples_by_endpoint: &HashMap<uuid::Uuid, Vec<ResponseExample>>,
+    folders: &[Folder],
+) -> Result<serde_json::Value, AppError> {
     let mut path_map: IndexMap<String, PathItem> = IndexMap::new();
 
     for ep in endpoints {
@@ -74,7 +98,10 @@ pub fn export_project_value(
             continue;
         }
         let path_item = path_map.entry(ep.path.clone()).or_default();
-        let op = build_operation(ep, examples_by_endpoint.get(&ep.id));
+        let mut op = build_operation(ep, examples_by_endpoint.get(&ep.id));
+        if let Some(tag) = folder_tag(ep.folder_id, folders) {
+            op.tags.push(tag);
+        }
         match ep.method {
             HttpMethod::GET => path_item.get = Some(op),
             HttpMethod::POST => path_item.post = Some(op),
@@ -85,6 +112,28 @@ pub fn export_project_value(
             HttpMethod::OPTIONS => path_item.options = Some(op),
             HttpMethod::Grpc => unreachable!("gRPC 端点已在上方跳过"),
             HttpMethod::Java => unreachable!("Java 端点已在上方跳过"),
+        }
+    }
+
+    let mut tag_names: Vec<String> = Vec::new();
+    for item in path_map.values() {
+        for op in [
+            &item.get,
+            &item.post,
+            &item.put,
+            &item.delete,
+            &item.patch,
+            &item.head,
+            &item.options,
+        ]
+        .into_iter()
+        .flatten()
+        {
+            for tag in &op.tags {
+                if !tag_names.contains(tag) {
+                    tag_names.push(tag.clone());
+                }
+            }
         }
     }
 
@@ -109,7 +158,13 @@ pub fn export_project_value(
         },
         components: None,
         security: None,
-        tags: Vec::new(),
+        tags: tag_names
+            .into_iter()
+            .map(|name| openapiv3::Tag {
+                name,
+                ..Default::default()
+            })
+            .collect(),
         external_docs: None,
         extensions: IndexMap::new(),
     };
@@ -283,7 +338,7 @@ mod tests {
     use chrono::Utc;
     use miyo_core::model::{EndpointStatus, RequestSpec};
 
-    fn sample_endpoint() -> Endpoint {
+    pub(super) fn sample_endpoint() -> Endpoint {
         Endpoint {
             id: uuid::Uuid::new_v4(),
             project_id: uuid::Uuid::new_v4(),
@@ -366,5 +421,83 @@ mod tests {
         assert_eq!(got.examples.len(), 1);
         assert_eq!(got.examples[0].status, 200);
         assert!(got.examples[0].body.contains("ok"));
+    }
+}
+
+/// 文件夹从根到自身的路径，作为接口 tag；文件夹不存在时返回 `None`。
+fn folder_tag(folder_id: Option<uuid::Uuid>, folders: &[Folder]) -> Option<String> {
+    let by_id: HashMap<uuid::Uuid, &Folder> = folders.iter().map(|f| (f.id, f)).collect();
+    let mut current = *by_id.get(&folder_id?)?;
+    let mut names = vec![current.name.clone()];
+    let mut guard = vec![current.id];
+    while let Some(parent) = current.parent_id.and_then(|id| by_id.get(&id).copied()) {
+        if guard.contains(&parent.id) {
+            break;
+        }
+        guard.push(parent.id);
+        names.push(parent.name.clone());
+        current = parent;
+    }
+    names.reverse();
+    Some(names.join(" / "))
+}
+
+#[cfg(test)]
+mod folder_tag_tests {
+    use super::*;
+    use chrono::Utc;
+
+    fn folder(project_id: uuid::Uuid, parent_id: Option<uuid::Uuid>, name: &str) -> Folder {
+        let now = Utc::now();
+        Folder {
+            id: uuid::Uuid::new_v4(),
+            project_id,
+            parent_id,
+            name: name.into(),
+            sort_order: 0,
+            created_at: now,
+            updated_at: now,
+        }
+    }
+
+    fn endpoint_in(folder_id: Option<uuid::Uuid>, path: &str) -> Endpoint {
+        let mut ep = super::tests::sample_endpoint();
+        ep.folder_id = folder_id;
+        ep.path = path.into();
+        ep
+    }
+
+    fn get_tags(value: &serde_json::Value, path: &str) -> Vec<String> {
+        value["paths"][path]["get"]["tags"]
+            .as_array()
+            .map(|a| a.iter().map(|t| t.as_str().unwrap().to_string()).collect())
+            .unwrap_or_default()
+    }
+
+    // Issue #302: OpenAPI export dropped the folder hierarchy.
+    #[test]
+    fn export_keeps_folder_hierarchy_in_tags() {
+        let project_id = uuid::Uuid::new_v4();
+        let pay = folder(project_id, None, "支付");
+        let orders = folder(project_id, Some(pay.id), "订单");
+        let eps = vec![
+            endpoint_in(Some(orders.id), "/orders"),
+            endpoint_in(Some(pay.id), "/pay"),
+            endpoint_in(None, "/health"),
+        ];
+        let folders = vec![pay, orders];
+        let value =
+            export_project_value_with_folders("Demo", &eps, &HashMap::new(), &folders).unwrap();
+        assert_eq!(get_tags(&value, "/orders"), vec!["支付 / 订单".to_string()]);
+        assert_eq!(get_tags(&value, "/pay"), vec!["支付".to_string()]);
+        assert!(get_tags(&value, "/health").is_empty());
+        let top: Vec<String> = value["tags"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|t| t["name"].as_str().unwrap().to_string())
+            .collect();
+        assert!(top.contains(&"支付 / 订单".to_string()));
+        assert!(top.contains(&"支付".to_string()));
     }
 }
