@@ -1911,6 +1911,55 @@ mod tests {
         }
     }
 
+    /// 市场索引必须包含 XXL-JOB 独立插件，元数据与 manifest 同源、四平台下载
+    /// 地址指向 xxl-job-v<version> Release 附件；官方签名验证通过。
+    #[test]
+    fn market_index_includes_xxl_job_with_platform_downloads() {
+        let manifest =
+            PluginManifest::parse(include_bytes!("../../../../plugins/xxl-job/manifest.json"))
+                .unwrap();
+        let view = build_market_index(
+            include_str!("../../../../docs/market/index.json"),
+            host_platform_key(),
+        )
+        .unwrap();
+        assert_eq!(view.trust, "official");
+        let xxl = view
+            .plugins
+            .iter()
+            .find(|p| p.id == "com.miyo.xxl-job")
+            .expect("市场索引缺少 com.miyo.xxl-job");
+        assert_eq!(xxl.version, manifest.version);
+        assert_eq!(xxl.min_app_version, manifest.min_app_version);
+        assert_eq!(xxl.sdk_version, manifest.sdk_version);
+        assert_eq!(xxl.permissions, manifest.permissions);
+        let downloads = xxl.downloads.as_ref().expect("缺少 downloads 平台映射");
+        for platform in ["macos-arm64", "macos-x64", "linux-x64", "windows-x64"] {
+            let url = downloads
+                .get(platform)
+                .unwrap_or_else(|| panic!("缺少 {platform}"));
+            assert_eq!(
+                url,
+                &format!(
+                    "https://github.com/weihubeats/Miyo/releases/download/xxl-job-v{}/com.miyo.xxl-job-{}-{}.miyo",
+                    manifest.version, manifest.version, platform
+                )
+            );
+        }
+    }
+
+    /// 签名存在但内容被篡改 → 宿主硬失败拒绝展示（无效签名不可绕过）。
+    #[test]
+    fn market_index_rejects_tampered_signature() {
+        let tampered = include_str!("../../../../docs/market/index.json").replacen(
+            "com.miyo.xxl-job",
+            "com.miyo.xxl-job-tampered",
+            1,
+        );
+        let err = build_market_index(&tampered, host_platform_key());
+        assert!(err.is_err(), "篡改后的市场索引必须被拒绝");
+    }
+
     #[tokio::test]
     async fn uninstall_keep_data_archives_kv_and_restores_on_install() {
         let (_dir, db) = test_db().await;

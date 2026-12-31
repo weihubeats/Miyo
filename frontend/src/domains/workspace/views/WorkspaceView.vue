@@ -17,6 +17,7 @@ import { useEventSubscription } from '@/composables/useTauriEvent'
 import { useLocaleStore } from '@/stores/locale'
 import { hasPendingUpdate, pendingUpdateVersion } from '@/domains/workspace/composables/useAutoUpdate'
 import Brand from '@/domains/workspace/components/Brand.vue'
+import WorkbenchSwitcher from '@/components/navigation/WorkbenchSwitcher.vue'
 import HeaderUpdateTag from '@/domains/workspace/components/HeaderUpdateTag.vue'
 import ProjectTabs from '@/domains/workspace/components/ProjectTabs.vue'
 import WindowControls from '@/domains/workspace/components/WindowControls.vue'
@@ -607,6 +608,7 @@ onBeforeUnmount(() => {
     <div v-if="store.project" ref="topBarEl" class="top-bar">
       <div class="tb-region tb-left">
         <Brand title="Miyo" class="tb-brand" />
+        <WorkbenchSwitcher class="tb-workbench" />
       </div>
       <span class="tb-divider" aria-hidden="true"></span>
 

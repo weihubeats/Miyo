@@ -7,6 +7,7 @@ import { computed, ref, watch } from 'vue'
 import { useLocaleStore } from '@/stores/locale'
 import { useAiTestStore } from '@/domains/agent/stores/aiTest'
 import { methodBadgeTone } from '@/utils/methodTone'
+import { formatDateTime } from '@/utils/dateTime'
 import Icon from '@/components/ui/Icon.vue'
 import type {
   CoverageReport,
@@ -18,6 +19,28 @@ import type {
 
 const t = useLocaleStore().t
 const ai = useAiTestStore()
+
+/** 当前激活产物的元信息（生成时间 / 所属会话）。 */
+const activeEntry = computed(
+  () => ai.artifactEntries.find((e) => e.artifact.type === ai.activeArtifactType) ?? null,
+)
+/** 当前产物正文收起 / 展开（与整个右栏收起互相独立）。 */
+const sectionCollapsed = ref(false)
+watch(
+  () => ai.activeArtifactType,
+  () => {
+    sectionCollapsed.value = false
+  },
+)
+function artifactTime(iso: string | null): string {
+  if (!iso) return ''
+  const d = new Date(iso)
+  if (Number.isNaN(d.getTime())) return iso
+  return formatDateTime(d)
+}
+const activeSessionLabel = computed(
+  () => activeEntry.value?.sessionTitle || activeEntry.value?.sessionId || '',
+)
 
 const asScenarioDraft = (d: unknown) => d as ScenarioDraftResult
 interface CaseDraftsData {
@@ -129,10 +152,40 @@ function assertionsOf(raw: unknown): AssertionRow[] {
       </nav>
 
       <div v-if="ai.artifacts.length === 0" class="ap-empty">
-        <p class="ap-empty-text">{{ t('ai.runDock.empty') }}</p>
+        <span class="ap-empty-glyph"><Icon name="layout-grid" :size="22" /></span>
+        <p class="ap-empty-title">{{ t('ai.artifactEmptyTitle') }}</p>
+        <p class="ap-empty-text">{{ t('ai.artifactEmptyHint') }}</p>
       </div>
 
       <div v-else class="ap-body">
+        <!-- 统一产物元信息栏：类型 / 生成时间 / 所属会话 + 正文收起展开 -->
+        <div class="ap-meta">
+          <div class="ap-meta-main">
+            <span class="ap-meta-type">
+              {{ ai.activeArtifactType ? t(`ai.artifact.${ai.activeArtifactType}`) : '' }}
+            </span>
+            <span v-if="activeEntry?.createdAt" class="ap-meta-item">
+              {{ t('ai.artifactGeneratedAt') }} {{ artifactTime(activeEntry.createdAt) }}
+            </span>
+            <span
+              v-if="activeSessionLabel"
+              class="ap-meta-item ap-meta-session"
+              :title="activeSessionLabel"
+            >
+              {{ t('ai.artifactSession') }} {{ activeSessionLabel }}
+            </span>
+          </div>
+          <button
+            type="button"
+            class="ap-content-toggle"
+            :aria-expanded="!sectionCollapsed"
+            @click="sectionCollapsed = !sectionCollapsed"
+          >
+            <Icon :name="sectionCollapsed ? 'chevron-right' : 'chevron-down'" :size="12" />
+            {{ sectionCollapsed ? t('ai.expandArtifact') : t('ai.collapseArtifact') }}
+          </button>
+        </div>
+        <div v-show="!sectionCollapsed" class="ap-content">
         <!-- ===== 场景草稿 ===== -->
         <template v-if="ai.activeArtifactType === 'scenario_draft'">
           <section
@@ -463,6 +516,7 @@ function assertionsOf(raw: unknown): AssertionRow[] {
             </div>
           </section>
         </template>
+        </div>
       </div>
     </template>
   </aside>
@@ -528,13 +582,35 @@ function assertionsOf(raw: unknown): AssertionRow[] {
 .ap-empty {
   flex: 1;
   display: flex;
+  flex-direction: column;
   align-items: center;
   justify-content: center;
+  gap: var(--sp-2);
   padding: var(--sp-4);
 }
-.ap-empty-text {
+.ap-empty-glyph {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 40px;
+  height: 40px;
+  border-radius: var(--radius-lg);
+  background: var(--bg-hover);
   color: var(--text-3);
-  font-size: var(--fs-xs);
+}
+.ap-empty-title {
+  margin: 0;
+  color: var(--text-2);
+  font-size: var(--fs-sm);
+  font-weight: 600;
+  text-align: center;
+}
+.ap-empty-text {
+  margin: 0;
+  max-width: 240px;
+  color: var(--text-3);
+  font-size: var(--fs-xxs);
+  line-height: 1.6;
   text-align: center;
 }
 .ap-body {
@@ -544,12 +620,68 @@ function assertionsOf(raw: unknown): AssertionRow[] {
   padding: var(--sp-3);
   display: flex;
   flex-direction: column;
+  gap: var(--sp-2);
+}
+.ap-meta {
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--sp-2);
+  padding-bottom: var(--sp-2);
+  border-bottom: 1px dashed var(--border);
+}
+.ap-meta-main {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+  font-size: var(--fs-2xxs);
+  color: var(--text-3);
+}
+.ap-meta-type {
+  color: var(--text-1);
+  font-weight: 600;
+  font-size: var(--fs-xs);
+}
+.ap-meta-item {
+  white-space: nowrap;
+}
+.ap-meta-session {
+  max-width: 140px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.ap-content-toggle {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  border: none;
+  background: transparent;
+  color: var(--text-3);
+  cursor: pointer;
+  font-size: var(--fs-2xxs);
+  padding: 2px 4px;
+  border-radius: var(--radius-sm);
+}
+.ap-content-toggle:hover {
+  background: var(--bg-hover);
+  color: var(--text-1);
+}
+.ap-content {
+  display: flex;
+  flex-direction: column;
   gap: var(--sp-3);
+  min-height: 0;
 }
 .ap-section {
   display: flex;
   flex-direction: column;
   gap: var(--sp-2);
+  min-width: 0;
 }
 
 /* 场景草稿步骤 */

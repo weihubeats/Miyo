@@ -19,7 +19,10 @@ const apiMock = vi.hoisted(() => ({
   })),
 }))
 
-vi.mock('vue-router', () => ({
+vi.mock('vue-router', async (importOriginal) => ({
+  // 保留 createRouter / createWebHistory：PageHeader → WorkbenchSwitcher →
+  // PluginManager → @/router 链路需要真实工厂供模块初始化。
+  ...(await importOriginal<typeof import('vue-router')>()),
   useRoute: () => ({ query: routeMock.query }),
   useRouter: () => ({ push: vi.fn() }),
 }))

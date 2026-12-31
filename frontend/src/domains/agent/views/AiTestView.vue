@@ -26,9 +26,8 @@ const workspace = useWorkspaceStore()
 
 onMounted(async () => {
   await ai.bindEvents()
+  // initContext 会确保激活项目并加载会话 / 场景；项目切换由 store 内 watch 接管。
   await ai.initContext()
-  await ai.loadSessions()
-  await ai.loadScenarios()
 })
 
 const projectOptions = computed(() =>

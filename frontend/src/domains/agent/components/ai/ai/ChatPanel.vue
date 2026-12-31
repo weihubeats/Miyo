@@ -1,12 +1,19 @@
 <script setup lang="ts">
 /**
- * ChatPanel：AI 对话（消息流 / 工具调用卡 / 副作用确认卡 / 快捷提示）。
- * 流式中的 assistant 内容与工具卡为临时态（done 后以持久化消息为准）。
+ * ChatPanel：AI 对话（消息流 / 工具调用卡 / 副作用审批卡 / 会话管理 / 快捷提示）。
+ * - 滚动：仅在用户贴近底部时跟随流式输出，向上阅读后暂停并出现「回到底部」提示；
+ *   切换会话时记住 / 恢复各会话滚动位置。
+ * - 会话：搜索 + 完整列表 + 切换 / 删除（二次确认）/ 当前高亮 / 新建。
+ * - 工具与审批：信息密度更高的折叠卡，大 JSON 限高滚动 + 复制；审批展示风险与目标，
+ *   提交期间禁用按钮，失败时由 store 自动恢复待审批状态。
  */
 import { computed, nextTick, ref, watch } from 'vue'
 import { useLocaleStore } from '@/stores/locale'
 import { useAiTestStore } from '@/domains/agent/stores/aiTest'
-import { renderMarkdownLite } from '@/utils/markdownLite'
+import { copyText } from '@/utils/clipboard'
+import ChatMarkdown from './ChatMarkdown.vue'
+import ToolCallCard from './ToolCallCard.vue'
+import JsonBlock from './JsonBlock.vue'
 import Icon from '@/components/ui/Icon.vue'
 import EmptyState from '@/components/ui/EmptyState.vue'
 import type { AiMessageView } from '@/types/miyoApi.d'
@@ -16,6 +23,7 @@ const ai = useAiTestStore()
 
 const input = ref('')
 const scrollEl = ref<HTMLElement | null>(null)
+const copiedMsgId = ref<string | null>(null)
 
 const QUICK_PROMPTS = [
   'ai.quick.scenario',
@@ -31,166 +39,444 @@ function send(): void {
   void ai.send(text)
 }
 
-/** 消息流末尾跟随滚动。 */
+async function copyMessage(msg: AiMessageView): Promise<void> {
+  if (!msg.content) return
+  await copyText(msg.content)
+  copiedMsgId.value = msg.id
+  setTimeout(() => {
+    if (copiedMsgId.value === msg.id) copiedMsgId.value = null
+  }, 1500)
+}
+
+// ---------- 会话管理 ----------
+const sessionsOpen = ref(false)
+const sessionQuery = ref('')
+const deleteTargetId = ref<string | null>(null)
+const deletingId = ref<string | null>(null)
+
+const filteredSessions = computed(() => {
+  const q = sessionQuery.value.trim().toLowerCase()
+  const list = ai.sessions
+  if (!q) return list
+  return list.filter((s) => (s.title || t('ai.newChat')).toLowerCase().includes(q))
+})
+
+function sessionTitleOf(title: string | null | undefined): string {
+  return title || t('ai.newChat')
+}
+
+async function chooseSession(id: string): Promise<void> {
+  deleteTargetId.value = null
+  sessionsOpen.value = false
+  await ai.selectSession(id)
+}
+
+async function confirmDelete(id: string): Promise<void> {
+  if (deletingId.value) return
+  deletingId.value = id
+  try {
+    await ai.deleteSession(id)
+  } finally {
+    deletingId.value = null
+    deleteTargetId.value = null
+  }
+}
+
+function startNewSession(): void {
+  deleteTargetId.value = null
+  void ai.newSession()
+}
+
+// ---------- 消息阅读 / 智能滚动 ----------
+const NEAR_BOTTOM_PX = 72
+const atBottom = ref(true)
+const hasNewBelow = ref(false)
+/** 切换会话时延后到消息加载完成后恢复的滚动位置。 */
+let pendingRestoreTop: number | null = null
+const savedScroll = new Map<string, number>()
+
+const showJump = computed(() => !atBottom.value && hasNewBelow.value)
+
+function isNearBottom(): boolean {
+  const el = scrollEl.value
+  if (!el) return true
+  return el.scrollHeight - el.scrollTop - el.clientHeight <= NEAR_BOTTOM_PX
+}
+
+function onScroll(): void {
+  atBottom.value = isNearBottom()
+  if (atBottom.value) hasNewBelow.value = false
+}
+
+function scrollToBottom(): void {
+  const el = scrollEl.value
+  if (!el) return
+  el.scrollTop = el.scrollHeight
+  atBottom.value = true
+  hasNewBelow.value = false
+}
+
+function jumpToBottom(): void {
+  scrollToBottom()
+}
+
 watch(
-  [() => ai.messages.length, () => ai.streamContent, () => ai.toolCards.length],
-  () => {
+  () => ai.activeSessionId,
+  (newId, oldId) => {
+    if (oldId && scrollEl.value) savedScroll.set(oldId, scrollEl.value.scrollTop)
+    const saved = newId ? savedScroll.get(newId) : undefined
+    pendingRestoreTop = saved ?? null
+    atBottom.value = pendingRestoreTop == null
+    hasNewBelow.value = false
     void nextTick(() => {
-      const el = scrollEl.value
-      if (el) el.scrollTop = el.scrollHeight
+      if (pendingRestoreTop == null) scrollToBottom()
     })
   },
 )
 
-/** tool 消息回显为紧凑卡片（结果 JSON 截断）。 */
-function toolMsgOf(msg: AiMessageView): { name: string; ok: boolean } | null {
-  const callId = msg.tool_call_id ?? ''
-  // 前一个 assistant 消息的 tool_calls 里找同名工具。
-  const idx = ai.messages.findIndex((m) => m.id === msg.id)
-  for (let i = idx - 1; i >= 0; i -= 1) {
-    const m = ai.messages[i]!
-    if (m.role === 'assistant' && Array.isArray(m.tool_calls)) {
-      const call = m.tool_calls.find(
-        (c) => (c as { id?: string }).id === callId,
-      ) as { function?: { name?: string } } | undefined
-      if (call?.function?.name) return { name: call.function.name, ok: !msg.content?.includes('"error"') }
+/** 新消息 / 流式内容 / 工具卡 / 审批卡变化时：贴底则跟随，否则只提示有新内容。 */
+watch(
+  [
+    () => ai.messages.length,
+    () => ai.streamContent,
+    () => ai.toolCards.length,
+    () => ai.pendingApproval?.callId,
+  ],
+  async () => {
+    await nextTick()
+    if (pendingRestoreTop != null && scrollEl.value) {
+      scrollEl.value.scrollTop = pendingRestoreTop
+      pendingRestoreTop = null
+      atBottom.value = isNearBottom()
+      return
     }
-    if (m.role === 'assistant') break
+    if (atBottom.value) scrollToBottom()
+    else hasNewBelow.value = true
+  },
+)
+
+// ---------- 持久化工具消息 → ToolCallCard ----------
+interface ToolView {
+  name: string
+  args: unknown
+  result: unknown
+  ok: boolean
+}
+function parseJsonLike(raw: string | null | undefined): unknown {
+  if (raw == null || raw === '') return null
+  try {
+    return JSON.parse(raw)
+  } catch {
+    return raw
   }
-  return { name: 'tool', ok: true }
+}
+const toolViews = computed<Map<string, ToolView>>(() => {
+  const calls = new Map<string, { name: string; args: unknown }>()
+  for (const m of ai.messages) {
+    if (m.role !== 'assistant' || !Array.isArray(m.tool_calls)) continue
+    for (const call of m.tool_calls as { id?: string; function?: { name?: string; arguments?: string } }[]) {
+      if (!call?.id) continue
+      calls.set(call.id, {
+        name: call.function?.name ?? 'tool',
+        args: parseJsonLike(call.function?.arguments),
+      })
+    }
+  }
+  const out = new Map<string, ToolView>()
+  for (const m of ai.messages) {
+    if (m.role !== 'tool') continue
+    const call = calls.get(m.tool_call_id ?? '')
+    const result = parseJsonLike(m.content)
+    const errLike =
+      typeof result === 'string'
+        ? /"error"\s*:\s*"[^"]+/.test(result)
+        : !!(result && typeof result === 'object' && 'error' in result && (result as { error?: unknown }).error)
+    out.set(m.id, {
+      name: call?.name ?? 'tool',
+      args: call?.args ?? {},
+      result,
+      ok: !errLike,
+    })
+  }
+  return out
+})
+
+// ---------- 待审批卡片 ----------
+const approving = ref(false)
+
+const pendingRisk = computed(() => ai.pendingApproval?.risk ?? 'write')
+const pendingName = computed(() => ai.pendingApproval?.name ?? '')
+
+const approvalProject = computed(() => ai.workspace.project?.name ?? ai.projectId ?? '—')
+const approvalTarget = computed(() => {
+  const args = ai.pendingApproval?.args
+  if (!args || typeof args !== 'object' || Array.isArray(args)) return ''
+  const obj = args as Record<string, unknown>
+  const keys = [
+    'scenarioId',
+    'scenario_id',
+    'runId',
+    'run_id',
+    'endpointId',
+    'endpoint_id',
+    'url',
+    'path',
+    'name',
+  ]
+  const parts: string[] = []
+  for (const k of keys) {
+    const v = obj[k]
+    if (v != null && v !== '') parts.push(`${k}: ${String(v)}`)
+  }
+  if (parts.length) return parts.join(' · ')
+  const first = Object.entries(obj).find(([, v]) => v != null && v !== '')
+  return first ? `${first[0]}: ${String(first[1])}` : ''
+})
+
+async function submitApproval(approved: boolean): Promise<void> {
+  if (approving.value) return
+  approving.value = true
+  try {
+    await ai.approve(approved)
+  } finally {
+    approving.value = false
+  }
 }
 
-const streamHtml = computed(() => renderMarkdownLite(ai.streamContent))
-
 const sessionTitle = computed(
-  () => ai.sessions.find((s) => s.id === ai.activeSessionId)?.title ?? t('ai.newChat'),
+  () => sessionTitleOf(ai.sessions.find((s) => s.id === ai.activeSessionId)?.title),
 )
 </script>
 
 <template>
   <section class="chat-panel">
-    <!-- 会话头 -->
+    <!-- 会话头 + 会话列表 -->
     <header class="chat-head">
       <div class="chat-title-row">
-        <h3 class="chat-title">{{ sessionTitle }}</h3>
-        <button class="miyo-btn miyo-btn-sm" @click="ai.newSession()">
-          <Icon name="plus" :size="12" />
-          {{ t('ai.newChat') }}
-        </button>
+        <h3 class="chat-title" :title="sessionTitle">{{ sessionTitle }}</h3>
+        <div class="chat-head-actions">
+          <button class="miyo-btn miyo-btn-sm" @click="startNewSession">
+            <Icon name="plus" :size="12" />
+            {{ t('ai.newChat') }}
+          </button>
+          <button
+            class="miyo-btn miyo-btn-sm"
+            :class="{ 'is-active': sessionsOpen }"
+            :title="t('ai.sessions')"
+            @click="sessionsOpen = !sessionsOpen"
+          >
+            <Icon name="history" :size="12" />
+            {{ t('ai.sessions') }}
+            <span class="session-count">{{ ai.sessions.length }}</span>
+          </button>
+        </div>
       </div>
-      <div v-if="ai.sessions.length > 0" class="chat-sessions">
-        <button
-          v-for="s in ai.sessions.slice(0, 6)"
-          :key="s.id"
-          class="chat-session-chip"
-          :class="{ active: s.id === ai.activeSessionId }"
-          :title="s.title"
-          @click="ai.selectSession(s.id)"
-        >
-          {{ s.title || t('ai.newChat') }}
-        </button>
+
+      <div v-if="sessionsOpen" class="sessions-box">
+        <div class="sessions-search">
+          <Icon name="search" :size="12" class="sessions-search-icon" />
+          <input
+            v-model="sessionQuery"
+            class="sessions-search-input"
+            type="text"
+            :placeholder="t('ai.searchSessions')"
+            spellcheck="false"
+          />
+        </div>
+        <div class="sessions-list">
+          <div v-if="filteredSessions.length === 0" class="sessions-empty">
+            {{ sessionQuery.trim() ? t('ai.noSessionMatch') : t('ai.noSessions') }}
+          </div>
+          <div
+            v-for="s in filteredSessions"
+            :key="s.id"
+            class="session-row"
+            :class="{ active: s.id === ai.activeSessionId }"
+          >
+            <button
+              type="button"
+              class="session-open"
+              :title="sessionTitleOf(s.title)"
+              @click="chooseSession(s.id)"
+            >
+              <span class="session-open-title" :title="sessionTitleOf(s.title)">{{ sessionTitleOf(s.title) }}</span>
+              <span v-if="ai.runningSessionIds.includes(s.id)" class="session-running">
+                <span class="session-running-dot" />
+                {{ t('ai.sessionRunning') }}
+              </span>
+            </button>
+            <template v-if="deleteTargetId === s.id">
+              <span class="session-confirm-text">{{ t('ai.deleteSessionConfirm') }}</span>
+              <button
+                type="button"
+                class="miyo-btn miyo-btn-danger-solid miyo-btn-sm"
+                :disabled="deletingId === s.id"
+                @click="confirmDelete(s.id)"
+              >
+                {{ t('common.delete') }}
+              </button>
+              <button
+                type="button"
+                class="miyo-btn miyo-btn-sm"
+                :disabled="deletingId === s.id"
+                @click="deleteTargetId = null"
+              >
+                {{ t('common.cancel') }}
+              </button>
+            </template>
+            <button
+              v-else
+              type="button"
+              class="session-del"
+              :title="t('common.delete')"
+              @click="deleteTargetId = s.id"
+            >
+              <Icon name="trash" :size="12" />
+            </button>
+          </div>
+        </div>
       </div>
     </header>
 
     <!-- 消息流 -->
-    <div ref="scrollEl" class="chat-scroll">
-      <EmptyState
-        v-if="ai.messages.length === 0 && !ai.streaming"
-        class="chat-empty"
-        icon="zap"
-        :title="t('ai.empty')"
-      >
-        <div class="empty-quick">
-          <button
-            v-for="key in QUICK_PROMPTS"
-            :key="key"
-            class="quick-chip"
-            :disabled="!ai.projectId"
-            @click="ai.send(t(key))"
-          >
-            {{ t(key) }}
-          </button>
-        </div>
-      </EmptyState>
+    <div class="chat-body">
+      <div ref="scrollEl" class="chat-scroll" @scroll="onScroll">
+        <EmptyState
+          v-if="ai.messages.length === 0 && !ai.streaming && !ai.pendingApproval"
+          class="chat-empty"
+          icon="zap"
+          :title="t('ai.empty')"
+        >
+          <div class="empty-quick">
+            <button
+              v-for="key in QUICK_PROMPTS"
+              :key="key"
+              class="quick-chip"
+              :disabled="!ai.projectId"
+              @click="ai.send(t(key))"
+            >
+              {{ t(key) }}
+            </button>
+          </div>
+        </EmptyState>
 
-      <template v-for="msg in ai.messages" :key="msg.id">
-        <!-- 用户 -->
-        <div v-if="msg.role === 'user'" class="msg msg-user">
-          <div class="bubble-user">{{ msg.content }}</div>
-        </div>
-        <!-- 助手文本 -->
-        <div v-else-if="msg.role === 'assistant' && msg.content" class="msg msg-assistant">
-          <!-- eslint-disable-next-line vue/no-v-html -->
-          <div class="bubble-assistant" v-html="renderMarkdownLite(msg.content)" />
-        </div>
-        <!-- 工具调用卡（持久化 tool 消息） -->
-        <div v-else-if="msg.role === 'tool'" class="msg msg-tool">
-          <div class="tool-card done">
-            <div class="tool-head">
-              <Icon name="terminal" :size="12" />
-              <span class="tool-name">{{ toolMsgOf(msg)?.name }}</span>
-              <Icon
-                :name="toolMsgOf(msg)?.ok ? 'check' : 'x'"
-                :size="12"
-                :class="toolMsgOf(msg)?.ok ? 'tool-ok' : 'tool-fail'"
-              />
+        <template v-for="msg in ai.messages" :key="msg.id">
+          <!-- 用户 -->
+          <div v-if="msg.role === 'user'" class="msg msg-user">
+            <div class="bubble-user">{{ msg.content }}</div>
+          </div>
+          <!-- 助手文本 -->
+          <div v-else-if="msg.role === 'assistant' && msg.content" class="msg msg-assistant">
+            <div class="bubble-assistant">
+              <ChatMarkdown :source="msg.content" />
+            </div>
+            <button
+              type="button"
+              class="msg-copy"
+              :title="t('ai.copyMessage')"
+              @click="copyMessage(msg)"
+            >
+              <Icon :name="copiedMsgId === msg.id ? 'check' : 'copy'" :size="11" />
+              {{ copiedMsgId === msg.id ? t('ai.codeCopied') : t('ai.copyMessage') }}
+            </button>
+          </div>
+          <!-- 工具调用卡（持久化 tool 消息） -->
+          <div v-else-if="msg.role === 'tool'" class="msg msg-tool">
+            <ToolCallCard
+              v-if="toolViews.get(msg.id)"
+              :name="toolViews.get(msg.id)!.name"
+              :args="toolViews.get(msg.id)!.args"
+              :result="toolViews.get(msg.id)!.result"
+              :ok="toolViews.get(msg.id)!.ok"
+            />
+          </div>
+          <!-- 产物提示条（详情在右栏） -->
+          <div v-else-if="msg.role === 'artifact' && msg.artifact" class="msg msg-artifact">
+            <button
+              class="artifact-link"
+              @click="ai.activeArtifactType = msg.artifact!.type; ai.artifactPanelOpen = true"
+            >
+              <Icon name="layout-grid" :size="12" />
+              {{ t(`ai.artifact.${msg.artifact.type}`) }}
+              <Icon name="arrow-up-right" :size="11" />
+            </button>
+          </div>
+        </template>
+
+        <!-- 流式临时态 -->
+        <template v-if="ai.streaming">
+          <div v-for="card in ai.toolCards" :key="card.callId" class="msg msg-tool">
+            <ToolCallCard
+              :name="card.name"
+              :args="card.args"
+              :result="card.result"
+              :ok="card.ok"
+              :duration-ms="card.durationMs ?? null"
+            />
+          </div>
+          <div v-if="ai.streamContent" class="msg msg-assistant">
+            <div class="bubble-assistant streaming">
+              <ChatMarkdown :source="ai.streamContent" />
             </div>
           </div>
-        </div>
-        <!-- 产物提示条（详情在右栏） -->
-        <div v-else-if="msg.role === 'artifact' && msg.artifact" class="msg msg-artifact">
-          <button class="artifact-link" @click="ai.activeArtifactType = msg.artifact!.type; ai.artifactPanelOpen = true">
-            <Icon name="layout-grid" :size="12" />
-            {{ t(`ai.artifact.${msg.artifact.type}`) }}
-            <Icon name="arrow-up-right" :size="11" />
-          </button>
-        </div>
-      </template>
+          <div v-else-if="ai.toolCards.length === 0" class="msg msg-assistant">
+            <div class="bubble-assistant streaming"><span class="dot-spin" />…</div>
+          </div>
+        </template>
 
-      <!-- 流式临时态 -->
-      <template v-if="ai.streaming">
-        <div v-for="card in ai.toolCards" :key="card.callId" class="msg msg-tool">
-          <div class="tool-card" :class="{ done: card.ok !== null, fail: card.ok === false }">
-            <div class="tool-head">
-              <Icon name="terminal" :size="12" />
-              <span class="tool-name">{{ card.name }}</span>
-              <span v-if="card.ok === null" class="tool-spin" />
-              <Icon v-else-if="card.ok" name="check" :size="12" class="tool-ok" />
-              <Icon v-else name="x" :size="12" class="tool-fail" />
+        <!-- 副作用确认卡 -->
+        <div v-if="ai.pendingApproval" class="msg msg-pending">
+          <div class="pending-card" :class="`risk-${pendingRisk}`">
+            <div class="pending-head">
+              <Icon name="alert-triangle" :size="14" />
+              <span class="pending-title">{{ t('ai.pendingTitle') }}</span>
+              <span class="risk-chip">{{ t(`ai.risk.${pendingRisk}`) }}</span>
             </div>
-          </div>
-        </div>
-        <div v-if="ai.streamContent" class="msg msg-assistant">
-          <!-- eslint-disable-next-line vue/no-v-html -->
-          <div class="bubble-assistant streaming" v-html="streamHtml" />
-        </div>
-        <div v-else-if="ai.toolCards.length === 0" class="msg msg-assistant">
-          <div class="bubble-assistant streaming"><span class="dot-spin" />…</div>
-        </div>
-      </template>
-
-      <!-- 副作用确认卡 -->
-      <div v-if="ai.pendingApproval" class="msg msg-pending">
-        <div class="pending-card" :class="`risk-${ai.pendingApproval.risk}`">
-          <div class="pending-head">
-            <Icon name="alert-triangle" :size="14" />
-            <span class="pending-title">{{ t('ai.pendingTitle') }}</span>
-            <span class="risk-chip">{{ t(`ai.risk.${ai.pendingApproval.risk}`) }}</span>
-          </div>
-          <div class="pending-tool">
-            <span class="tool-name mono">{{ ai.pendingApproval.name }}</span>
-          </div>
-          <pre class="pending-args">{{ JSON.stringify(ai.pendingApproval.args, null, 2) }}</pre>
-          <div class="pending-actions">
-            <button class="miyo-btn miyo-btn-danger-solid miyo-btn-sm" @click="ai.approve(true)">
-              {{ t('ai.approve') }}
-            </button>
-            <button class="miyo-btn miyo-btn-sm" @click="ai.approve(false)">
-              {{ t('ai.deny') }}
-            </button>
+            <div class="pending-meta">
+              <div class="pending-meta-row">
+                <span class="pending-meta-key">{{ t('ai.pendingProject') }}</span>
+                <span class="pending-meta-val">{{ approvalProject }}</span>
+              </div>
+              <div v-if="approvalTarget" class="pending-meta-row">
+                <span class="pending-meta-key">{{ t('ai.pendingTarget') }}</span>
+                <span class="pending-meta-val mono">{{ approvalTarget }}</span>
+              </div>
+              <div class="pending-meta-row">
+                <span class="pending-meta-key">{{ t('ai.pendingTool') }}</span>
+                <span class="pending-meta-val mono">{{ pendingName }}</span>
+              </div>
+            </div>
+            <JsonBlock :value="ai.pendingApproval.args ?? {}" :label="t('ai.pendingArgs')" />
+            <div class="pending-actions">
+              <div class="pending-consequences">
+                <div class="pending-hint approve">{{ t('ai.approveHint') }}</div>
+                <div class="pending-hint deny">{{ t('ai.denyHint') }}</div>
+              </div>
+              <div class="pending-buttons">
+                <button
+                  class="miyo-btn miyo-btn-danger-solid miyo-btn-sm"
+                  :disabled="approving"
+                  @click="submitApproval(true)"
+                >
+                  {{ t('ai.approve') }}
+                </button>
+                <button
+                  class="miyo-btn miyo-btn-sm"
+                  :disabled="approving"
+                  @click="submitApproval(false)"
+                >
+                  {{ t('ai.deny') }}
+                </button>
+              </div>
+            </div>
           </div>
         </div>
       </div>
+
+      <button v-if="showJump" type="button" class="chat-jump" @click="jumpToBottom">
+        <Icon name="chevron-down" :size="12" />
+        {{ t('ai.jumpToLatest') }}
+      </button>
     </div>
 
     <!-- 输入区 -->
@@ -245,6 +531,7 @@ const sessionTitle = computed(
 }
 .chat-title {
   margin: 0;
+  min-width: 0;
   font-size: var(--fs-sm);
   font-weight: 600;
   color: var(--text-1);
@@ -252,32 +539,145 @@ const sessionTitle = computed(
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.chat-sessions {
-  display: flex;
-  gap: var(--sp-1);
-  margin-top: var(--sp-2);
-  overflow-x: auto;
-}
-.chat-session-chip {
+.chat-head-actions {
   flex: none;
-  max-width: 160px;
+  display: flex;
+  align-items: center;
+  gap: var(--sp-1);
+}
+.chat-head-actions .miyo-btn.is-active {
+  background: var(--bg-hover);
+  border-color: var(--border-strong);
+}
+.session-count {
+  padding: 0 5px;
+  border-radius: var(--radius-sm);
+  background: var(--bg-hover);
+  color: var(--text-2);
+  font-size: var(--fs-2xxs);
+  font-variant-numeric: tabular-nums;
+}
+
+/* 会话列表（紧凑内联面板） */
+.sessions-box {
+  margin-top: var(--sp-2);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--bg-panel);
+  overflow: hidden;
+}
+.sessions-search {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-1);
+  padding: 5px var(--sp-2);
+  border-bottom: 1px solid var(--border);
+}
+.sessions-search-icon {
+  color: var(--text-3);
+  flex: none;
+}
+.sessions-search-input {
+  flex: 1;
+  min-width: 0;
+  border: none;
+  outline: none;
+  background: transparent;
+  color: var(--text-1);
+  font-size: var(--fs-xs);
+}
+.sessions-list {
+  max-height: 240px;
+  overflow-y: auto;
+  padding: 4px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.sessions-empty {
+  padding: var(--sp-3);
+  text-align: center;
+  font-size: var(--fs-xxs);
+  color: var(--text-3);
+}
+.session-row {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-1);
+  padding: 2px 4px;
+  border-radius: var(--radius-sm);
+}
+.session-row:hover {
+  background: var(--bg-hover);
+}
+.session-row.active {
+  background: var(--accent-tint);
+}
+.session-open {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 1px;
+  border: none;
+  background: transparent;
+  color: var(--text-2);
+  cursor: pointer;
+  text-align: left;
+  padding: 3px 4px;
+  font-size: var(--fs-xs);
+}
+.session-row.active .session-open {
+  color: var(--text-1);
+  font-weight: 600;
+}
+.session-open-title {
+  max-width: 100%;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  padding: 2px 8px;
-  border-radius: var(--radius-sm);
-  border: 1px solid var(--border);
-  background: var(--bg-panel);
-  color: var(--text-2);
-  font-size: var(--fs-xxs);
-  cursor: pointer;
 }
-.chat-session-chip.active {
+.session-running {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  font-size: var(--fs-2xxs);
+  color: var(--accent);
+  font-weight: 400;
+}
+.session-running-dot {
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: var(--accent);
+}
+.session-del {
+  flex: none;
+  display: inline-flex;
+  border: none;
+  background: transparent;
+  color: var(--text-3);
+  cursor: pointer;
+  padding: 3px;
+  border-radius: var(--radius-sm);
+}
+.session-del:hover {
   background: var(--bg-hover);
-  color: var(--text-1);
-  border-color: var(--border-strong);
+  color: var(--danger);
+}
+.session-confirm-text {
+  flex: none;
+  font-size: var(--fs-2xxs);
+  color: var(--text-3);
 }
 
+.chat-body {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  display: flex;
+}
 .chat-scroll {
   flex: 1;
   min-height: 0;
@@ -311,10 +711,31 @@ const sessionTitle = computed(
   background: var(--bg-hover);
   color: var(--text-1);
 }
+.chat-jump {
+  position: absolute;
+  left: 50%;
+  bottom: var(--sp-3);
+  transform: translateX(-50%);
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px 10px;
+  border-radius: var(--radius-pill);
+  border: 1px solid var(--border-strong);
+  background: var(--bg-elevated);
+  color: var(--text-1);
+  font-size: var(--fs-xxs);
+  cursor: pointer;
+  box-shadow: var(--shadow-md);
+}
+.chat-jump:hover {
+  background: var(--bg-hover);
+}
 
 .msg {
   display: flex;
   flex-direction: column;
+  min-width: 0;
 }
 .msg-user {
   align-items: flex-end;
@@ -331,9 +752,11 @@ const sessionTitle = computed(
 }
 .msg-assistant {
   align-items: flex-start;
+  position: relative;
 }
 .bubble-assistant {
-  max-width: 92%;
+  max-width: 94%;
+  min-width: 0;
   padding: var(--sp-2) var(--sp-3);
   border-radius: var(--radius-lg);
   background: var(--bg-card);
@@ -343,77 +766,26 @@ const sessionTitle = computed(
   line-height: 1.65;
   word-break: break-word;
 }
-.bubble-assistant :deep(p) {
-  margin: 0 0 var(--sp-2);
-}
-.bubble-assistant :deep(p:last-child) {
-  margin-bottom: 0;
-}
-.bubble-assistant :deep(ul),
-.bubble-assistant :deep(ol) {
-  margin: 0 0 var(--sp-2);
-  padding-left: var(--sp-4);
-}
-.bubble-assistant :deep(code) {
-  font-family: var(--font-mono, monospace);
-  font-size: 0.92em;
-  background: var(--bg-code);
+.msg-copy {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  margin-top: 2px;
+  border: none;
+  background: transparent;
+  color: var(--text-3);
+  font-size: var(--fs-2xxs);
+  cursor: pointer;
   padding: 1px 4px;
   border-radius: var(--radius-sm);
 }
-.bubble-assistant :deep(pre) {
-  background: var(--bg-code);
-  padding: var(--sp-2);
-  border-radius: var(--radius-md);
-  overflow-x: auto;
+.msg-copy:hover {
+  background: var(--bg-hover);
+  color: var(--text-1);
 }
 
 .msg-tool {
   align-items: flex-start;
-}
-.tool-card {
-  display: flex;
-  flex-direction: column;
-  gap: var(--sp-1);
-  padding: var(--sp-1) var(--sp-2);
-  border-radius: var(--radius-md);
-  border: 1px dashed var(--border);
-  background: var(--bg-panel);
-  font-size: var(--fs-xs);
-  color: var(--text-3);
-  min-width: 200px;
-}
-.tool-card.done {
-  border-style: solid;
-}
-.tool-card.fail {
-  border-color: var(--danger);
-}
-.tool-head {
-  display: flex;
-  align-items: center;
-  gap: var(--sp-1);
-}
-.tool-name {
-  color: var(--text-2);
-  font-size: var(--fs-xxs);
-}
-.tool-name.mono {
-  font-family: var(--font-mono, monospace);
-}
-.tool-ok {
-  color: var(--success);
-}
-.tool-fail {
-  color: var(--danger);
-}
-.tool-spin {
-  width: 10px;
-  height: 10px;
-  border: 2px solid var(--border-strong);
-  border-top-color: var(--accent);
-  border-radius: 50%;
-  animation: spin 0.8s linear infinite;
 }
 .dot-spin {
   display: inline-block;
@@ -486,26 +858,54 @@ const sessionTitle = computed(
   background: var(--danger-tint);
   color: var(--danger);
 }
-.pending-tool {
-  font-size: var(--fs-sm);
-  color: var(--text-2);
+.pending-meta {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
 }
-.pending-args {
-  margin: 0;
-  max-height: 180px;
-  overflow: auto;
-  padding: var(--sp-2);
-  border-radius: var(--radius-md);
-  background: var(--bg-code);
+.pending-meta-row {
+  display: flex;
+  gap: var(--sp-2);
+  font-size: var(--fs-xxs);
+  min-width: 0;
+}
+.pending-meta-key {
+  flex: none;
+  min-width: 54px;
+  color: var(--text-3);
+}
+.pending-meta-val {
+  flex: 1;
+  min-width: 0;
   color: var(--text-2);
+  overflow-wrap: anywhere;
+}
+.mono {
   font-family: var(--font-mono, monospace);
-  font-size: var(--fs-xs);
-  white-space: pre-wrap;
 }
 .pending-actions {
   display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
   gap: var(--sp-2);
-  justify-content: flex-end;
+  flex-wrap: wrap;
+}
+.pending-consequences {
+  flex: 1;
+  min-width: 140px;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  font-size: var(--fs-2xxs);
+  color: var(--text-3);
+}
+.pending-hint.approve {
+  color: var(--warning);
+}
+.pending-buttons {
+  flex: none;
+  display: flex;
+  gap: var(--sp-2);
 }
 
 .chat-input-row {

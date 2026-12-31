@@ -9,7 +9,7 @@
  *   中部 slot 放工作台上下文（模式切换 / 连接状态 / 面包屑），不放返回钮
  *   与核心操作（连接、运行、保存）混排。
  *
- * 骨架：[Brand(标题，点击回首页)] [BackButton] [default slot] [spacer] [actions slot]
+ * 骨架：[Brand(标题，点击回首页)] [WorkbenchSwitcher] [BackButton] [default slot] [spacer] [actions slot]
  * - 整行可拖拽窗口（.miyo-topbar 全局类，style.css 单点定义），交互子元素豁免；
  * - macOS 主窗交通灯占左上 88px（style.css 的 `data-window='main'` 规则预留，
  *   同 WorkspaceView 惯例）；弹出子窗是原生标题栏，不留死区；
@@ -20,6 +20,7 @@
 import { computed, getCurrentInstance } from 'vue'
 import Brand from '@/domains/workspace/components/Brand.vue'
 import BackButton from '@/components/navigation/BackButton.vue'
+import WorkbenchSwitcher from '@/components/navigation/WorkbenchSwitcher.vue'
 import { useLocaleStore } from '@/stores/locale'
 import { NAV_HOME } from '@/composables/useGoBack'
 
@@ -83,6 +84,7 @@ function forwardBack(): boolean {
 <template>
   <header class="miyo-topbar">
     <Brand v-if="!hideBrand" :title="title" :subtitle="subtitle" class="miyo-topbar-brand" />
+    <WorkbenchSwitcher v-if="!hideBrand" />
     <BackButton
       v-if="!hideBack"
       :label="resolvedBackLabel"

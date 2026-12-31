@@ -16,7 +16,10 @@ const apiMock = vi.hoisted(() => ({
   sseDisconnect: vi.fn(async () => true),
 }))
 
-vi.mock('vue-router', () => ({
+vi.mock('vue-router', async (importOriginal) => ({
+  // 保留 createRouter / createWebHistory：PageHeader → WorkbenchSwitcher →
+  // PluginManager → @/router 链路需要真实工厂供模块初始化。
+  ...(await importOriginal<typeof import('vue-router')>()),
   useRouter: () => routerMock,
   // Brand（PageHeader 内）自指守卫需要当前路径
   useRoute: () => ({ path: '/realtime' }),

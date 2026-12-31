@@ -3,12 +3,15 @@
  * QuickSearch：全局命令面板（⌘K / Ctrl+K）。
  *
  * 检索范围：接口（名称 + method + 路径）、场景、环境、已加载的请求历史、
- * 全局操作（新建请求 / 设置 / Mock 启停 / 深浅主题）。空查询展示「最近打开」
+ * 已加载的测试用例、全局操作与已安装插件命令。空查询展示「最近打开」
  * 与全部操作；模糊匹配走 utils/fuzzyMatch（子序列 + 词首/连续加分，多词过滤）。
  * 键盘：↑↓ 循环选择、Enter 打开、Esc 关闭；设置 / Mock 两类动作涉及宿主
  * 局部状态（弹窗 ref、Mock 忙标志），经 action 事件交 WorkspaceView 处理。
+ *
+ * 场景搜索异步：200ms 防抖 + 请求序号 + 项目校验 + 项目级缓存，
+ * 空查询立即清空，迟到响应不会覆盖新查询 / 新项目。
  */
-import { computed, nextTick, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useLocaleStore } from '@/stores/locale'
 import { useWorkspaceStore } from '@/stores/workspace'
 import { useIntegrationStore } from '@/domains/integration/stores/integration'
@@ -20,7 +23,7 @@ import { fuzzyScore } from '@/utils/fuzzyMatch'
 import { methodTextTone } from '@/utils/methodTone'
 import Icon from '@/components/ui/Icon.vue'
 import type { IconName } from '@/components/ui/Icon.vue'
-import type { Endpoint, RequestHistory } from '@/types/miyoApi.d'
+import type { Endpoint, RequestHistory, Scenario, TestCase } from '@/types/miyoApi.d'
 
 const props = defineProps<{ open: boolean }>()
 const emit = defineEmits<{
@@ -39,6 +42,10 @@ const inputEl = ref<HTMLInputElement | null>(null)
 const listEl = ref<HTMLElement | null>(null)
 const activeIdx = ref(0)
 
+const DEBOUNCE_MS = 200
+const HISTORY_SCAN_LIMIT = 200
+const MAX_RESULTS = 60
+
 interface Item {
   key: string
   group:
@@ -47,21 +54,32 @@ interface Item {
     | 'scenarios'
     | 'environments'
     | 'history'
+    | 'cases'
     | 'actions'
     | 'commands'
   title: string
   subtitle: string
   icon: IconName
   method?: string
+  badge?: string
   score: number
   run: () => void
 }
 
 const close = (): void => emit('update:open', false)
 
+/** 防止连续 Enter 重复触发同一（可能危险）动作，直到面板再次打开。 */
+let executing = false
 function runItem(item: Item): void {
+  if (executing) return
+  executing = true
   close()
-  item.run()
+  try {
+    item.run()
+  } catch (e) {
+    executing = false
+    throw e
+  }
 }
 
 // ---------- 数据源 ----------
@@ -74,6 +92,7 @@ function endpointItem(ep: Endpoint, score: number, group: Item['group']): Item {
     subtitle: `${ep.method} ${ep.path}`,
     icon: 'file',
     method: ep.method,
+    badge: store.activeTabId === ep.id ? t('quicksearch.currentEndpoint') : undefined,
     score,
     run: () => store.openEndpoint(ep),
   }
@@ -88,6 +107,7 @@ const recents = computed<Item[]>(() => {
       return ep ? endpointItem(ep, 1000 - i, 'recent') : null
     })
     .filter((v): v is Item => v !== null)
+    .slice(0, 6)
 })
 
 const matchedEndpoints = computed<Item[]>(() => {
@@ -95,59 +115,97 @@ const matchedEndpoints = computed<Item[]>(() => {
   if (!q) return []
   return store.endpoints
     .map((ep): Item | null => {
-      const s = fuzzyScore(`${ep.name} ${ep.path}`, q)
-      return s == null ? null : endpointItem(ep, s, 'endpoints')
+      const s = fuzzyScore(`${ep.name} ${ep.method} ${ep.path}`, q)
+      if (s == null) return null
+      // 当前打开接口轻量加权，便于快速回到正在编辑的接口。
+      return endpointItem(ep, store.activeTabId === ep.id ? s + 20 : s, 'endpoints')
     })
     .filter((v): v is Item => v !== null)
     .sort((a, b) => b.score - a.score)
-    .slice(0, 12)
+    .slice(0, 10)
 })
 
 const integration = useIntegrationStore()
 const quickApi = useMiyoApi()
 const router = useRouter()
-/** 场景搜索：异步取当前项目场景（集成测试入口收敛后，工作区 store 不再持有场景列表）。 */
+
+// ---------- 场景搜索（防抖 + 序号 + 项目隔离 + 缓存） ----------
 const scenarioHits = ref<Item[]>([])
-const matchedScenarios = computed<Item[]>(() => scenarioHits.value)
+const searchError = ref<string | null>(null)
+const scenarioCache = new Map<string, Scenario[]>()
+let scenarioTimer: ReturnType<typeof setTimeout> | undefined
+let scenarioReqSeq = 0
+
+function buildScenarioItems(list: Scenario[], kw: string, pid: string): Item[] {
+  return list
+    .map((s): Item | null => {
+      const score = fuzzyScore(s.name, kw)
+      return score == null
+        ? null
+        : {
+            key: `sc:${s.id}`,
+            group: 'scenarios' as const,
+            title: s.name,
+            subtitle: t('scenario.stepCount', { n: s.steps.length }),
+            icon: 'beaker' as const,
+            score,
+            run: () => {
+              integration.setProject(pid)
+              integration.openScenario(s.id)
+              // 测试环境无 router 实例：可跳转时进入集成测试视图
+              void router?.push('/integration')
+            },
+          }
+    })
+    .filter((v): v is Item => v !== null)
+    .sort((a, b) => b.score - a.score)
+    .slice(0, 6)
+}
+
+async function searchScenarios(kw: string, pid: string, seq: number): Promise<void> {
+  const cached = scenarioCache.get(pid)
+  if (cached) {
+    if (seq === scenarioReqSeq && store.project?.id === pid) {
+      scenarioHits.value = buildScenarioItems(cached, kw, pid)
+    }
+    return
+  }
+  try {
+    const list = (await quickApi.listScenarios(pid)) ?? []
+    // 旧请求（查询已变 / 项目已切）既不能覆盖结果，也不能污染项目缓存。
+    if (seq !== scenarioReqSeq || store.project?.id !== pid) return
+    scenarioCache.set(pid, list)
+    scenarioHits.value = buildScenarioItems(list, kw, pid)
+  } catch {
+    if (seq !== scenarioReqSeq || store.project?.id !== pid) return
+    scenarioHits.value = []
+    searchError.value = t('quicksearch.loadFailed')
+  }
+}
+
 watch(
   [query, () => store.project?.id],
-  async ([q]) => {
+  ([q, pid]) => {
     const kw = String(q ?? '').trim()
-    if (!kw || !store.project?.id) {
-      scenarioHits.value = []
-      return
+    if (scenarioTimer) {
+      clearTimeout(scenarioTimer)
+      scenarioTimer = undefined
     }
-    try {
-      const list = await quickApi.listScenarios(store.project.id)
-      scenarioHits.value = list
-        .map((s): Item | null => {
-          const score = fuzzyScore(s.name, kw)
-          return score == null
-            ? null
-            : {
-                key: `sc:${s.id}`,
-                group: 'scenarios' as const,
-                title: s.name,
-                subtitle: t('scenario.stepCount', { n: s.steps.length }),
-                icon: 'beaker' as const,
-                score,
-                run: () => {
-                  integration.setProject(store.project!.id)
-                  integration.openScenario(s.id)
-                  // 测试环境无 router 实例：可跳转时进入集成测试视图
-                  void router?.push('/integration')
-                },
-              }
-        })
-        .filter((v): v is Item => v !== null)
-        .sort((a, b) => b.score - a.score)
-        .slice(0, 6)
-    } catch {
-      scenarioHits.value = []
-    }
+    scenarioReqSeq += 1
+    const seq = scenarioReqSeq
+    // 空查询 / 切换项目：立即清空旧结果，并让在途请求失效。
+    scenarioHits.value = []
+    searchError.value = null
+    if (!kw || !pid) return
+    scenarioTimer = setTimeout(() => {
+      scenarioTimer = undefined
+      void searchScenarios(kw, pid, seq)
+    }, DEBOUNCE_MS)
   },
   { immediate: true },
 )
+
+const matchedScenarios = computed<Item[]>(() => scenarioHits.value)
 
 const matchedEnvs = computed<Item[]>(() => {
   const q = query.value.trim()
@@ -163,19 +221,22 @@ const matchedEnvs = computed<Item[]>(() => {
             title: e.name,
             subtitle: e.base_url,
             icon: 'globe' as const,
+            badge: store.activeEnvId === e.id ? t('quicksearch.currentEnv') : undefined,
             score: store.activeEnvId === e.id ? score + 50 : score,
             run: () => void store.setEnvironment(e.id),
           }
     })
     .filter((v): v is Item => v !== null)
     .sort((a, b) => b.score - a.score)
-    .slice(0, 6)
+    .slice(0, 5)
 })
 
 const matchedHistory = computed<Item[]>(() => {
   const q = query.value.trim()
   if (!q) return []
+  // 只扫最近 N 条，避免大型历史库每次键入都全表模糊匹配。
   return store.histories
+    .slice(0, HISTORY_SCAN_LIMIT)
     .map((h: RequestHistory): Item | null => {
       const score = fuzzyScore(`${h.method} ${h.url}`, q)
       return score == null
@@ -192,7 +253,36 @@ const matchedHistory = computed<Item[]>(() => {
     })
     .filter((v): v is Item => v !== null)
     .sort((a, b) => b.score - a.score)
-    .slice(0, 8)
+    .slice(0, 6)
+})
+
+const matchedCases = computed<Item[]>(() => {
+  const q = query.value.trim()
+  if (!q) return []
+  const byId = new Map(store.endpoints.map((e) => [e.id, e] as const))
+  const out: Item[] = []
+  for (const [epId, cases] of store.testCases) {
+    const ep = byId.get(epId)
+    if (!ep) continue
+    for (const c of cases as TestCase[]) {
+      const score = fuzzyScore(`${c.name} ${c.url_path}`, q)
+      if (score == null) continue
+      out.push({
+        key: `tc:${c.id}`,
+        group: 'cases',
+        title: c.name,
+        subtitle: `${ep.name} · ${c.method} ${c.url_path}`,
+        icon: 'beaker',
+        method: c.method,
+        score,
+        run: () => {
+          store.openEndpoint(ep)
+          store.openTestCaseInDebug(ep.id, c)
+        },
+      })
+    }
+  }
+  return out.sort((a, b) => b.score - a.score).slice(0, 5)
 })
 
 const ACTIONS = computed<Item[]>(() => [
@@ -236,19 +326,29 @@ const ACTIONS = computed<Item[]>(() => [
 ])
 
 /** 插件注册命令（active 中插件的 ui.registerCommand；⌘K 直达插件能力）。 */
-const pluginCommands = computed<Item[]>(() =>
-  pluginManager.activeCommandItems.map((c) => ({
+const pluginCommands = computed<Item[]>(() => {
+  const q = query.value.trim()
+  const items = pluginManager.activeCommandItems.map((c): Item => ({
     key: `pcmd:${c.pluginId}:${c.id}`,
-    group: 'commands' as const,
+    group: 'commands',
     title: c.label,
-    subtitle: '',
+    subtitle: c.pluginId,
     icon: (c.icon as IconName | undefined) ?? 'zap',
     score: 0,
     run: () => {
       pluginManager.executePluginCommand(c.pluginId, c.id)
     },
-  })),
-)
+  }))
+  if (!q) return items.slice(0, 8)
+  return items
+    .map((a): Item | null => {
+      const score = fuzzyScore(a.title, q)
+      return score == null ? null : { ...a, score }
+    })
+    .filter((v): v is Item => v !== null)
+    .sort((a, b) => b.score - a.score)
+    .slice(0, 8)
+})
 
 const matchedActions = computed<Item[]>(() => {
   const q = query.value.trim()
@@ -259,17 +359,21 @@ const matchedActions = computed<Item[]>(() => {
   })
     .filter((v): v is Item => v !== null)
     .sort((a, b) => b.score - a.score)
+    .slice(0, 8)
 })
 
-const results = computed<Item[]>(() => [
-  ...recents.value,
-  ...matchedEndpoints.value,
-  ...matchedScenarios.value,
-  ...matchedEnvs.value,
-  ...matchedHistory.value,
-  ...pluginCommands.value,
-  ...matchedActions.value,
-])
+const results = computed<Item[]>(() =>
+  [
+    ...recents.value,
+    ...matchedEndpoints.value,
+    ...matchedScenarios.value,
+    ...matchedEnvs.value,
+    ...matchedHistory.value,
+    ...matchedCases.value,
+    ...matchedActions.value,
+    ...pluginCommands.value,
+  ].slice(0, MAX_RESULTS),
+)
 
 const GROUP_LABELS = computed<Record<Item['group'], string>>(() => ({
   recent: t('quicksearch.groupRecent'),
@@ -277,8 +381,9 @@ const GROUP_LABELS = computed<Record<Item['group'], string>>(() => ({
   scenarios: t('quicksearch.groupScenarios'),
   environments: t('quicksearch.groupEnvironments'),
   history: t('quicksearch.groupHistory'),
-  commands: t('quicksearch.groupCommands'),
+  cases: t('quicksearch.groupCases'),
   actions: t('quicksearch.groupActions'),
+  commands: t('quicksearch.groupCommands'),
 }))
 
 /** 分组标题仅在该组首行前渲染（扁平列表 + 组变更检测）。 */
@@ -296,6 +401,7 @@ watch(
   () => props.open,
   (open) => {
     if (open) {
+      executing = false
       query.value = ''
       resetActive()
     }
@@ -328,6 +434,27 @@ function onKeydown(event: KeyboardEvent): void {
     if (item) runItem(item)
   }
 }
+
+/** 全局 Ctrl+K / Cmd+K 唤起（与 WorkspaceView 的快捷键注册表互为兜底）。 */
+function onGlobalKeydown(event: KeyboardEvent): void {
+  if (
+    (event.ctrlKey || event.metaKey) &&
+    !event.shiftKey &&
+    !event.altKey &&
+    event.key.toLowerCase() === 'k'
+  ) {
+    event.preventDefault()
+    emit('update:open', true)
+  }
+}
+
+onMounted(() => {
+  window.addEventListener('keydown', onGlobalKeydown)
+})
+onBeforeUnmount(() => {
+  window.removeEventListener('keydown', onGlobalKeydown)
+  if (scenarioTimer) clearTimeout(scenarioTimer)
+})
 </script>
 
 <template>
@@ -348,6 +475,7 @@ function onKeydown(event: KeyboardEvent): void {
             @keydown="onKeydown"
           />
         </div>
+        <div v-if="searchError" class="qs-error">{{ searchError }}</div>
         <div ref="listEl" class="qs-list" role="listbox">
           <template v-for="(item, idx) in results" :key="item.key">
             <div v-if="isGroupStart(idx)" class="qs-group">{{ GROUP_LABELS[item.group] }}</div>
@@ -367,10 +495,11 @@ function onKeydown(event: KeyboardEvent): void {
                 :class="methodTextTone(item.method)"
               >{{ item.method }}</span>
               <span class="qs-title">{{ item.title }}</span>
+              <span v-if="item.badge" class="qs-badge">{{ item.badge }}</span>
               <span v-if="item.subtitle" class="qs-sub">{{ item.subtitle }}</span>
             </button>
           </template>
-          <div v-if="!results.length" class="qs-empty">{{ t('quicksearch.empty') }}</div>
+          <div v-if="!results.length && !searchError" class="qs-empty">{{ t('quicksearch.empty') }}</div>
         </div>
         <div class="qs-foot">{{ t('quicksearch.hint') }}</div>
       </div>
@@ -487,6 +616,17 @@ function onKeydown(event: KeyboardEvent): void {
   font-size: var(--fs-sm);
 }
 
+.qs-badge {
+  flex: none;
+  padding: 0 6px;
+  border-radius: var(--radius-pill);
+  background: var(--accent-tint);
+  color: var(--accent);
+  font-size: var(--fs-2xxs);
+  line-height: 1.7;
+  white-space: nowrap;
+}
+
 .qs-sub {
   flex: 1;
   min-width: 0;
@@ -503,6 +643,13 @@ function onKeydown(event: KeyboardEvent): void {
   text-align: center;
   font-size: var(--fs-xs);
   color: var(--text-3);
+}
+
+.qs-error {
+  padding: 8px 14px;
+  border-bottom: 1px solid var(--border);
+  font-size: var(--fs-xs);
+  color: var(--danger);
 }
 
 .qs-foot {
