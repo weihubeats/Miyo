@@ -35,7 +35,7 @@ function sourceFiles(dir: string): string[] {
   for (const name of readdirSync(dir)) {
     const p = join(dir, name)
     if (statSync(p).isDirectory()) {
-      if (name === 'node_modules' || name === 'dist') continue
+      if (name === 'node_modules' || name === 'dist' || name === 'e2e') continue
       out.push(...sourceFiles(p))
       continue
     }

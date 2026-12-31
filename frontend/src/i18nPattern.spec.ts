@@ -103,7 +103,7 @@ function sourceFiles(dir: string, out: string[] = []): string[] {
   for (const name of readdirSync(dir)) {
     const p = join(dir, name)
     if (statSync(p).isDirectory()) {
-      if (name === 'node_modules' || name === 'dist' || name === 'i18n' || name === 'testUtils') continue
+      if (name === 'node_modules' || name === 'dist' || name === 'i18n' || name === 'testUtils' || name === 'e2e') continue
       sourceFiles(p, out)
     } else if ((name.endsWith('.vue') || name.endsWith('.ts')) && !name.endsWith('.spec.ts')) {
       out.push(p)

@@ -38,3 +38,7 @@ java/dist/
 
 # 本地 AI 工作区数据（memory 等）
 .workbuddy/
+
+# Playwright E2E
+/frontend/playwright-report/
+/frontend/test-results/

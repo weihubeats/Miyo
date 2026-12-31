@@ -17,6 +17,8 @@
     "preview": "vite preview",
     "tauri": "bash ../scripts/ensure-mcp-bin.sh && tauri",
     "test": "vitest run",
+    "test:e2e": "playwright test",
+    "test:e2e:report": "playwright show-report",
     "detect:ui": "impeccable detect src/ && impeccable detect http://localhost:5199/projects",
     "clean:cache": "node ../scripts/clean-target.mjs incremental && node ../scripts/clean-target.mjs stale",
     "clean": "node ../scripts/clean-target.mjs full",
@@ -50,6 +52,7 @@
     "vue-router": "^5.4.0"
   },
   "devDependencies": {
+    "@playwright/test": "^1.66.1",
     "@tailwindcss/vite": "^4.3.5",
     "@tauri-apps/cli": "^2",
     "@types/node": "^26.6.11",

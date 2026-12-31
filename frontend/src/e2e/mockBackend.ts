@@ -1,0 +1,1137 @@
+/**
+ * Playwright E2E 的内存后端。
+ *
+ * 只在 e2e 模式的 Vite 别名下替换 @tauri-apps/api/core：前端仍走真实的
+ * useMiyoApi / store / 组件链路，只是 IPC 落到这里。命令名与参数形状保持
+ * 与 Rust 侧一致，避免测试绕过生产的数据流。
+ */
+import { emitSync } from './mockEvent'
+
+type Any = Record<string, any>
+
+const STORAGE_KEY = 'miyo-e2e-backend-v1'
+const now = () => new Date().toISOString()
+const uid = (p: string) => `${p}_${Math.random().toString(36).slice(2, 10)}`
+
+interface State {
+  projects: Any[]
+  teams: Any[]
+  endpoints: Any[]
+  folders: Any[]
+  environments: Any[]
+  globalVariables: Any[]
+  globalParams: Any[]
+  histories: Any[]
+  scenarios: Any[]
+  scenarioFolders: Any[]
+  scenarioRuns: Any[]
+  suites: Any[]
+  batches: Any[]
+  testCases: Any[]
+  testCaseRuns: Any[]
+  aiSessions: Any[]
+  aiSettings: Any
+  plugins: Any[]
+  mockRules: Any[]
+  mockRunning: boolean
+  mockPort: number
+  activeProjectId: string | null
+  activeEnvironmentIds: Record<string, string | null>
+  calls: string[]
+}
+
+function emptyState(): State {
+  return {
+    projects: [],
+    teams: [],
+    endpoints: [],
+    folders: [],
+    environments: [],
+    globalVariables: [],
+    globalParams: [],
+    histories: [],
+    scenarios: [],
+    scenarioFolders: [],
+    scenarioRuns: [],
+    suites: [],
+    batches: [],
+    testCases: [],
+    testCaseRuns: [],
+    aiSessions: [],
+    aiSettings: { baseUrl: '', apiKey: '', model: '', temperature: null, maxTokens: null },
+    plugins: [
+      {
+        id: 'com.miyo.java-debug',
+        kind: 'ui',
+        version: '0.1.0',
+        state: 'enabled',
+        source: 'builtin',
+        manifest: {
+          id: 'com.miyo.java-debug',
+          name: 'Java 方法调试',
+          description: 'Java 方法实时调试',
+          version: '0.1.0',
+          permissions: [],
+          platforms: ['macos-arm64', 'macos-x64', 'linux-x64', 'windows-x64'],
+          authors: ['Miyo'],
+          nav: [{ id: 'java-debug', label: 'Java 方法调试', route: '/p/com-miyo-java-debug' }],
+        },
+        integrity: null,
+        signed: true,
+        granted_permissions: [],
+        install_path: null,
+        error: null,
+        installed_at: now(),
+        updated_at: now(),
+        enabled: true,
+        files_verified: false,
+        last_verified_at: null,
+      },
+    ],
+    mockRules: [],
+    mockRunning: false,
+    mockPort: 4010,
+    activeProjectId: null,
+    activeEnvironmentIds: {},
+    calls: [],
+  }
+}
+
+function load(): State {
+  try {
+    const raw = localStorage.getItem(STORAGE_KEY)
+    if (!raw) return emptyState()
+    return { ...emptyState(), ...(JSON.parse(raw) as Any) }
+  } catch {
+    return emptyState()
+  }
+}
+
+let state: State = load()
+
+function persist(): void {
+  try {
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(state))
+  } catch {
+    // ignore quota errors in tests
+  }
+}
+
+function clone<T>(v: T): T {
+  return JSON.parse(JSON.stringify(v)) as T
+}
+
+function defaultRequestSpec() {
+  return {
+    params: [],
+    headers: [],
+    path_variables: [],
+    auth: { type: 'none' },
+    body: { mode: 'none' },
+    active_tab: null,
+    timeout_ms: null,
+    follow_redirects: true,
+    tests: null,
+    disable_cookies: false,
+    body_docs: {},
+  }
+}
+
+function makeProject(name: string, ident?: string): Any {
+  return {
+    id: ident ?? uid('proj'),
+    name,
+    description: '',
+    variables: {},
+    team_id: null,
+    mock_port: null,
+    created_at: now(),
+    updated_at: now(),
+  }
+}
+
+function makeEndpoint(projectId: string, name: string, path = '/hello', method = 'GET'): Any {
+  return {
+    id: uid('ep'),
+    project_id: projectId,
+    folder_id: null,
+    name,
+    method,
+    path,
+    description: '',
+    status: 'designing',
+    sort_order: state.endpoints.length,
+    request: defaultRequestSpec(),
+    created_at: now(),
+    updated_at: now(),
+  }
+}
+
+function makeEnvironment(projectId: string, name: string, baseUrl = 'http://localhost:8080'): Any {
+  return {
+    id: uid('env'),
+    project_id: projectId,
+    name,
+    base_url: baseUrl,
+    variables: [],
+    created_at: now(),
+    updated_at: now(),
+  }
+}
+
+function listResponse<T>(list: T[]): T[] {
+  return clone(list)
+}
+
+function recordHistory(args: {
+  projectId: string
+  endpointId: string | null
+  method: string
+  url: string
+  status: number | null
+  durationMs: number | null
+}): Any {
+  const h = {
+    id: uid('hist'),
+    project_id: args.projectId,
+    endpoint_id: args.endpointId,
+    method: args.method,
+    url: args.url,
+    status: args.status,
+    duration_ms: args.durationMs,
+    request_summary_json: JSON.stringify({ url: args.url, method: args.method }),
+    response_summary_json: JSON.stringify({ status: args.status }),
+    created_at: now(),
+  }
+  state.histories.unshift(h)
+  return h
+}
+
+function runScenarioExecution(scenario: Any, environmentId: string | null): Any {
+  const results: Any[] = []
+  const variables: Record<string, string> = {}
+  const steps = (scenario.steps ?? []) as Any[]
+  let failed = false
+  let idx = 0
+  for (const step of steps) {
+    if (failed) break
+    const ep = state.endpoints.find((e) => e.id === step.endpoint_id)
+    const name = ep?.name ?? step.name ?? `step-${idx + 1}`
+    const method = ep?.method ?? 'GET'
+    const path = ep?.path ?? '/'
+    const extracted: Record<string, string> = {}
+    const extractRules = Array.isArray(step.extract) ? step.extract : []
+    for (const rule of extractRules) {
+      const target = String(rule.name ?? rule.variable ?? 'token')
+      extracted[target] = `value-for-${target}-${idx + 1}`
+      variables[target] = extracted[target]
+    }
+    const pass = !scenario.__failStep || scenario.__failStep !== idx
+    const status = pass ? 200 : 500
+    results.push({
+      endpoint_id: ep?.id ?? null,
+      endpoint_name: name,
+      method,
+      path,
+      ok: pass,
+      status,
+      duration_ms: 12 + idx,
+      request_error: null,
+      outcomes: [],
+      extracted,
+      url: `${state.environments.find((e) => e.id === environmentId)?.base_url ?? 'http://localhost'}${path}`,
+      step_index: idx,
+      step_status: pass ? 'success' : 'failed',
+      response: {
+        status,
+        headers: [['content-type', 'application/json']],
+        body: JSON.stringify({ ok: pass, step: idx }),
+        content_type: 'application/json',
+        duration_ms: 12 + idx,
+        size_bytes: 24,
+        truncated: false,
+      },
+    })
+    if (!pass) failed = true
+    idx++
+  }
+  const status = failed ? 'failed' : 'ok'
+  const runId = uid('run')
+  const startedAt = now()
+  const run = {
+    id: runId,
+    scenario_id: scenario.id,
+    scenario_name: scenario.name,
+    project_id: scenario.project_id,
+    environment_id: environmentId,
+    status,
+    trigger: 'manual',
+    started_at: startedAt,
+    finished_at: now(),
+    duration_ms: 100,
+    total_steps: steps.length,
+    ok_count: results.filter((r) => r.ok).length,
+    fail_count: results.filter((r) => !r.ok).length,
+    skipped_count: 0,
+    failure_kind: failed ? 'assertion' : null,
+    failed_step_index: failed ? results.findIndex((r) => !r.ok) : null,
+    failed_step_name: failed ? results.find((r) => !r.ok)?.endpoint_name ?? null : null,
+    recovered: false,
+    variables,
+    results,
+    cancelled: false,
+    stopped_on_failure: failed,
+    vars_snapshots: [],
+    warnings: [],
+  }
+  state.scenarioRuns.unshift(run)
+  return run
+}
+
+function handleBatchRun(rawArgs: Any): Any {
+  const args = rawArgs.args ?? rawArgs
+  const suiteId = args.suite_id ?? args.suiteId ?? null
+  const suite = suiteId ? state.suites.find((s) => s.id === suiteId) : undefined
+  let scenarioIds: string[] = args.scenario_ids ?? args.scenarioIds ?? []
+  if (!scenarioIds.length) {
+    scenarioIds = suite?.items?.map((i: Any) => i.scenario_id) ?? suite?.scenario_ids ?? []
+  }
+  const mode = args.mode ?? 'serial'
+  const batchId = uid('batch')
+  const batch: Any = {
+    id: batchId,
+    project_id: state.activeProjectId,
+    suite_id: suiteId,
+    parent_batch_id: args.parent_batch_id ?? null,
+    pass_vars: false,
+    environment_id: state.activeProjectId ? state.activeEnvironmentIds[state.activeProjectId] ?? null : null,
+    status: 'running',
+    mode,
+    concurrency: args.concurrency ?? 3,
+    failure_policy: args.failure_policy ?? 'continue',
+    retry_count: args.retry_count ?? 0,
+    skip_disabled: args.skip_disabled ?? true,
+    total_count: scenarioIds.length,
+    passed_count: 0,
+    failed_count: 0,
+    skipped_count: 0,
+    cancelled_count: 0,
+    running_count: 0,
+    pending_count: scenarioIds.length,
+    started_at: now(),
+    finished_at: null,
+    duration_ms: null,
+    created_at: now(),
+    items: [] as Any[],
+  }
+  const items = scenarioIds.map((sid, i) => {
+    const sc = state.scenarios.find((s) => s.id === sid)
+    const fail = sc?.__failStep !== undefined
+    return {
+      id: uid('bi'),
+      batch_id: batchId,
+      scenario_id: sid,
+      scenario_name: sc?.name ?? sid,
+      status: fail ? 'failed' : 'passed',
+      sort_order: i,
+      attempt: 1,
+      duration_ms: 20 + i,
+      error: fail ? 'assertion failed' : null,
+    }
+  })
+  batch.items = items
+  batch.passed_count = items.filter((i) => i.status === 'passed').length
+  batch.failed_count = items.filter((i) => i.status === 'failed').length
+  batch.pending_count = 0
+  batch.status = batch.failed_count > 0 ? 'failed' : 'completed'
+  batch.finished_at = now()
+  batch.duration_ms = 100
+  state.batches.unshift(batch)
+  // 模拟实时进度事件；状态以 command 返回值为准。
+  queueMicrotask(() => {
+    emitSync('miyo:test-batch-progress', {
+      batch_id: batchId,
+      status: batch.status,
+      total: batch.total_count,
+      done: items.length,
+      passed: batch.passed_count,
+      failed: batch.failed_count,
+      skipped: 0,
+      cancelled: 0,
+      running: 0,
+    })
+  })
+  return batch
+}
+
+function handlePluginCommand(cmd: string, args: Any): unknown | undefined {
+  if (cmd === 'plugin_list_installed') return clone(state.plugins)
+  if (cmd === 'plugin_list_catalog') return []
+  if (cmd === 'plugin_market_index') {
+    return {
+      schemaVersion: 1,
+      updated_at: now(),
+      trust: 'official',
+      platform: 'macos-arm64',
+      plugins: [
+        {
+          id: 'com.miyo.kafka',
+          name: 'Kafka 调试工作台',
+          authors: ['Miyo'],
+          version: '0.1.3',
+          description: 'Kafka 调试与消费组观察',
+          category: 'middleware',
+          permissions: ['sidecar.spawn', 'std.network'],
+          min_app_version: '0.0.86',
+          sdk_version: 1,
+          changelog: '',
+          download_url: 'https://example.test/kafka.miyo',
+          platforms: ['macos-arm64', 'macos-x64', 'linux-x64', 'windows-x64'],
+          downloads: { 'macos-arm64': 'https://example.test/kafka.miyo' },
+          installed: false,
+          installable: true,
+        },
+      ],
+    }
+  }
+  if (cmd === 'plugin_inspect_package' || cmd === 'plugin_inspect_from_url') {
+    return {
+      id: 'com.miyo.kafka',
+      name: 'Kafka 调试工作台',
+      version: '0.1.3',
+      author: 'Miyo',
+      description: 'Kafka 调试与消费组观察',
+      permissions: ['sidecar.spawn', 'std.network'],
+      signed: true,
+      trust: 'official',
+      valid: true,
+      platform: 'macos-arm64',
+      files: [],
+    }
+  }
+  if (cmd === 'plugin_install_from_path' || cmd === 'plugin_install_from_cached' || cmd === 'plugin_update_from_path') {
+    let plugin = state.plugins.find((p) => p.id === 'com.miyo.kafka')
+    if (!plugin) {
+      plugin = {
+        id: 'com.miyo.kafka',
+        kind: 'ui-sidecar',
+        version: '0.1.3',
+        state: 'installed',
+        source: 'local',
+        manifest: {
+          id: 'com.miyo.kafka',
+          name: 'Kafka 调试工作台',
+          description: 'Kafka 调试与消费组观察',
+          version: '0.1.3',
+          permissions: ['sidecar.spawn', 'std.network'],
+          platforms: ['macos-arm64', 'macos-x64', 'linux-x64', 'windows-x64'],
+          authors: ['Miyo'],
+          nav: [{ id: 'kafka', label: 'Kafka 调试工作台', route: '/p/com-miyo-kafka' }],
+        },
+        integrity: 'sha256-e2e',
+        signed: true,
+        granted_permissions: [],
+        install_path: '/e2e/plugins/kafka',
+        error: null,
+        installed_at: now(),
+        updated_at: now(),
+        enabled: false,
+        files_verified: true,
+        last_verified_at: now(),
+      }
+      state.plugins.push(plugin)
+    }
+    return clone(plugin)
+  }
+  if (cmd === 'plugin_set_enabled') {
+    const plugin = state.plugins.find((p) => p.id === args.id)
+    if (plugin) {
+      plugin.enabled = !!args.enabled
+      plugin.state = plugin.enabled ? 'enabled' : 'installed'
+      plugin.updated_at = now()
+    }
+    return clone(plugin)
+  }
+  if (cmd === 'plugin_uninstall') {
+    state.plugins = state.plugins.filter((p) => p.id !== args.id)
+    return null
+  }
+  if (cmd === 'plugin_sidecar_start') {
+    if (args.id === 'com.miyo.kafka-fail') {
+      throw { code: 'SIDECAR_START_FAILED', message: 'Sidecar 启动失败：端口被占用' }
+    }
+    return { ok: true, status: 'running' }
+  }
+  if (cmd === 'plugin_sidecar_stop') return null
+  if (cmd === 'plugin_sidecar_status') return []
+  if (cmd === 'plugin_versions') return []
+  if (cmd === 'plugin_logs') return []
+  if (cmd === 'plugin_verify_integrity') return true
+  if (cmd === 'plugin_set_permissions') return null
+  if (cmd === 'plugin_data_get') return null
+  if (cmd === 'plugin_data_set') return null
+  if (cmd === 'plugin_session_create') return 'e2e-session-token'
+  if (cmd === 'plugin_report_error') return null
+  if (cmd === 'plugin_rollback') return { version: '0.1.3' }
+  return undefined
+}
+
+export async function invokeMock<T>(cmd: string, args: Any = {}): Promise<T> {
+  const bare = cmd.startsWith('plugin:miyo|') ? cmd.slice('plugin:miyo|'.length) : cmd
+  state.calls.push(bare)
+
+  const pluginResult = handlePluginCommand(bare, args)
+  if (pluginResult !== undefined) return pluginResult as T
+
+  switch (bare) {
+    // ---- 项目 / 团队 / 统计 ----
+    case 'get_projects':
+      return listResponse(state.projects) as T
+    case 'save_project': {
+      const p = args.project as Any
+      const i = state.projects.findIndex((x) => x.id === p.id)
+      if (i >= 0) state.projects[i] = { ...p, updated_at: now() }
+      else state.projects.push({ ...p, created_at: p.created_at ?? now(), updated_at: now() })
+      persist()
+      return clone(i >= 0 ? state.projects[i] : state.projects[state.projects.length - 1]) as T
+    }
+    case 'delete_project':
+      state.projects = state.projects.filter((p) => p.id !== args.projectId)
+      state.endpoints = state.endpoints.filter((e) => e.project_id !== args.projectId)
+      state.environments = state.environments.filter((e) => e.project_id !== args.projectId)
+      if (state.activeProjectId === args.projectId) state.activeProjectId = null
+      persist()
+      return undefined as T
+    case 'set_active_project': {
+      state.activeProjectId = args.projectId ?? null
+      persist()
+      return clone(state.projects.find((p) => p.id === args.projectId) ?? null) as T
+    }
+    case 'get_active_project':
+      return clone(state.projects.find((p) => p.id === state.activeProjectId) ?? null) as T
+    case 'update_projects_order':
+      return undefined as T
+    case 'list_project_stats':
+      return state.projects.map((p) => ({
+        project_id: p.id,
+        endpoint_count: state.endpoints.filter((e) => e.project_id === p.id).length,
+        updated_at: p.updated_at,
+      })) as T
+    case 'list_project_quality':
+      return state.projects.map((p) => ({ project_id: p.id, total_runs: 0, passed_runs: 0, failed_runs: 0 })) as T
+    case 'list_recent_activities':
+      return [] as T
+    case 'list_teams':
+      return listResponse(state.teams) as T
+    case 'create_team': {
+      const team = { id: uid('team'), name: args.name, created_at: now(), updated_at: now() }
+      state.teams.push(team)
+      persist()
+      return clone(team) as T
+    }
+    case 'delete_team':
+      state.teams = state.teams.filter((t) => t.id !== args.id)
+      persist()
+      return undefined as T
+
+    // ---- 接口 / 文件夹 ----
+    case 'list_endpoints':
+      return listResponse(state.endpoints.filter((e) => e.project_id === (args.projectId ?? state.activeProjectId))) as T
+    case 'get_endpoint':
+      return clone(state.endpoints.find((e) => e.id === args.endpointId) ?? null) as T
+    case 'save_endpoint': {
+      const ep = args.endpoint as Any
+      const i = state.endpoints.findIndex((x) => x.id === ep.id)
+      if (i >= 0) state.endpoints[i] = { ...ep, updated_at: now() }
+      else state.endpoints.push({ ...ep, created_at: ep.created_at ?? now(), updated_at: now() })
+      persist()
+      return clone(state.endpoints.find((x) => x.id === ep.id)) as T
+    }
+    case 'delete_endpoint':
+      state.endpoints = state.endpoints.filter((e) => e.id !== args.endpointId)
+      persist()
+      return undefined as T
+    case 'duplicate_endpoint': {
+      const src = state.endpoints.find((e) => e.id === args.endpointId)
+      if (!src) throw { code: 'NOT_FOUND', message: 'endpoint not found' }
+      const copy = { ...clone(src), id: uid('ep'), name: `${src.name} 副本`, created_at: now(), updated_at: now() }
+      state.endpoints.push(copy)
+      persist()
+      return clone(copy) as T
+    }
+    case 'list_folders':
+      return listResponse(state.folders.filter((f) => f.project_id === args.projectId)) as T
+    case 'save_folder': {
+      const f = args.folder as Any
+      const i = state.folders.findIndex((x) => x.id === f.id)
+      if (i >= 0) state.folders[i] = { ...f, updated_at: now() }
+      else state.folders.push({ ...f, created_at: now(), updated_at: now() })
+      persist()
+      return clone(state.folders.find((x) => x.id === f.id)) as T
+    }
+    case 'delete_folder':
+      state.folders = state.folders.filter((f) => f.id !== args.folderId)
+      persist()
+      return undefined as T
+
+    // ---- 环境 ----
+    case 'list_environments':
+      return listResponse(state.environments.filter((e) => e.project_id === args.projectId)) as T
+    case 'save_environment': {
+      const env = args.environment as Any
+      const i = state.environments.findIndex((x) => x.id === env.id)
+      if (i >= 0) state.environments[i] = { ...env, updated_at: now() }
+      else state.environments.push({ ...env, created_at: now(), updated_at: now() })
+      state.activeEnvironmentIds[env.project_id] = env.id
+      persist()
+      return clone(state.environments.find((x) => x.id === env.id)) as T
+    }
+    case 'set_active_environment': {
+      const env = state.environments.find((e) => e.id === args.environmentId) ?? null
+      if (env) state.activeEnvironmentIds[env.project_id] = env.id
+      persist()
+      return clone(env) as T
+    }
+    case 'get_active_environment': {
+      const id = state.activeProjectId ? state.activeEnvironmentIds[state.activeProjectId] : null
+      return clone(state.environments.find((e) => e.id === id) ?? null) as T
+    }
+    case 'delete_environment':
+      state.environments = state.environments.filter((e) => e.id !== args.environmentId)
+      persist()
+      return undefined as T
+    case 'get_global_variables':
+      return clone(state.globalVariables) as T
+    case 'save_global_variables':
+      state.globalVariables = args.variables ?? []
+      persist()
+      return undefined as T
+    case 'get_global_params':
+      return clone(state.globalParams) as T
+    case 'save_global_params':
+      state.globalParams = args.params ?? []
+      persist()
+      return undefined as T
+
+    // ---- 请求执行与历史 ----
+    case 'execute_request': {
+      const a = args.args as Any
+      const projectId = a.project_id ?? state.activeProjectId
+      const h = recordHistory({
+        projectId,
+        endpointId: a.endpoint_id ?? null,
+        method: a.method ?? 'GET',
+        url: a.url ?? '',
+        status: 200,
+        durationMs: 42,
+      })
+      persist()
+      return clone({
+        status: 200,
+        headers: [['content-type', 'application/json']],
+        body: JSON.stringify({ ok: true, url: a.url }),
+        content_type: 'application/json',
+        duration_ms: 42,
+        size_bytes: 26,
+        truncated: false,
+        request: { url: a.url, method: a.method, headers: [], body: null },
+        history_id: h.id,
+      }) as T
+    }
+    case 'cancel_request':
+      return false as T
+    case 'list_request_histories': {
+      let rows = state.histories.filter((h) => h.project_id === (args.projectId ?? state.activeProjectId))
+      if (args.endpointId) rows = rows.filter((h) => h.endpoint_id === args.endpointId)
+      return clone(rows).slice(0, args.limit ?? 100) as T
+    }
+    case 'delete_request_history':
+      state.histories = state.histories.filter((h) => h.id !== args.id && h.id !== args.historyId)
+      persist()
+      return undefined as T
+    case 'clear_request_histories':
+      state.histories = state.histories.filter((h) => h.project_id !== args.projectId)
+      persist()
+      return 0 as T
+    case 'list_recent_activities':
+      return [] as T
+    case 'get_response_body':
+      return '' as T
+    case 'parse_curl_command':
+      return { method: 'GET', url: 'https://example.test', headers: [], body: null } as T
+
+    // ---- 场景 ----
+    case 'list_scenarios':
+      return listResponse(state.scenarios.filter((s) => s.project_id === (args.projectId ?? state.activeProjectId))) as T
+    case 'list_scenario_summaries':
+      return state.scenarios.map((s) => ({
+        ...clone(s),
+        last_run: state.scenarioRuns.find((r) => r.scenario_id === s.id) ?? null,
+        run_count: state.scenarioRuns.filter((r) => r.scenario_id === s.id).length,
+        ok_run_count: state.scenarioRuns.filter((r) => r.scenario_id === s.id && r.status === 'ok').length,
+        fail_run_count: state.scenarioRuns.filter((r) => r.scenario_id === s.id && r.status !== 'ok').length,
+      })) as T
+    case 'save_scenario': {
+      const sc = args.scenario as Any
+      const i = state.scenarios.findIndex((x) => x.id === sc.id)
+      if (i >= 0) state.scenarios[i] = { ...sc, updated_at: now() }
+      else state.scenarios.push({ ...sc, created_at: now(), updated_at: now() })
+      persist()
+      return clone(state.scenarios.find((x) => x.id === sc.id)) as T
+    }
+    case 'delete_scenario':
+      state.scenarios = state.scenarios.filter((s) => s.id !== args.scenarioId && s.id !== args.id)
+      persist()
+      return undefined as T
+    case 'list_scenario_folders':
+      return listResponse(state.scenarioFolders) as T
+    case 'save_scenario_folder': {
+      const f = args.folder as Any
+      const i = state.scenarioFolders.findIndex((x) => x.id === f.id)
+      if (i >= 0) state.scenarioFolders[i] = f
+      else state.scenarioFolders.push({ ...f, id: f.id ?? uid('sf'), created_at: now() })
+      persist()
+      return clone(f) as T
+    }
+    case 'delete_scenario_folder':
+      state.scenarioFolders = state.scenarioFolders.filter((f) => f.id !== args.folderId)
+      persist()
+      return undefined as T
+    case 'run_scenario': {
+      const scenarioId = args.scenario_id ?? args.scenarioId ?? args.id
+      const sc = state.scenarios.find((s) => s.id === scenarioId) ?? state.scenarios[0]
+      if (!sc) throw { code: 'NOT_FOUND', message: 'scenario not found' }
+      const run = runScenarioExecution(sc, args.environmentId ?? args.environment_id ?? null)
+      if (args.run_id) run.id = args.run_id
+      persist()
+      return clone(run) as T
+    }
+    case 'list_scenario_runs':
+      return clone(
+        state.scenarioRuns
+          .filter((r) => !args.scenarioId || r.scenario_id === args.scenarioId)
+          .map((r) => ({
+            id: r.id,
+            scenario_id: r.scenario_id,
+            scenario_name: r.scenario_name,
+            project_id: r.project_id,
+            status: r.status,
+            trigger: r.trigger,
+            started_at: r.started_at,
+            finished_at: r.finished_at,
+            duration_ms: r.duration_ms,
+            total_steps: r.total_steps,
+            ok_count: r.ok_count,
+            fail_count: r.fail_count,
+            skipped_count: 0,
+            failure_kind: r.failure_kind,
+            failed_step_index: r.failed_step_index,
+            failed_step_name: r.failed_step_name,
+            recovered: false,
+          })),
+      ) as T
+    case 'get_scenario_run': {
+      const run = state.scenarioRuns.find((r) => r.id === args.runId)
+      return clone(run ?? null) as T
+    }
+    case 'list_run_history': {
+      const rows = state.scenarioRuns.map((r) => ({
+        id: r.id,
+        scenario_id: r.scenario_id,
+        scenario_name: r.scenario_name,
+        project_id: r.project_id,
+        folder_id: null,
+        environment_id: r.environment_id ?? null,
+        trigger: r.trigger,
+        batch_id: r.batch_id ?? null,
+        status: r.status,
+        started_at: r.started_at,
+        finished_at: r.finished_at,
+        duration_ms: r.duration_ms,
+        total_steps: r.total_steps,
+        ok_count: r.ok_count,
+        fail_count: r.fail_count,
+        skipped_count: 0,
+        failure_kind: r.failure_kind,
+        failed_step_index: r.failed_step_index,
+        failed_step_name: r.failed_step_name,
+        recovered: false,
+      }))
+      return {
+        rows: clone(rows),
+        total: rows.length,
+        ok_count: rows.filter((r) => r.status === 'ok').length,
+        fail_count: rows.filter((r) => r.status === 'failed').length,
+        cancelled_count: rows.filter((r) => r.status === 'cancelled').length,
+        page: 1,
+        page_size: 50,
+      } as T
+    }
+    case 'run_history_trend':
+      return [] as T
+    case 'project_scenario_run_stats':
+      return { total: state.scenarioRuns.length, ok: 0, failed: 0 } as T
+    case 'list_recent_scenario_runs':
+      return clone(state.scenarioRuns).slice(0, args.limit ?? 20) as T
+    case 'cancel_scenario_run':
+      return true as T
+    case 'delete_scenario_run':
+      state.scenarioRuns = state.scenarioRuns.filter((r) => r.id !== args.runId)
+      persist()
+      return undefined as T
+    case 'clear_scenario_runs':
+      state.scenarioRuns = []
+      persist()
+      return undefined as T
+
+    // ---- 测试套件 / 批次 ----
+    case 'list_test_suites':
+      return clone(
+        state.suites.map((s) => ({
+          ...s,
+          items: state.scenarios
+            .filter((sc) => (s.scenario_ids ?? []).includes(sc.id))
+            .map((sc, i) => ({
+              id: `${s.id}_item_${i}`,
+              suite_id: s.id,
+              scenario_id: sc.id,
+              sort_order: i,
+              enabled: true,
+            })),
+        })),
+      ) as T
+    case 'save_test_suite': {
+      const suite = args.suite as Any
+      const items = (args.items ?? []) as Any[]
+      const i = state.suites.findIndex((x) => x.id === suite.id)
+      const saved = {
+        ...suite,
+        id: suite.id ?? uid('suite'),
+        scenario_ids: items.map((it) => it.scenario_id),
+        created_at: suite.created_at ?? now(),
+        updated_at: now(),
+      }
+      if (i >= 0) state.suites[i] = saved
+      else state.suites.push(saved)
+      persist()
+      return clone({
+        ...saved,
+        items: items.map((it, idx) => ({ ...it, id: it.id ?? `${saved.id}_item_${idx}`, suite_id: saved.id, sort_order: idx })),
+      }) as T
+    }
+    case 'delete_test_suite':
+      state.suites = state.suites.filter((s) => s.id !== args.suiteId)
+      persist()
+      return undefined as T
+    case 'duplicate_test_suite': {
+      const src = state.suites.find((s) => s.id === args.suiteId)
+      if (!src) throw { code: 'NOT_FOUND', message: 'suite not found' }
+      const copy = { ...src, id: uid('suite'), name: `${src.name} 副本` }
+      state.suites.push(copy)
+      persist()
+      return clone(copy) as T
+    }
+    case 'run_test_batch':
+      return clone(handleBatchRun(args)) as T
+    case 'list_test_batches':
+      return clone(
+        state.batches.map((b) => {
+          const { items: _items, ...summary } = b
+          return summary
+        }),
+      ) as T
+    case 'get_test_batch':
+      return clone(state.batches.find((b) => b.id === args.batchId) ?? null) as T
+    case 'cancel_test_batch':
+    case 'pause_test_batch':
+    case 'resume_test_batch': {
+      const b = state.batches.find((x) => x.id === args.batchId)
+      if (b) {
+        b.status = bare === 'cancel_test_batch' ? 'cancelled' : bare === 'pause_test_batch' ? 'paused' : 'completed'
+      }
+      persist()
+      return clone(b) as T
+    }
+    case 'delete_test_batch':
+      state.batches = state.batches.filter((b) => b.id !== args.batchId)
+      persist()
+      return undefined as T
+    case 'recover_test_batches':
+      return [] as T
+
+    // ---- 测试用例 ----
+    case 'list_test_cases':
+      return clone(state.testCases.filter((c) => !args.endpointId || c.endpoint_id === args.endpointId)) as T
+    case 'save_test_case': {
+      const tc = args.testCase as Any
+      const i = state.testCases.findIndex((x) => x.id === tc.id)
+      if (i >= 0) state.testCases[i] = tc
+      else state.testCases.push({ ...tc, id: tc.id ?? uid('tc'), created_at: now() })
+      persist()
+      return clone(state.testCases.find((x) => x.id === tc.id)) as T
+    }
+    case 'test_endpoint':
+    case 'run_test_case': {
+      const argsObj = (args.args ?? args) as Any
+      const outcome = {
+        endpoint_id: argsObj.endpoint?.id ?? argsObj.endpointId ?? null,
+        endpoint_name: argsObj.endpoint?.name ?? 'case',
+        method: argsObj.endpoint?.method ?? 'GET',
+        path: argsObj.endpoint?.path ?? '/',
+        ok: true,
+        status: 200,
+        duration_ms: 15,
+        request_error: null,
+        outcomes: [{ name: '状态码 200', ok: true, message: null }],
+      }
+      return clone({ ...outcome, results: [outcome], cancelled: false }) as T
+    }
+    case 'list_test_case_runs':
+      return clone(state.testCaseRuns) as T
+    case 'delete_test_case':
+      state.testCases = state.testCases.filter((c) => c.id !== args.testCaseId)
+      persist()
+      return undefined as T
+
+    // ---- Mock ----
+    case 'mock_start':
+      state.mockRunning = true
+      persist()
+      return `http://127.0.0.1:${state.mockPort}` as T
+    case 'mock_stop':
+      state.mockRunning = false
+      persist()
+      return undefined as T
+    case 'mock_stop_all':
+      state.mockRunning = false
+      return undefined as T
+    case 'get_mock_bind':
+      return { host: '127.0.0.1', port: state.mockPort } as T
+    case 'set_mock_bind':
+      state.mockPort = args.port ?? 4010
+      return { host: '127.0.0.1', port: state.mockPort } as T
+    case 'mock_request_logs':
+    case 'list_mock_rules':
+      return [] as T
+    case 'save_mock_rule':
+      return args.rule as T
+    case 'delete_mock_rule':
+      return undefined as T
+    case 'mock_reload':
+      return undefined as T
+    case 'mock_clear_logs':
+      return undefined as T
+
+    // ---- 设置 ----
+    case 'get_http_proxy':
+      return null as T
+    case 'set_http_proxy':
+    case 'set_http_timeout_ms':
+    case 'set_tls_settings':
+    case 'set_mcp_enabled':
+    case 'set_mcp_port':
+      return undefined as T
+    case 'get_http_timeout_ms':
+      return 300000 as T
+    case 'get_tls_settings':
+      return { verify: true, ca_cert_path: null, client_cert_path: null, client_key_path: null } as T
+    case 'get_data_dir':
+    case 'get_default_data_dir':
+      return '/e2e/data' as T
+    case 'get_mcp_tools':
+    case 'get_mcp_permissions':
+    case 'get_sensitive_patterns':
+    case 'list_seq_counters':
+    case 'cookie_list':
+    case 'list_java_projects':
+    case 'java_discover_local':
+    case 'grpc_list_proto_files':
+    case 'grpc_list_services':
+      return [] as T
+    case 'get_mcp_enabled':
+      return true as T
+    case 'get_mcp_port':
+      return 4110 as T
+    case 'get_agent_integration_status':
+      return { installed: false, clients: [] } as T
+    case 'agent_status':
+      return { running: true, port: 4110, tokenPath: '/e2e/data/agent-token' } as T
+    case 'ai_get_settings':
+      return clone(state.aiSettings) as T
+    case 'set_ai_settings':
+      state.aiSettings = args.args ?? args.settings ?? state.aiSettings
+      persist()
+      return undefined as T
+    case 'ai_test_connection':
+      return undefined as T
+    case 'list_operation':
+    case 'get_operation':
+      return null as T
+
+    // ---- AI 会话 ----
+    case 'ai_list_sessions': {
+      const pid = args.projectId
+      return clone(
+        state.aiSessions
+          .filter((s) => s.project_id === pid)
+          .map((s) => ({ id: s.id, project_id: s.project_id, title: s.title, created_at: s.created_at, updated_at: s.updated_at })),
+      ) as T
+    }
+    case 'ai_get_session': {
+      const s = state.aiSessions.find((x) => x.id === args.sessionId)
+      return clone(s?.messages ?? []) as T
+    }
+    case 'ai_delete_session':
+      state.aiSessions = state.aiSessions.filter((s) => s.id !== args.sessionId)
+      persist()
+      return undefined as T
+    case 'ai_chat_send': {
+      const { sessionId, message, projectId } = args as Any
+      let session = state.aiSessions.find((s) => s.id === sessionId)
+      if (!session) {
+        session = {
+          id: sessionId,
+          project_id: projectId ?? state.activeProjectId,
+          title: String(message ?? '新会话').slice(0, 24),
+          created_at: now(),
+          updated_at: now(),
+          messages: [],
+        }
+        state.aiSessions.push(session)
+      }
+      session.messages.push({ id: uid('msg'), role: 'user', content: message, created_at: now() })
+      const assistantId = uid('msg')
+      session.messages.push({
+        id: assistantId,
+        role: 'assistant',
+        content: `收到：${message}`,
+        created_at: now(),
+      })
+      persist()
+      const sid = session.id
+      const pid = session.project_id
+      queueMicrotask(() => {
+        if (String(message ?? '').includes('审批')) {
+          emitSync('miyo:ai-chat', {
+            sessionId: sid,
+            projectId: pid,
+            type: 'tool_start',
+            callId: 'call-1',
+            name: 'create_scenario',
+            args: { name: '订单支付链路' },
+          })
+          emitSync('miyo:ai-chat', {
+            sessionId: sid,
+            projectId: pid,
+            type: 'tool_result',
+            callId: 'call-1',
+            ok: true,
+            result: { ok: true },
+            durationMs: 12,
+          })
+          emitSync('miyo:ai-chat', {
+            sessionId: sid,
+            projectId: pid,
+            type: 'pending',
+            callId: 'call-1',
+            name: 'create_scenario',
+            risk: 'write',
+            args: { name: '订单支付链路' },
+          })
+          return
+        }
+        for (const chunk of ['正在分析：', String(message ?? '')]) {
+          emitSync('miyo:ai-chat', { sessionId: sid, projectId: pid, type: 'delta', delta: chunk })
+        }
+        emitSync('miyo:ai-chat', { sessionId: sid, projectId: pid, type: 'done' })
+      })
+      return undefined as T
+    }
+    case 'ai_chat_approve': {
+      const session = state.aiSessions.find((s) => s.id === args.sessionId)
+      if (session) {
+        queueMicrotask(() =>
+          emitSync('miyo:ai-chat', {
+            sessionId: session.id,
+            projectId: session.project_id,
+            type: 'done',
+          }),
+        )
+      }
+      return undefined as T
+    }
+    case 'ai_chat_cancel': {
+      const session = state.aiSessions.find((s) => s.id === args.sessionId)
+      if (session) {
+        queueMicrotask(() =>
+          emitSync('miyo:ai-chat', {
+            sessionId: session.id,
+            projectId: session.project_id,
+            type: 'cancelled',
+          }),
+        )
+      }
+      return undefined as T
+    }
+    case 'ai_analyze_dependencies':
+      return { nodes: [], edges: [] } as T
+    case 'ai_analyze_coverage':
+      return { total: 0, covered: 0, items: [] } as T
+    case 'ai_generate_test_case_drafts':
+    case 'ai_propose_fix':
+      return [] as T
+    case 'ai_save_scenario_draft':
+      return uid('draft') as T
+    case 'ai_list_scenario_drafts':
+      return [] as T
+    case 'ai_apply_scenario_draft':
+    case 'ai_revert_scenario_draft':
+      return undefined as T
+
+    default:
+      if (bare.startsWith('list_')) return [] as T
+      if (bare.startsWith('get_')) return null as T
+      return null as T
+  }
+}
+
+export interface E2EWindowApi {
+  state: State
+  reset: (patch?: Partial<State>) => void
+  seed: (patch: Partial<State>) => void
+  emit: (event: string, payload?: unknown) => void
+  calls: string[]
+  makeProject: typeof makeProject
+  makeEndpoint: typeof makeEndpoint
+  makeEnvironment: typeof makeEnvironment
+}
+
+if (typeof window !== 'undefined') {
+  const api: E2EWindowApi = {
+    state,
+    reset: (patch = {}) => {
+      state = emptyState()
+      Object.assign(state, patch)
+      state.calls = []
+      persist()
+      api.state = state
+    },
+    seed: (patch) => {
+      Object.assign(state, patch)
+      persist()
+      api.state = state
+    },
+    emit: (event, payload) => emitSync(event, payload),
+    get calls() {
+      return state.calls
+    },
+    makeProject,
+    makeEndpoint,
+    makeEnvironment,
+  }
+  ;(window as unknown as { __MIYO_E2E__?: unknown }).__MIYO_E2E__ = api
+  ;(window as unknown as { __TAURI_INTERNALS__?: unknown }).__TAURI_INTERNALS__ = {
+    invoke: invokeMock,
+    metadata: { currentWindow: { label: 'main' } },
+  }
+}

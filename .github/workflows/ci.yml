@@ -227,6 +227,20 @@ jobs:
       - name: Typecheck (vue-tsc)
         working-directory: frontend
         run: npm run typecheck
+      # 跨页面 E2E 工作流：浏览器模式 + 内存 Tauri IPC 后端，覆盖核心用户链路。
+      - name: E2E (Playwright)
+        working-directory: frontend
+        run: npx playwright test
+      - name: Upload Playwright report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: playwright-report
+          path: |
+            frontend/playwright-report
+            frontend/test-results
+          retention-days: 7
+          if-no-files-found: ignore
       - name: Build frontend (vite)
         working-directory: frontend
         run: npm run build
