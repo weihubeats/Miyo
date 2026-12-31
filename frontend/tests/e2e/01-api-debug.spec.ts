@@ -69,20 +69,18 @@ test.describe('第一组：API 调试流程', () => {
     await expect(page.getByText(/api\.example\.test\/users\/42/)).toBeVisible()
     expect((await getState(page)).histories).toHaveLength(1)
 
-    // 恢复请求（从历史回填）
+    // 恢复请求（从历史回填）：行内重放入口只在悬停行时显示
+    await page.locator('.hp-item').first().hover()
     const restored = page.getByTitle(/恢复/).first()
-    if (await restored.count()) {
-      await restored.click()
-    } else {
-      await page.getByText(/api\.example\.test\/users\/42/).first().click()
-    }
-    await expect(page.getByRole('textbox', { name: /输入接口路径/ })).toHaveValue('/users/{{userId}}')
+    await expect(restored).toBeVisible()
+    await restored.click()
+    await expect(page.getByRole('textbox', { name: /输入接口路径/ })).toHaveValue('https://api.example.test/users/42')
 
     // 重发请求
     await page.getByRole('button', { name: '发送', exact: true }).click()
     await expect
       .poll(async () => (await getState(page)).histories.length)
-      .toBe(2)
+      .toBe(3)
     await diag.attach(test.info())
   })
 

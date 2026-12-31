@@ -32,6 +32,7 @@ test.describe('第八组：视觉与交互一致性', () => {
   test('深浅主题与风格档均通过同一套 Design Token 生效', async ({ page }) => {
     await resetApp(page)
     await setTheme(page, 'dark', 'studio')
+    await expect(page.getByRole('button', { name: '新建 API 项目' }).last()).toBeVisible()
     const dark = await page.evaluate(() => {
       const root = getComputedStyle(document.documentElement)
       const btn = document.querySelector<HTMLElement>('.miyo-btn')
