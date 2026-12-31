@@ -128,6 +128,19 @@ Restart the client / reload the session; when the 48 tools appear you're ready (
 
 Then just say "save this curl to Miyo" in chat; on success the desktop sidebar refreshes live and shows a toast.
 
+### 3.2.1 Tool groups and permissions (48 tools)
+
+Tool metadata, input schemas and permission levels live in `crates/miyo-agent/src/registry.rs`; MCP and the HTTP control plane are aligned 1:1. The 48 tools fall into four permission groups, each tool individually disableable in Settings → MCP:
+
+| Permission group | Default | Tools |
+| --- | --- | --- |
+| `read` | on | project / endpoint / environment / scenario / test-case / run lookups, context, dependency & coverage analysis, code generation, Java read-only and debug history |
+| `write` | on | `save_curl`, scenario & step edits, test-case edits, script saving |
+| `execute` | on | `run_scenario`, `run_test_case`, `cancel_run`, `run_java_method` |
+| `destructive` / `network_execute` | off | `delete_scenario`, `delete_test_case`; direct external requests such as `send_endpoint`, `run_java_method` |
+
+MCP also exposes `resources` (`miyo://context`, `miyo://projects`, `miyo://runs/{runId}`, …) and `prompts` (endpoint testing / scenario orchestration / failure analysis templates). Full list: [MCP-INTEGRATION.md](../MCP-INTEGRATION.md).
+
 ### 3.3 save_curl parameters
 
 | Parameter | Required | Description |
@@ -201,8 +214,8 @@ Errors are always `{code, message}`: `VALIDATION`(400) / `NOT_FOUND`(404) / `UNA
 
 - Binds to `127.0.0.1` only — unreachable from outside.
 - Random UUID token with 0600 file permissions.
-- The only write operation is "import an endpoint"; existing data cannot be deleted or modified.
-- Encrypted environment variable plaintext in the keychain is never read.
+- Write operations cover endpoint import, scenario and test-case CRUD and test executions; destructive tools and direct network tools are disabled by default and every tool can be disabled individually (disabled tools return 403 on the control plane too).
+- Encrypted environment variable plaintext in the keychain is never read; values in run history and environment responses are redacted (`__MIYO_REDACTED__`).
 
 ## 6. Troubleshooting
 

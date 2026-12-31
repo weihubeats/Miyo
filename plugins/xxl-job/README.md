@@ -1,6 +1,6 @@
 # XXL-JOB 管理工作台（`com.miyo.xxl-job`）
 
-Miyo 的 `ui-sidecar` 插件。当前版本 **0.8.0**。所有业务数据只通过 XXL-JOB Admin HTTP API 获取，不直接连接或查询 XXL-JOB 数据库；执行器在线状态只来自 Admin 注册信息，不探测执行器地址。
+Miyo 的 `ui-sidecar` 插件。当前版本 **0.0.1**。所有业务数据只通过 XXL-JOB Admin HTTP API 获取，不直接连接或查询 XXL-JOB 数据库；执行器在线状态只来自 Admin 注册信息，不探测执行器地址。
 
 **文档入口**：[安装与升级](docs/INSTALLATION.md) · [配置说明](docs/CONFIGURATION.md) · [安全说明](docs/SECURITY.md) · [排错指南](docs/TROUBLESHOOTING.md) · [API 兼容性](docs/API-COMPATIBILITY.md) · [发布流程](docs/RELEASE.md) · [发布检查清单](docs/RELEASE_CHECKLIST.md) · [变更记录](CHANGELOG.md)。
 

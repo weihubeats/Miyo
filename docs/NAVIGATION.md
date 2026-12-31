@@ -1,7 +1,8 @@
 # Miyo 全局导航规范
 
-> 适用范围：全部核心视图与插件页面。实现单点在
-> `frontend/src/components/navigation/` 与 `frontend/src/composables/useGoBack.ts`。
+> 适用范围：全部核心视图与插件页面，是全局导航的唯一有效规范。实现单点在
+> `frontend/src/components/navigation/`（含 `WorkbenchSwitcher.vue`）与
+> `frontend/src/composables/useGoBack.ts`。
 > 改动导航前先读本文——历史上 6 种返回钮样式、4 份 goBack 拷贝就是绕过规范的产物。
 
 ## 1. 页面分级
@@ -9,13 +10,29 @@
 | 分级 | 页面 | 导航形态 |
 |---|---|---|
 | 根 | `/projects` 仪表板 | 无返回钮（Brand + 顶部标签 + 左侧导航） |
-| 容器 | `/workspace` API 工作区 | 自有完整导航（Brand + 项目页签 + 工具组），不套 PageHeader |
+| 容器 | `/workspace` API 工作区 | 自有完整导航（Brand + 工作台切换器 + 项目页签 + 工具组），不套 PageHeader |
 | 普通子页面 | `/plugins` | PageHeader（Brand + 返回钮 + 操作区） |
 | 独立调试工作台 | `/realtime` `/graphql` `/integration` `/ai-test` `/java-debug` | PageHeader 同骨架，中部 slot 放工作台上下文（模式切换 / 连接状态 / 面包屑） |
 | 插件宿主 | `/p/*` 等插件路由 | PluginIframeHost 顶部走 PageHeader（沙箱徽章 + 返回钮 + 插件中心快捷钮） |
 
-工作台与普通子页顶栏结构同构（Brand + BackButton + 上下文 + 操作区），因此合并为单一
-`PageHeader` 实现——再拆 `WorkspaceHeader` 只会造出两份同构代码重新漂移。
+工作台与普通子页顶栏结构同构（Brand + 工作台切换器 + BackButton + 上下文 + 操作区），
+因此合并为单一 `PageHeader` 实现——再拆 `WorkspaceHeader` 只会造出两份同构代码重新漂移。
+
+### 工作台切换（`WorkbenchSwitcher.vue`，全局唯一实现）
+
+- 入口常驻 `PageHeader`（Brand 右侧）与 `/workspace` 顶栏（Brand 右侧），是一个紧凑下拉按钮，
+  **不再新增常驻左侧边栏**；按钮展示当前工作台名称与图标，菜单按「核心工作台 / 插件工作台」分组；
+- 核心工作台固定为：API 调试（`/workspace`）、集成测试（`/integration`）、实时调试（`/realtime`）、
+  AI 自动化测试（`/ai-test`）、插件中心（`/plugins`）；
+- 插件工作台条目**只来源于 `PluginManager.activeNavItems` 运行时注册表**：
+  未安装不展示；已安装未启用不展示（无直接进入入口）；停用 / 卸载由响应式注册表自动移除；
+  图标取 manifest / SDK `nav[].icon`（`data:image/*` 走 `<img>`，其余走 `Icon`，未知回落 `package`）；
+- 切换统一走 `router.push`：当前项目选择（workspace store）与各模块 Pinia 状态保留；
+  页面自己的离开守卫（如集成测试编辑器未保存确认 `onBeforeRouteLeave`）与插件路由守卫照常拦截；
+  深链直开时按当前 `route.path` 高亮对应工作台，不依赖菜单点击状态；
+- 菜单支持 Esc（`escStack` 仲裁）、点击外部关闭、路由变化自动关闭；被守卫取消的导航不会关闭状态或报错；
+- 回归测试：`components/navigation/WorkbenchSwitcher.spec.ts` 覆盖核心跳转、插件动态入口、停用 / 卸载、
+  深链激活、离开守卫、连续快速切换、Esc / 点击外部与返回历史。
 
 ## 2. 返回行为（useGoBack 单点实现）
 
@@ -50,7 +67,7 @@ goBack('/plugins')  // 指定兜底目标
 ### PageHeader（`components/navigation/PageHeader.vue`）
 
 ```
-[Brand(标题，点击回首页)] [BackButton] [default slot] [spacer] [actions slot]
+[Brand(标题，点击回首页)] [WorkbenchSwitcher] [BackButton] [default slot] [spacer] [actions slot]
 ```
 
 - 整行拖拽窗口（`.miyo-topbar` 全局类，style.css 单点定义），交互子元素豁免；
@@ -135,7 +152,9 @@ RunReport 720 范式）。
 3. **插件声明入口**：经 SDK `ctx.ui.nav.register`（manifest.nav 声明集合内），
    PluginManager 落地；插件不得直接触碰 vue-router 实例或修改核心路由。
 4. 插件内跳转宿主页面（如保存用例后跳集成测试）走 `router.push` 只读使用，
-   返回仍由宿主导航体系兜底。
+   返回仍由宿主导航体系兜底；
+5. 工作台切换器只消费 `activeNavItems`（激活态插件），不得缓存或手写插件入口清单；
+   插件图标使用 manifest / SDK 声明，未声明时回退内置占位图标。
 
 ## 6. 验收清单（回归时逐条过）
 
@@ -146,4 +165,7 @@ RunReport 720 范式）。
 5. 插件中心 ← 工作区 / 仪表板 / 插件工作台 三来源返回均正确；
 6. 直链深开 `/realtime`、刷新后返回 → 回仪表板；
 7. 实时调试弹窗（独立窗口）无 Brand / 返回钮，仅状态与上下文；
-8. 深/浅主题下顶栏与返回钮对比度正常（`npm run build` 后 grep dist CSS）。
+8. 深/浅主题下顶栏与返回钮对比度正常（`npm run build` 后 grep dist CSS）；
+9. 顶栏工作台切换器可在核心工作台间直达；插件安装启用后出现、停用 / 卸载即消失；
+10. 切换工作台保留项目与模块状态，带未保存内容的页面仍由原有离开守卫拦截；
+11. 深链直开工作台 URL 正常渲染且切换器高亮正确，刷新后返回行为仍遵循 useGoBack 规范。

@@ -1,6 +1,8 @@
 # Miyo Plugins & Developer Workbenches
 
-Miyo ships **Java live method debugging** (`com.miyo.java-debug`) as a built-in workbench, and offers a **Kafka dashboard** (`com.miyo.kafka`) as an independent `ui-sidecar` plugin. Both follow Miyo's local-first principles: no cloud account, credentials stay on your machine, and destructive actions require explicit confirmation.
+Miyo ships **Java live method debugging** (`com.miyo.java-debug`) as a built-in workbench, and offers a **Kafka dashboard** (`com.miyo.kafka`) plus an **XXL-JOB management workbench** (`com.miyo.xxl-job`) as independent `ui-sidecar` plugins. All three follow Miyo's local-first principles: no cloud account, credentials stay on your machine, and destructive actions require explicit confirmation.
+
+> Plugins are distributed through the signed plugin market; lifecycle (install → enable → update / roll back → disable → uninstall) and permission confirmation are documented in [PLUGIN-SYSTEM.md](../PLUGIN-SYSTEM.md) and [plugin/MARKETPLACE.md](../plugin/MARKETPLACE.md).
 
 > The screenshots below use fictional sample data to show the real plugin UI layout; cluster names, topics and message payloads are examples only.
 
@@ -71,10 +73,33 @@ The Kafka plugin is built and released separately from the Miyo core, as a singl
 2. Review signature trust and file integrity, confirm installation, then click "Enable". Sidecar starts and completes its handshake before the navigation entry and sandboxed iframe are registered.
 3. Installing a newer package swaps it in atomically and keeps the previous version as a rollback point; use "Roll back to previous version" in plugin details if needed.
 
-Full installation, configuration, troubleshooting and release docs: **[plugins/kafka/README.md](../plugins/kafka/README.md)** and **[plugins/kafka/docs/INSTALLATION.md](../plugins/kafka/docs/INSTALLATION.md)**.
+Full installation, configuration, troubleshooting and release docs: **[plugins/kafka/README.md](../../plugins/kafka/README.md)** and **[plugins/kafka/docs/INSTALLATION.md](../../plugins/kafka/docs/INSTALLATION.md)**.
+
+## XXL-JOB management workbench (`com.miyo.xxl-job`)
+
+**What it does**: an independently released `ui-sidecar` plugin managing jobs and scheduling through the XXL-JOB Admin HTTP API — **no direct database access**. Requires Miyo **0.0.86+**; current version **0.0.1**.
+
+### Key capabilities
+
+| Capability | Details |
+| --- | --- |
+| Admin instances | Multiple instance CRUD / duplicate / set default / test connection; production marking; passwords encrypted with AES-256-GCM, cookies only in Sidecar memory |
+| Authentication | Legacy `/login` and 3.2+ xxl-sso with automatic fallback; session expiry surfaced in the UI |
+| Dashboard | Job / executor / log statistics, trend charts, failure ranking and recent records |
+| Job management | Paged filtering, create / edit / start-stop / delete, manual trigger and log viewing; Cron cross-checked against Admin `nextTriggerTime` |
+| GLUE workbench | CodeMirror 6 editing, diff before save, history parsing / comparison / rollback, unsaved-leave guard |
+| Cron debugging | Quartz 6/7 validation, templates, time zones, DST and local next-run previews |
+| Executors & logs | Executor cards / nodes; paged scheduling and execution logs, failure filter, live tracking, terminate / stop scheduling / re-trigger actions |
+
+### Install
+
+- Install from the plugin market, or download the four-platform `.miyo` packages from the [XXL-JOB plugin release](https://github.com/weihubeats/Miyo/releases/tag/xxl-job-v0.0.1) and verify with `SHA256SUMS.txt`.
+- Full install, configuration, security and troubleshooting: [plugins/xxl-job/README.md](../../plugins/xxl-job/README.md).
 
 ## Related documents
 
 - [Java live debugging 2.0 architecture & verification](../JAVA-DEBUG.md) (Chinese)
 - [Plugin system: manifest / SDK / permissions / sandbox](../PLUGIN-SYSTEM.md)
-- [Kafka plugin installation & configuration](../plugins/kafka/docs/INSTALLATION.md)
+- [Plugin market & signing](../plugin/MARKETPLACE.md)
+- [Kafka plugin installation & configuration](../../plugins/kafka/docs/INSTALLATION.md)
+- [XXL-JOB plugin overview](../../plugins/xxl-job/README.md)

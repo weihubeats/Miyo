@@ -5,11 +5,9 @@
 [![License](https://img.shields.io/badge/license-Apache--2.0-blue)](LICENSE)
 [![Platform](https://img.shields.io/badge/platform-macOS%20%7C%20Windows%20%7C%20Linux-lightgrey)](https://github.com/weihubeats/Miyo/releases)
 
-> 一个 ~10MB 的本地优先 API 客户端——调试 HTTP / WebSocket / SSE / GraphQL / gRPC，内置 Mock 服务、GUI 测试运行器和 CI 用的 CLI。无需账号，Apache-2.0 开源。
+> 一个 ~10MB 的本地优先 **开发者综合调试工具**——API 调试、集成测试与业务流程编排、测试套件与批量执行、WebSocket / SSE / GraphQL / gRPC、Mock Server、AI 自动化测试、MCP / Agent、Java 实时方法调试，以及 Kafka / XXL-JOB 等签名插件。无需账号，Apache-2.0 开源。
 
 **下载**：[Releases](https://github.com/weihubeats/Miyo/releases) · **官网与文档**：[weihubeats.github.io/Miyo](https://weihubeats.github.io/Miyo/) · **语言**：[English](README.md) · 简体中文
-
-<!-- 待系统代理回环修复后重录：![Miyo 快速上手演示](docs/imags/demo-debug.gif) -->
 
 ## 一张表看懂 Miyo
 
@@ -26,15 +24,17 @@
 
 ## 核心能力
 
-- **调试** — HTTP、WebSocket、SSE、GraphQL、gRPC；环境变量 `{{插值}}` + AES-256-GCM 加密；cURL 粘贴导入；多项目多标签、草稿独立
+- **API 调试** — HTTP、WebSocket、SSE、GraphQL、gRPC；环境变量 `{{插值}}` + AES-256-GCM 加密；cURL 粘贴导入；多项目多标签、草稿独立
+- **集成测试** — 跨接口业务流程编排：步骤顺序执行、链路变量提取传递、逐步断言与执行历史
+- **测试套件与批量执行** — 场景编入套件，支持串行 / 并发批量执行、暂停恢复、崩溃恢复、失败重跑与批次报告
 - **Mock 服务** — 端口自动探测、规则匹配、模板变量、延迟与故障注入：前后端不用互相等
-- **测试 → CI** — GUI 里写断言和变量链，`miyo-cli` 无头跑集合（JUnit 报告 + 退出码语义），接口回归流水线直接红
-- **压测** — 并发、QPS、P50/P90/P99 分位耗时，内置
+- **API 自动化测试与压测** — 接口多用例管理、断言与提取、压测（并发 / QPS / P50-P99）以及 `miyo-cli` 无头 CI 运行器（JUnit 报告）
+- **AI 自动化测试工作区** — 配置 OpenAI 兼容模型，与可调用测试工具的 Agent 对话，流式输出、工具调用、副作用审批与场景 / 用例 / 覆盖率 / 依赖产物预览
 - **本地优先安全** — 数据全在本地 SQLite，敏感值 AES-256-GCM 加密，密钥不出本机
-- **AI Agent 集成** — 内置 MCP Server，在 Claude Code / Cursor 里一句话把 cURL 存成接口
+- **MCP / Agent 集成** — 内置 Agent 控制面 + `miyo-mcp`，在 Claude Code / Cursor 里保存 cURL、管理并运行场景 / 测试用例
 - **Java 方法实时调试** — 零源码侵入 Attach 本机 JVM，浏览类 / Spring Bean 并安全调用方法
-- **Kafka 调试工作台** — 独立签名插件，多集群 Topics / Brokers / Consumer Groups / 生产消费一站式管理
-- **团队同步** — 项目快照推 git / S3 / 数据库远端，敏感值自动脱敏
+- **签名插件工作台** — Kafka 调试与 XXL-JOB 管理通过独立发布的 `ui-sidecar` 插件提供，并有官方签名插件市场
+- **团队同步** — 项目快照推送到 git 远端，敏感值自动脱敏（S3 / 数据库远端规划中）
 - **导入** — OpenAPI 3 / Swagger 2 / Postman v2.1 / cURL；删除撤销、快捷键帮助、深浅主题
 
 ## 为什么选择 Miyo？
@@ -65,7 +65,7 @@ Rust LTO 优化 + 单一进程模型 + SQLite 零拷贝本地存储——秒开�
 ### 请求与编辑
 
 - 8 种 HTTP 方法、6 种请求体（JSON / Form / x-www-form-urlencoded / Multipart / GraphQL / Text）
-- Params / Headers / Body / Auth / Tests / Docs 分页编辑，未保存草稿自动标记
+- Params / Headers / Body / Auth / Path / 脚本 / Examples / Code 配置页签，以及 调试 / 设计 / 文档预览 / 测试用例 / Mock 二级视图，未保存草稿自动标记
 - cURL 一键粘贴导入，自动识别方法 / URL / Header / Body / Basic Auth（地址栏直接粘贴 cURL 也会自动解析回填当前接口）
 - 环境变量 `{{name}}` 任意位置自动解析（环境 > 项目 优先级）
 
@@ -85,18 +85,22 @@ Rust LTO 优化 + 单一进程模型 + SQLite 零拷贝本地存储——秒开�
 - **Mock 规则**（方法 + 路径 + Header + Body 匹配）优先，接口「响应示例」兜底
 - 模板变量：`{{params.id}}` `{{headers.X-Token}}` `{{mock.uuid|email|name|word|int}}`
 
-### 自动化测试与压测
+### 自动化测试、集成流程与压测
 
-- JSON 测试脚本：`pre_request` 注入变量、`extract` 提取传递、`assertions` 断言
-- 测试用例：多用例管理，列表按名称 / 路径 / Body 搜索，Drawer 内请求 Body 支持实时查找高亮
+- 测试用例：按接口管理多用例，列表按名称 / 路径 / Body 搜索，Drawer 内实时查找高亮；在用例编辑器中配置断言与提取规则
+- 集成测试：编排跨接口业务流程，步骤串行执行、`{{var}}` 链路变量传递、逐步断言，执行历史与失败详情可回看
+- 测试套件：场景编入套件后串行 / 并发批量执行，支持暂停恢复、取消、崩溃恢复、批次报告与失败重跑
 - 单接口 / 文件夹 / 全项目一键运行，结果与历史留存
 - 压测：并发 × 总请求数，输出 QPS、平均耗时、P50/P90/P99、错误样例，chart.js 图表
+- AI 自动化测试：OpenAI 兼容模型配置、流式对话、工具调用、副作用审批卡，以及场景草稿 / 用例草稿 / 修复建议 / 覆盖率 / 依赖报告产物预览
 
 ### 导入导出与协作
 
 - OpenAPI 3.x / Swagger 2.0 / Postman Collection v2.1 导入导出
 - 单接口 / 全项目导出 Markdown 文档
 - 客户端代码生成：cURL / JavaScript / Java / Go / Rust / Python / PHP（自动含变量替换与认证头，带语法高亮）
+- 全局命令面板（Ctrl/⌘+K）：接口、场景、环境、请求历史、已加载测试用例、全局命令与已启用插件命令
+- 顶栏工作台切换器：API 调试 / 集成测试 / 实时调试 / AI 自动化测试 / 插件中心与已启用插件工作台直达
 
 ### 更多
 
@@ -121,13 +125,17 @@ Rust LTO 优化 + 单一进程模型 + SQLite 零拷贝本地存储——秒开�
 
 ### Kafka 调试工作台（`com.miyo.kafka`）
 
-独立构建、独立发布的 `ui-sidecar` 插件，自带 `rdkafka` 原生 Sidecar（无需另装 Java、Kafka CLI 或 librdkafka）。最低 Miyo 版本 **0.0.86**，当前版本 **0.1.2**。支持多集群切换、Topic / Broker 管理、消息生产与调试消费、Consumer Group 只读观察与 Lag 排障、按业务 `messageId` 或 `Partition + Offset` 检索消息。调试消费使用独立 Group 且**不提交 Offset**，不影响业务消费组；密码与客户端私钥 AES-256-GCM 加密落盘。
+独立构建、独立发布的 `ui-sidecar` 插件，自带 `rdkafka` 原生 Sidecar（无需另装 Java、Kafka CLI 或 librdkafka）。最低 Miyo 版本 **0.0.86**，当前版本 **0.1.3**。支持多集群切换、Topic / Broker 管理、消息生产与调试消费、Consumer Group 只读观察与 Lag 排障、按业务 `messageId` 或 `Partition + Offset` 检索消息。调试消费使用独立 Group 且**不提交 Offset**，不影响业务消费组；密码与客户端私钥 AES-256-GCM 加密落盘。
 
 ![Kafka 调试工作台概览](docs/imags/kafka-overview.png)
 
 ![Kafka Consumer Groups 消费积压观察](docs/imags/kafka-groups.png)
 
-在 [Kafka 插件 Release](https://github.com/weihubeats/Miyo/releases/tag/kafka-v0.1.2) 下载对应平台的 `com.miyo.kafka-<version>-<platform>.miyo`，通过「插件管理 → 安装本地插件」安装并启用。完整说明见 **[plugins/kafka/README.md](plugins/kafka/README.md)**；官网图文指南见 **[插件与工作台](https://weihubeats.github.io/Miyo/docs/plugins/)**。
+在 [Kafka 插件 Release](https://github.com/weihubeats/Miyo/releases/tag/kafka-v0.1.3) 下载对应平台的 `com.miyo.kafka-<version>-<platform>.miyo`，通过「插件管理 → 安装本地插件」安装并启用。完整说明见 **[plugins/kafka/README.md](plugins/kafka/README.md)**；官网图文指南见 **[插件与工作台](https://weihubeats.github.io/Miyo/docs/plugins/)**。
+
+### XXL-JOB 管理工作台插件（`com.miyo.xxl-job`）
+
+独立构建、独立发布的 `ui-sidecar` 插件，通过 XXL-JOB Admin HTTP API 提供多实例管理、调度总览、任务管理与手动触发、GLUE 开发工作台、Cron 调试、执行器管理与调度 / 执行日志。最低 Miyo 版本 **0.0.86**，当前版本 **0.0.1**。可在插件市场安装，或在 [XXL-JOB 插件 Release](https://github.com/weihubeats/Miyo/releases/tag/xxl-job-v0.0.1) 下载对应平台的 `com.miyo.xxl-job-<version>-<platform>.miyo`。完整说明见 **[plugins/xxl-job/README.md](plugins/xxl-job/README.md)**。
 
 > 以上截图均为真实插件界面，使用虚构样例数据展示布局。
 
@@ -159,7 +167,7 @@ Claude Code 等支持 MCP 的客户端，在项目 `.mcp.json` 中配置一次�
 public Result<Long> createOrder(@RequestBody CreateOrderReq req) { ... }
 ```
 
-之后对话里说「把这个 curl 存到 Miyo」即可。共提供 **31 个工具**，覆盖接口
+之后对话里说「把这个 curl 存到 Miyo」即可。共提供 **48 个工具**，覆盖接口
 导入 / 查询 / 执行、场景编排与运行、测试用例与结果分析——完整清单见
 [docs/AGENT.md](docs/AGENT.md)（或在对话里让 AI 调 `agent_info` 自举）。代表示例：
 
@@ -217,7 +225,7 @@ token 位于数据目录 `agent-token` 文件（0600），应用内「Agent 状�
 
 > **macOS 首次打开提示「无法验证开发者」？** 应用仅 ad-hoc 签名、未做 Apple 公证（未购买开发者证书），
 > 属正常现象——右键应用 →「打开」即可。若旧版本安装器提示「已损坏，无法打开」，
-> 在终端执行一次 `xattr -cr /Applications/Miyo.app` 解除隔离后重试。详见[使用手册](docs/USER_GUIDE.md#12-macos)。
+> 在终端执行一次 `xattr -cr /Applications/Miyo.app` 解除隔离后重试。详见[使用手册](docs/USER_GUIDE.md#1-初次启动)。
 
 安装后可在应用内「关于 → Check for Updates」检查并一键升级新版本（v0.0.3 起支持自动更新）。
 
@@ -249,10 +257,11 @@ scripts/package-tauri.sh                # 一键打包分发包
 | [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | 架构总览（Tauri 2 + Vue 3，含架构图与界面布局图） |
 | [docs/USER_GUIDE.md](docs/USER_GUIDE.md) | 用户手册 |
 | [docs/AGENT.md](docs/AGENT.md) | AI Agent 集成（MCP / HTTP 控制面） |
-| [docs/PLUGINS.md](docs/PLUGINS.md) | 插件与工作台：Java 实时调试 + Kafka 调试（含截图） |
+| [docs/PLUGINS.md](docs/PLUGINS.md) | 插件与工作台：Java 实时调试 + Kafka + XXL-JOB（含市场与生命周期） |
 | [docs/en/PLUGINS.md](docs/en/PLUGINS.md) | Plugins & Workbenches (English, with screenshots) |
 | [docs/JAVA-DEBUG.md](docs/JAVA-DEBUG.md) | Java Attach 2.0 架构与实测 |
 | [plugins/kafka/README.md](plugins/kafka/README.md) | Kafka 插件说明、安装与配置 |
+| [plugins/xxl-job/README.md](plugins/xxl-job/README.md) | XXL-JOB 管理工作台插件说明 |
 | [docs/MIGRATION.md](docs/MIGRATION.md) | 从 Apifox / Postman 迁移 |
 | [CHANGELOG.md](CHANGELOG.md) | 版本变化速览 |
 | [docs/SPEC.md](docs/SPEC.md) | 历史规范（已冻结，仅追溯用） |

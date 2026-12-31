@@ -129,7 +129,7 @@ components only reference tokens. Dark / light / follow-system themes are suppor
 
 ### Dashboard (/projects)
 
-![Miyo dashboard layout](../imags/home.png)
+![Miyo dashboard layout (legacy UI screenshot; pending re-capture on the current workbench UI)](../imags/home.png)
 
 - Top bar: Miyo brand + project tabs + settings.
 - Left nav: Dashboard (current) / API Projects.
@@ -138,7 +138,7 @@ components only reference tokens. Dark / light / follow-system themes are suppor
 
 ### Workspace (/workspace)
 
-![Miyo workspace layout](../imags/api-home.png)
+![Miyo workspace layout (legacy UI screenshot; pending re-capture on the current workbench UI)](../imags/api-home.png)
 
 - Top bar: brand / project tabs (with rename & delete menu) / environment pill selector / Mock status /
   docs & Mock dropdowns / GraphQL workbench / settings.

@@ -124,7 +124,7 @@ UI 规范：`src/style.css` 定义设计令牌（`--bg-* / --text-* / --accent: 
 
 ### 首页（/projects）
 
-![Miyo 首页布局](imags/home.png)
+![Miyo 首页布局（旧版界面截图，待按当前工作台版本重录）](imags/home.png)
 
 - 顶栏：Miyo 品牌 + 项目标签条 + 设置。
 - 左侧导航：仪表板（当前页）/ API 项目。
@@ -133,7 +133,7 @@ UI 规范：`src/style.css` 定义设计令牌（`--bg-* / --text-* / --accent: 
 
 ### 工作区（/workspace）
 
-![Miyo 工作区布局](imags/api-home.png)
+![Miyo 工作区布局（旧版界面截图，待按当前工作台版本重录）](imags/api-home.png)
 
 - 顶栏：品牌 / 项目标签（含重命名、删除项目菜单）/ 环境切换（Pill 选择器）/ Mock 状态 /
   文档与 Mock 下拉 / GraphQL 工作台 / 设置。

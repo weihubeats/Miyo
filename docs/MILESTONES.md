@@ -1,6 +1,9 @@
 # Miyo 里程碑
 
-里程碑总览，详细进度记录见 [docs/PROGRESS.md](PROGRESS.md)，完整规范见 [docs/SPEC.md](SPEC.md)。
+里程碑总览，详细进度记录见 [docs/PROGRESS.md](PROGRESS.md)，早期规范见 [docs/SPEC.md](SPEC.md)（已冻结，仅追溯）。
+当前应用版本 **0.0.90**（见 `frontend/src-tauri/tauri.conf.json`）。
+
+## 基础阶段（Dioxus 时代，已完成）
 
 | 里程碑 | 内容 | 状态 |
 | --- | --- | --- |
@@ -23,13 +26,36 @@
 | M14 | 接口压测（并发基准：QPS / 分位耗时） | ✅ 完成 |
 | M15 | 多标签编辑（独立草稿 / 未保存标记 / 新建标签） | ✅ 完成 |
 | M16 | UI 视觉翻新 | ✅ 完成 |
-| M17 | Tauri 2 迁移（Dioxus → Vue 3 + Tauri 插件 `miyo`，40+ IPC 命令） | ✅ 完成 |
-| M18 | Agent 集成（本机控制面 4110 + `miyo-mcp`：save_curl / list_projects / list_endpoints / agent_info） | ✅ 完成 |
-| M19 | 官网落地页（中英双语静态页 + GitHub Pages 自动部署） | ✅ 完成 |
-| M20 | 环境全局化（多模块 Base URL + 全局变量/参数，默认模块随项目走） | ✅ 完成 |
-| M21 | 工作区体验（多项目标签快照 / GraphQL 调试视图 / 测试用例 Drawer / 设计态 Schema / Cookie 回放 + 全局代理） | ✅ 完成 |
-| M22 | 偏好与外观（主题 跟随系统/深色/浅色 / 请求超时可配置 / 自增序列管理 / 备份导出目录选择） | ✅ 完成 |
-| M23 | 环境按项目归属（移除模块概念：单一 Base URL + 激活环境按项目记忆） | ✅ 完成 |
 
-> M17 起为 Tauri 时代里程碑，Dioxus 相关行（M0–M2 的桌面描述、M2.5/M16 的 styles.rs）为历史记录，
-> 当前实现以 [ARCHITECTURE.md](ARCHITECTURE.md) 与 [TAURI_MIGRATION.md](TAURI_MIGRATION.md) 为准。
+## Tauri 时代（M17 起，已完成）
+
+| 里程碑 | 内容 | 状态 |
+| --- | --- | --- |
+| M17 | Tauri 2 迁移（Dioxus → Vue 3 + Tauri 插件 `miyo`） | ✅ 完成 |
+| M18 | Agent 集成（本机控制面 + `miyo-mcp`） | ✅ 完成 |
+| M19 | 官网落地页（中英双语静态页 + GitHub Pages 自动部署） | ✅ 完成 |
+| M20 | 环境全局化 → M23 收敛为按项目单一 `base_url` | ✅ 完成 |
+| M21 | 工作区体验（多项目标签 / GraphQL / 测试用例 Drawer / 设计态 / Cookie 回放与全局代理） | ✅ 完成 |
+| M22 | 偏好与外观（主题三档 / 超时可配置 / 自增序列 / 备份目录选择） | ✅ 完成 |
+| M23 | 环境按项目归属（移除模块概念，激活环境按项目记忆） | ✅ 完成 |
+
+## v0.0.24–v0.0.90 能力线（当前 main，已完成）
+
+以下能力均已在当前代码中落地，详细验证记录见 [PROGRESS.md](PROGRESS.md) 的「M24 以后」段落。
+
+| 主题 | 内容 | 状态 |
+| --- | --- | --- |
+| 测试用例与执行历史 | 接口多用例 Drawer、断言 / 提取、压测图表、执行历史与两次运行对比、失败分类与导出 | ✅ 完成 |
+| 集成测试 | 跨接口场景编排、链路变量、场景多级目录、矩阵 / 目录批量运行、AI 失败分析 | ✅ 完成 |
+| 测试套件与批量执行 | 套件引用场景、串并行与失败策略、批次暂停 / 恢复 / 取消、失败重跑、崩溃恢复（`0036_test_suites.sql`） | ✅ 完成 |
+| AI 自动化测试工作区 | `/ai-test` 会话管理、流式对话、工具调用与副作用审批、场景 / 用例 / 修复 / 覆盖率 / 依赖产物区 | ✅ 完成（测试中） |
+| Java 实时调试 2.0 | 内嵌工作台 Attach 本机 JVM、类 / Bean / 方法浏览、风险分级反射调用、Runtime SDK 兼容 | ✅ 完成 |
+| 插件体系与签名市场 | `ui-sidecar` 生命周期、权限确认、Ed25519 签名索引与远程安装 | ✅ 完成 |
+| Kafka 调试插件 | 独立发布 `com.miyo.kafka` 0.1.3：集群 / Topic / 生产 / 独立消费 / Groups / 消息检索 | ✅ 完成 |
+| XXL-JOB 管理插件 | 独立发布 `com.miyo.xxl-job` 0.0.1：Admin 实例 / 任务 / GLUE / Cron / 执行器 / 日志 | ✅ 完成 |
+| 工作台与导航 | 顶栏工作台切换器、全局命令面板、插件动态路由 | ✅ 完成 |
+| MCP / Agent | 控制面 4110–4129 回环鉴权，`miyo-mcp` 48 个工具 + resources / prompts，工具级开关 | ✅ 完成 |
+| 团队同步 | git 远端快照推拉、推送前脱敏、拉取前差异与本地备份 | ✅ 完成（S3 / 数据库远端规划中） |
+| 产品定位 | 面向「开发者综合调试工具」统一定位与中英文文档体系 | ✅ 完成 |
+
+> 说明：M17 起为 Tauri 时代，Dioxus 相关条目为历史记录；当前实现以 [ARCHITECTURE.md](ARCHITECTURE.md) 与源码为准。

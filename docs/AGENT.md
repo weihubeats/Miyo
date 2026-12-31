@@ -141,6 +141,19 @@ base_url），再 `save_scenario_script` 写回——脚本在桌面端「场景
 → `run_scenario` 执行。`projectId` 缺省时仅一个项目自动选中，多项目会报错并
 列出候选（不会自动建项目）。
 
+### 3.2.1 工具分组与权限（48 个）
+
+工具元数据、Input Schema、权限等级单源在 `crates/miyo-agent/src/registry.rs`，MCP 与 HTTP 控制面逐一对齐。48 个工具按权限分为四组，可在「设置 → MCP 服务」逐个停用：
+
+| 权限组 | 默认 | 工具 |
+| --- | --- | --- |
+| `read` | 开启 | 项目 / 接口 / 环境 / 场景 / 用例 / 运行历史查询，上下文、依赖与覆盖分析、代码生成，Java 只读与调试历史 |
+| `write` | 开启 | `save_curl`、场景与步骤增改、测试用例增改、脚本保存 |
+| `execute` | 开启 | `run_scenario`、`run_test_case`、`cancel_run`、`run_java_method` |
+| `destructive` / `network_execute` | 关闭 | `delete_scenario`、`delete_test_case`；`send_endpoint`、`run_java_method` 等直接外部请求 |
+
+此外 MCP 还提供 `resources`（`miyo://context`、`miyo://projects`、`miyo://runs/{runId}` 等）与 `prompts`（接口测试 / 场景编排 / 失败分析模板）。完整清单见 [MCP-INTEGRATION.md](MCP-INTEGRATION.md)。
+
 ### 3.3 save_curl 参数说明
 
 | 参数 | 必填 | 说明 |

@@ -263,3 +263,20 @@
 - 顶栏「反馈」按钮 → `feedback.rs::generate_report` 生成 `{数据目录}/reports/miyo_report_时间.md`：环境信息（OS/版本/数据目录）+ 当前上下文 + 操作步骤 + 日志尾部 500 行。
 - `docs/SMOKE_TEST.md`：5 组手动验收清单（基础链路 / 导入 / Mock+curl / 断言测试 / 备份恢复）+ 报告提交步骤。
 - 门禁：fmt ✓、clippy -D warnings ✓、`cargo test --workspace`（125 = 123 + 冒烟 2）全绿；冒烟 10s 无 panic。
+
+## M24 以后：v0.0.24–v0.0.90 能力线（✅ 已完成，按源码核对）
+
+> 早期逐里程碑记录止于 M23 / M2.6；以下按当前 main（应用版本 0.0.90）实际实现汇总，详细说明见对应专门文档。
+
+- **测试用例与执行历史**：接口多用例（`TestCasesPanel` + `TestCaseDrawer`）、断言 / 提取、压测 QPS 与 P50–P99、执行历史与两次对比、失败分类与 CSV / JSON 导出（`docs/TEST-HISTORY.md`）。
+- **集成测试**：场景编排、链路变量、多级目录与批量操作、矩阵 / 目录运行、AI 失败分析（`docs/SCENARIO-FOLDERS.md`、`docs/ECOM-DEMO.md`）。
+- **测试套件与批量执行**：`test_suites` / `test_suite_items` / `test_run_batches` / `test_run_batch_items`（迁移 `0036_test_suites.sql`），串并行、失败策略、暂停恢复取消、崩溃恢复为 `interrupted`、失败重跑与批次报告（`docs/TEST-SUITES.md`）。
+- **AI 自动化测试工作区**：`frontend/src/domains/agent/views/AiTestView.vue`；OpenAI 兼容模型配置、会话生命周期、流式对话与工具调用、副作用审批卡、场景 / 用例 / 修复 / 覆盖率 / 依赖产物面板；状态按会话隔离。
+- **Java 实时调试 2.0**：内置 `com.miyo.java-debug` 工作台，本机进程发现与确认注入、类 / Spring Bean / 方法浏览、风险分级反射调用、Runtime SDK 兼容（`docs/JAVA-DEBUG.md`）。
+- **插件体系与签名市场**：`crates/miyo-plugin`（manifest / 权限 / 生命周期 / 市场索引验签），`docs/market/index.json` Ed25519 签名，`scripts/sign_plugin.mjs` 签名与验签，`docs/plugin/MARKETPLACE.md`。
+- **Kafka 插件 0.1.3**：`plugins/kafka`，rdkafka Sidecar、多集群、Topic、独立调试消费（不提交 Offset）、Consumer Groups 与消息检索（`plugins/kafka/README.md`）。
+- **XXL-JOB 插件 0.0.1**：`plugins/xxl-job`，Admin HTTP API、双登录适配、GLUE / Cron / 执行器 / 日志，四平台 Release 与 `SHA256SUMS.txt`（`plugins/xxl-job/README.md`）。
+- **工作台切换器与导航**：`docs/NAVIGATION.md`，顶栏 `WorkbenchSwitcher`、全局命令面板、插件动态路由。
+- **MCP / Agent**：`crates/miyo-agent/src/registry.rs` 单源 48 个工具（read 32 / write 9 / execute 3 / 默认关闭的网络与破坏性工具），resources 与 prompts，工具级开关；控制面仅回环 + Bearer 鉴权（`docs/MCP-INTEGRATION.md`）。
+- **团队同步**：`crates/miyo-sync` 仅实现 git 远端，S3 / 数据库远端规划中，文档已按实际状态标注。
+- **文档与定位**：中英文 README / 用户手册 17 节重组 / 插件与开发者文档对齐 v0.0.90，新增文档质量检查清单（`docs/DOC_CHECKLIST.md`）。

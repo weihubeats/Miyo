@@ -80,3 +80,17 @@ signed-but-foreign（验证失败）一律硬失败拒绝展示。
 
 新增官方插件：改 `docs/market/index.json` +（如随应用内置）在
 `crates/miyo-plugin/builtins/` 加目录 + 前端 `builtinModules.ts` 注册 loader。
+
+## 官方市场条目（当前）
+
+| 插件 ID | 名称 | 版本 | 分发方式 |
+|---|---|---|---|
+| `com.miyo.java-debug` | Java 方法调试 | 0.1.0 | 内置目录（随应用打包） |
+| `com.miyo.kafka` | Kafka 调试 | 0.1.3 | 独立四平台 `.miyo` Release（`kafka-v0.1.3`） |
+| `com.miyo.xxl-job` | XXL-JOB 管理工作台 | 0.0.1 | 独立四平台 `.miyo` Release（`xxl-job-v0.0.1`） |
+
+外部插件（Kafka / XXL-JOB）在市场页按当前宿主平台解析 `downloads[platform]`：
+命中时走「远程安装」（下载 → 检视 → 权限确认 → 安装 → 启用），缺失当前平台地址时
+展示「当前平台不支持」并禁用安装按钮；无内置 catalog 命中时仍提供复制真实下载地址
+与本地 `.miyo` 检视安装。所有市场分发生效前由宿主校验 Ed25519 签名，篡改索引直接
+拒绝展示。

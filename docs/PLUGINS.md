@@ -1,6 +1,8 @@
 # Miyo 插件与开发者工作台
 
-Miyo 内置 **Java 方法实时调试**（`com.miyo.java-debug`），并通过独立的 `ui-sidecar` 插件体系提供 **Kafka 调试工作台**（`com.miyo.kafka`）。两者都遵循 Miyo 的本地优先原则：不依赖云端账号，凭据留在本地，敏感操作有明确确认与权限边界。
+Miyo 内置 **Java 方法实时调试**（`com.miyo.java-debug`），并通过独立的 `ui-sidecar` 插件体系提供 **Kafka 调试工作台**（`com.miyo.kafka`）与 **XXL-JOB 管理工作台**（`com.miyo.xxl-job`）。三者都遵循 Miyo 的本地优先原则：不依赖云端账号，凭据留在本地，敏感操作有明确确认与权限边界。
+
+> 插件通过官方签名插件市场分发与安装；生命周期（安装 → 启用 → 更新 / 回滚 → 停用 → 卸载）与权限确认详见 [PLUGIN-SYSTEM.md](PLUGIN-SYSTEM.md) 与 [plugin/MARKETPLACE.md](plugin/MARKETPLACE.md)。
 
 > 以下截图使用示例数据展示界面布局，均为真实插件界面渲染；连接信息、Topic 与消息内容为虚构样例。
 
@@ -73,8 +75,31 @@ Kafka 插件与 Miyo 主程序独立构建发布，按平台分发单平台包 `
 
 安装、配置、排错与发布流程的完整文档见 **[plugins/kafka/README.md](../plugins/kafka/README.md)** 及其 [docs 目录](../plugins/kafka/docs/INSTALLATION.md)。
 
+## XXL-JOB 管理工作台（`com.miyo.xxl-job`）
+
+**定位**：独立发布、独立升级的 `ui-sidecar` 插件，通过 XXL-JOB Admin HTTP API 提供任务与调度管理，**不直连数据库**。最低 Miyo 版本 **0.0.86**，当前版本 **0.0.1**。
+
+### 核心能力
+
+| 能力 | 说明 |
+| --- | --- |
+| Admin 实例管理 | 多实例增删改 / 复制 / 设为默认 / 测试连接；生产实例标记；密码 AES-256-GCM 加密，Cookie 仅在 Sidecar 内存 |
+| 认证适配 | 旧版 `/login` 与 3.2+ xxl-sso 自动回退；会话过期状态可见 |
+| 调度总览 | 任务、执行器与日志统计、趋势图、失败排行与最近记录 |
+| 任务管理 | 分页筛选、创建 / 编辑 / 启停 / 删除、手动触发、查看日志；Cron 以 Admin `nextTriggerTime` 交叉校验 |
+| GLUE 工作台 | CodeMirror 6 源码编辑、保存前 diff、历史版本解析 / 对比 / 回滚、未保存离开拦截 |
+| Cron 调试 | Quartz 6/7 段校验、模板、时区与 DST、本地连续执行时间 |
+| 执行器与日志 | 执行器卡片 / 节点管理；调度与执行日志分页、失败筛选、运行中跟踪、终止 / 停止调度 / 重触发 |
+
+### 安装
+
+- 在插件市场远程安装，或从 [XXL-JOB 插件 Release](https://github.com/weihubeats/Miyo/releases/tag/xxl-job-v0.0.1) 下载四平台 `.miyo` 包并用 `SHA256SUMS.txt` 校验。
+- 详细安装、配置、安全边界与排错见 [plugins/xxl-job/README.md](../plugins/xxl-job/README.md)。
+
 ## 相关文档
 
 - [Java 方法实时调试 2.0 架构与实测](JAVA-DEBUG.md)
 - [插件系统：Manifest / SDK / 权限 / 沙箱](PLUGIN-SYSTEM.md)
+- [插件市场与签名](plugin/MARKETPLACE.md)
 - [Kafka 插件安装与配置](../plugins/kafka/docs/INSTALLATION.md)
+- [XXL-JOB 插件说明](../plugins/xxl-job/README.md)

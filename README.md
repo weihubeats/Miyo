@@ -5,11 +5,9 @@
 [![License](https://img.shields.io/badge/license-Apache--2.0-blue)](LICENSE)
 [![Platform](https://img.shields.io/badge/platform-macOS%20%7C%20Windows%20%7C%20Linux-lightgrey)](https://github.com/weihubeats/Miyo/releases)
 
-> A ~10 MB, offline-first API client — debug HTTP / WebSocket / SSE / GraphQL / gRPC, with a built-in mock server, GUI test runner and a CLI for CI. No account. Apache-2.0.
+> A ~10 MB, local-first **developer debugging workbench** — API debugging, integration-test flow orchestration, test suites & batch runs, WebSocket / SSE / GraphQL / gRPC, Mock Server, AI test workspace, MCP / Agent, Java live method debugging, and signed plugins (Kafka, XXL-JOB). No account. Apache-2.0.
 
 **Download**: [Releases](https://github.com/weihubeats/Miyo/releases) · **Website & docs**: [weihubeats.github.io/Miyo](https://weihubeats.github.io/Miyo/) · **Language**: English · [简体中文](README.zh-CN.md)
-
-<!-- 待系统代理回环修复后重录：![Miyo quickstart demo](docs/imags/demo-debug.gif) -->
 
 ## Why Miyo, in one table
 
@@ -26,15 +24,17 @@ Full measured table (cold start, memory, app shell) on the [website](https://wei
 
 ## Highlights
 
-- **Debug** — HTTP, WebSocket, SSE, GraphQL, gRPC; environments with `{{variable}}` interpolation; cURL paste-to-import; multi-tab with per-tab drafts
+- **API debugging** — HTTP, WebSocket, SSE, GraphQL, gRPC; environments with `{{variable}}` interpolation; cURL paste-to-import; multi-tab with per-tab drafts
+- **Integration testing** — orchestrate cross-endpoint business flows with ordered steps, extracted variables, per-step assertions and execution history
+- **Test suites & batch runs** — group scenarios into suites, run in parallel / sequentially, pause / resume, recover after crashes, rerun failed cases and export reports
 - **Mock server** — port probing, rules, template variables, delay & fault injection: frontend and backend stop blocking each other
-- **Test → CI** — write assertions and variable chains in the GUI, run the collection headlessly with `miyo-cli` (JUnit report, exit-code semantics)
-- **Load testing** — concurrency, QPS, P50/P90/P99, built in
+- **API test cases & CI** — per-endpoint multi-case management, assertions, load testing (concurrency / QPS / P50-P99), and a headless `miyo-cli` runner with JUnit output
+- **AI test workspace** — configure an OpenAI-compatible model, chat with an agent that calls test tools, streams results and previews scenario / case / coverage / dependency artifacts with side-effect approval
 - **Local-first security** — everything in a local SQLite file; secrets AES-256-GCM encrypted with a key that never leaves your machine
-- **AI Agent integration** — built-in MCP server: save a cURL to Miyo by asking Claude Code / Cursor in one sentence
+- **MCP / Agent integration** — built-in Agent control plane + `miyo-mcp`: save cURLs, manage and run scenarios / test cases from Claude Code / Cursor
 - **Java live debugging** — attach to a local JVM with zero source changes, browse classes / Spring Beans and invoke methods safely
-- **Kafka dashboard** — multi-cluster Topics / Brokers / Consumer Groups / Produce & Consume workbench via a signed `ui-sidecar` plugin
-- **Team sync** — push project snapshots to git / S3 / DB remotes with automatic secret redaction
+- **Signed plugin workbenches** — Kafka debugging and XXL-JOB management via independently released `ui-sidecar` plugins, plus a signed plugin market
+- **Team sync** — push project snapshots to a git remote with automatic secret redaction (S3 / DB remotes planned)
 - **Import** — OpenAPI 3 / Swagger 2 / Postman v2.1 / cURL; undo delete; shortcut help; dark / light / follow-system theme
 
 ## Why Miyo?
@@ -65,7 +65,7 @@ Everything lives in a local `miyo.db`; environment variable values are **AES-256
 ### Requests & editing
 
 - 8 HTTP methods, 6 body types (JSON / Form / x-www-form-urlencoded / Multipart / GraphQL / Text)
-- Params / Headers / Body / Auth / Tests / Docs tabs; unsaved drafts are flagged automatically
+- Params / Headers / Body / Auth / Path Variables / Scripts / Examples / Code config tabs, plus Debug / Design / Docs / Test Cases / Mock secondary views; unsaved drafts are flagged automatically
 - Paste-to-import cURL: method / URL / headers / body / Basic Auth detected automatically (pasting cURL straight into the address bar parses it into the current request too)
 - `{{name}}` variables resolved anywhere (environment > project precedence)
 
@@ -85,18 +85,22 @@ Everything lives in a local `miyo.db`; environment variable values are **AES-256
 - **Mock rules** (method + path + header + body matching) take priority; endpoint "response examples" as fallback
 - Template variables: `{{params.id}}` `{{headers.X-Token}}` `{{mock.uuid|email|name|word|int}}`
 
-### Automated testing & load testing
+### Automated testing, integration flows & load testing
 
-- JSON test scripts: `pre_request` variable injection, `extract` capture, `assertions`
-- Test cases: multi-case management, list search by name / path / body, live find-highlight for the request body inside the drawer
+- Test cases: per-endpoint multi-case management, list search by name / path / body, live find-highlight; edit assertions and extractors in the case drawer
+- Integration testing: build multi-step business flows across endpoints, chain extracted variables with `{{var}}`, assert each step, browse run history and failure details
+- Test suites: group scenarios, run batch executions with pause / resume / cancellation, crash recovery, reports and failed-case reruns
 - Run one endpoint / a folder / the whole project; results and history are kept
 - Load testing: concurrency × total requests, with QPS, average latency, P50/P90/P99 and error samples charted via chart.js
+- AI test workspace: OpenAI-compatible model configuration, streaming chat with tool calls, side-effect approval cards, scenario / test-case / fix / coverage / dependency artifact previews
 
 ### Import / export & collaboration
 
 - OpenAPI 3.x / Swagger 2.0 / Postman Collection v2.1 import and export
 - Markdown docs for a single endpoint or the whole project
 - Client code generation: cURL / JavaScript / Java / Go / Rust / Python / PHP (variable substitution and auth headers included, syntax highlighted)
+- Global command palette (Ctrl/⌘+K): endpoints, scenarios, environments, request history, loaded test cases, actions and enabled plugin commands
+- Cross-workbench switcher in the header: API Debug, Integration Test, Realtime Debug, AI Test Automation, Plugin Center and active plugin workbenches
 
 ### More
 
@@ -130,6 +134,10 @@ An independently released `ui-sidecar` plugin with its own `rdkafka` native side
 
 Install the platform-matched `com.miyo.kafka-<version>-<platform>.miyo` from [Kafka plugin releases](https://github.com/weihubeats/Miyo/releases/tag/kafka-v0.1.3) via **Plugins → Install local plugin**, then enable it. Full guide: **[plugins/kafka/README.md](plugins/kafka/README.md)** · website: **[Plugins & Workbenches](https://weihubeats.github.io/Miyo/docs/en/plugins/)**.
 
+### XXL-JOB dashboard plugin (`com.miyo.xxl-job`)
+
+An independently released `ui-sidecar` plugin for XXL-JOB Admin HTTP API management: Admin instances, dashboard, jobs & manual trigger, GLUE workbench, Cron debug, executors and scheduling logs. Requires Miyo ≥ 0.0.86; current version **0.0.1**. Download `com.miyo.xxl-job-0.0.1-<platform>.miyo` from [XXL-JOB plugin releases](https://github.com/weihubeats/Miyo/releases/tag/xxl-job-v0.0.1), or install from the plugin market. Full guide: **[plugins/xxl-job/README.md](plugins/xxl-job/README.md)**.
+
 > Screenshots above show real plugin UIs rendered with fictional sample data.
 
 ## AI Agent integration
@@ -158,7 +166,7 @@ Save this endpoint to Miyo:
 public Result<Long> createOrder(@RequestBody CreateOrderReq req) { ... }
 ```
 
-Afterwards, say "save this curl to Miyo" in chat. **31 tools** are provided,
+Afterwards, say "save this curl to Miyo" in chat. **48 tools** are provided,
 covering endpoint import/lookup/execution, scenario orchestration and runs,
 test cases and run analysis — the full list is in
 [docs/en/AGENT.md](docs/en/AGENT.md) (or ask for `agent_info` in chat).
@@ -219,7 +227,7 @@ Grab the installer for your platform from [Releases](https://github.com/weihubea
 | macOS | `Miyo_*-aarch64.dmg` (Apple Silicon) / `Miyo_*-x64.dmg` (Intel) |
 | Linux | `.deb` / `.rpm` / `.AppImage` |
 
-> **macOS: "developer can't be verified" on first launch?** The app is ad-hoc signed but not notarized (no paid Apple Developer cert) — right-click the app → Open to proceed. If an older installer instead says the app is "damaged", run `xattr -cr /Applications/Miyo.app` once. See the [user guide](docs/en/USER_GUIDE.md#12-macos).
+> **macOS: "developer can't be verified" on first launch?** The app is ad-hoc signed but not notarized (no paid Apple Developer cert) — right-click the app → Open to proceed. If an older installer instead says the app is "damaged", run `xattr -cr /Applications/Miyo.app` once. See the [user guide](docs/en/USER_GUIDE.md#1-first-launch).
 
 After installing, use "About → Check for Updates" in-app to upgrade (auto-update supported since v0.0.3).
 
@@ -247,10 +255,11 @@ scripts/package-tauri.sh                # package distributables in one step
 | [docs/en/ARCHITECTURE.md](docs/en/ARCHITECTURE.md) | Architecture overview (Tauri 2 + Vue 3, with diagrams) |
 | [docs/en/USER_GUIDE.md](docs/en/USER_GUIDE.md) | End-user manual |
 | [docs/en/AGENT.md](docs/en/AGENT.md) | AI Agent integration (MCP / HTTP control plane) |
-| [docs/en/PLUGINS.md](docs/en/PLUGINS.md) | Java live debugging + Kafka dashboard plugin (with screenshots) |
-| [docs/PLUGINS.md](docs/PLUGINS.md) | 插件与工作台（中文，含截图） |
+| [docs/en/PLUGINS.md](docs/en/PLUGINS.md) | Plugin workbenches: Java live debugging, Kafka dashboard, XXL-JOB management, market & lifecycle |
+| [docs/PLUGINS.md](docs/PLUGINS.md) | 插件与工作台：Java / Kafka / XXL-JOB（中文，含截图） |
 | [docs/JAVA-DEBUG.md](docs/JAVA-DEBUG.md) | Java Attach 2.0 architecture (Chinese) |
 | [plugins/kafka/README.md](plugins/kafka/README.md) | Kafka plugin overview, install & configuration (Chinese) |
+| [plugins/xxl-job/README.md](plugins/xxl-job/README.md) | XXL-JOB management plugin overview (Chinese) |
 | [docs/en/MIGRATION.md](docs/en/MIGRATION.md) | Migration from Apifox / Postman |
 | [docs/CLI.md](docs/CLI.md) | Headless CLI test runner (Chinese) |
 | [docs/TEST-SUITES.md](docs/TEST-SUITES.md) | Test suites & batch runs (Chinese) |

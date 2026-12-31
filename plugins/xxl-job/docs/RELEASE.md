@@ -66,8 +66,8 @@ bash plugins/xxl-job/scripts/package.sh --skip-build
 3. 打 tag 并推送：
 
    ```bash
-   git tag xxl-job-v0.8.0
-   git push origin xxl-job-v0.8.0
+   git tag xxl-job-v0.0.1
+   git push origin xxl-job-v0.0.1
    ```
 
 4. `Plugin Release` workflow 触发：
@@ -91,7 +91,7 @@ Windows 可用 PowerShell：
 
 ```powershell
 Get-Content SHA256SUMS.txt
-Get-FileHash .\com.miyo.xxl-job-0.8.0-windows-x64.miyo -Algorithm SHA256
+Get-FileHash .\com.miyo.xxl-job-0.0.1-windows-x64.miyo -Algorithm SHA256
 ```
 
 核对哈希后，在 Miyo「插件管理 → 安装本地插件」选择 `.miyo`，确认签名信任级与版本，再启用。

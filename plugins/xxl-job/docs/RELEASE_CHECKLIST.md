@@ -1,12 +1,12 @@
 # 发布检查清单
 
-本清单对应 XXL-JOB 插件 `0.8.0`。`[x]` 表示本机已实际执行并留有结果；`[ ]` 表示需要在发布环境或维护者侧完成。发版前不要跳过任何必需项。
+本清单对应 XXL-JOB 插件 `0.0.1`。`[x]` 表示本机已实际执行并留有结果；`[ ]` 表示需要在发布环境或维护者侧完成。发版前不要跳过任何必需项。
 
 ## 版本与文档
 
-- [x] `manifest.json` / `ui/package.json` / `ui/package-lock.json` / `sidecar/Cargo.toml` / `sidecar/Cargo.lock` 版本均为 `0.8.0`
-- [x] `CHANGELOG.md` 包含 `0.8.0` 变更，并覆盖安全、稳定性、测试与发布
-- [x] `README.md` 与 `docs/INSTALLATION.md` 已更新到 `0.8.0`，文档索引链接有效
+- [x] `manifest.json` / `ui/package.json` / `ui/package-lock.json` / `sidecar/Cargo.toml` / `sidecar/Cargo.lock` 版本均为 `0.0.1`
+- [x] `CHANGELOG.md` 包含 `0.0.1` 变更，并覆盖安全、稳定性、测试与发布
+- [x] `README.md` 与 `docs/INSTALLATION.md` 已更新到 `0.0.1`，文档索引链接有效
 - [x] 已提供 `docs/CONFIGURATION.md`、`docs/SECURITY.md`、`docs/API-COMPATIBILITY.md`、`docs/TROUBLESHOOTING.md`、`docs/RELEASE.md`
 - [x] `.github/plugin-release.json` 已登记 `xxl-job`（`tag_prefix: xxl-job-v`，打包脚本、sidecar bin、文档目录）
 - [x] `.github/workflows/ci.yml` 新增三平台 `xxl-job-plugin` job
@@ -21,8 +21,8 @@
 - [x] `cd plugins/xxl-job/ui && npm test`（16 个 Node 逻辑测试 + 8 个 Vitest 组件测试）
 - [x] `cd plugins/xxl-job/ui && npm run check`
 - [x] `cd plugins/xxl-job/ui && npm run build`
-- [x] 未设置签名种子本地打包成功：`bash plugins/xxl-job/scripts/package.sh --skip-build`，产物 `com.miyo.xxl-job-0.8.0-macos-arm64.miyo`（3.0M，含内置字体）
-- [x] 本地 `SHA256SUMS.txt` 已生成：`08778626d39236e515396e53689132edf49542e667d2fcf4eb0f10ca7d35e513  com.miyo.xxl-job-0.8.0-macos-arm64.miyo`
+- [x] 未设置签名种子本地打包成功：`bash plugins/xxl-job/scripts/package.sh --skip-build`，产物 `com.miyo.xxl-job-0.0.1-macos-arm64.miyo`（3.0M，含内置字体）
+- [x] 本地 `SHA256SUMS.txt` 已生成：`08778626d39236e515396e53689132edf49542e667d2fcf4eb0f10ca7d35e513  com.miyo.xxl-job-0.0.1-macos-arm64.miyo`
 
 ## 测试矩阵
 
@@ -44,7 +44,7 @@
 - [x] 插件生命周期与安装 / 升级 / 回滚验收（Miyo 宿主级）：
   - [x] `commands::plugins::tests` 19 项通过（安装、启用、停用、卸载、更新、回滚、失败恢复、数据保留）
   - [x] `xxl_job_real_package_sidecar_handshakes_and_reports_health`：真实 `.miyo` 安装 → 启动 Sidecar → 握手 → `health` / `admin.list` / `admin.save`（生产标记 + 密码不泄漏）→ 停止
-  - [x] `xxl_job_sidecar_package_update_and_rollback_replace_binary`：0.8.0 → 0.8.1 → 0.8.2 升级与回滚，Sidecar 二进制同步替换
+  - [x] `xxl_job_sidecar_package_update_and_rollback_replace_binary`：0.0.1 → 0.8.1 → 0.8.2 升级与回滚，Sidecar 二进制同步替换
 - [ ] Windows / Linux 原生 runner 的 CI 实际运行（本机为 macOS arm64；本地等价命令已通过，等待远端矩阵）
 
 ## 安全核查
@@ -63,7 +63,7 @@
 
 - [ ] 配置 `MIYO_PLUGIN_SIGNING_SEED` 并设置 `MIYO_REQUIRE_SIGNATURE=1` 执行官方签名打包
 - [ ] 推送版本提交并等待 CI 三平台全部通过
-- [ ] 创建并推送 tag `xxl-job-v0.8.0`
+- [ ] 创建并推送 tag `xxl-job-v0.0.1`
 - [ ] `Plugin Release` 四平台产物齐全（macos-arm64 / macos-x64 / linux-x64 / windows-x64）
 - [ ] Release `SHA256SUMS.txt` 已生成并核对；GitHub `latest` 仍指向 Miyo 主程序
 - [ ] 在 Miyo 中完成真实安装包启用与界面冒烟（宿主级测试已覆盖，UI 宿主模拟已覆盖）

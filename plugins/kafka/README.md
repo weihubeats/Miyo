@@ -1,6 +1,6 @@
 # Kafka 调试插件（`com.miyo.kafka`）
 
-Miyo 的外部 `ui-sidecar` 插件。当前版本（0.1.1）在 Task 9 的 Kafka 多集群连接管理、真实 Topic 管理、消息生产、调试消费与 Consumer Group 只读观察基础上，新增 Topic 维度消费者查询、按业务 messageId / Partition+Offset 的消息检索与消费进度推断。默认使用独立 Sidecar 中的 `rdkafka` 客户端连接 Kafka，连接配置与运行实例分离；断连期间调试消费任务保持运行并自动重连，Consumer 在停止 / 完成 / 异常退出路径上显式释放。
+Miyo 的外部 `ui-sidecar` 插件。当前版本（0.1.3）提供 Kafka 多集群连接管理、真实 Topic 管理、消息生产、调试消费、Consumer Group 只读观察、Topic 维度消费者查询，以及按业务 messageId / Partition+Offset 的消息检索与消费进度推断；0.1.3 统一自定义下拉选择组件并修复 Topic 消费者查询与 Group 保留逻辑。默认使用独立 Sidecar 中的 `rdkafka` 客户端连接 Kafka，连接配置与运行实例分离；断连期间调试消费任务保持运行并自动重连，Consumer 在停止 / 完成 / 异常退出路径上显式释放。
 
 **文档入口**：[安装、升级与卸载](docs/INSTALLATION.md) · [配置与安全](docs/CONFIGURATION.md) · [排错与已知限制](docs/TROUBLESHOOTING.md) · [发布流程](docs/RELEASE.md) · [正式发布检查清单](docs/RELEASE_CHECKLIST.md) · [变更记录](CHANGELOG.md)。
 
@@ -308,7 +308,7 @@ cd ..
 ./scripts/package.sh  # 构建 UI + release sidecar + 按宿主平台写 manifest.platforms
 ```
 
-产物默认位于 `plugins/kafka/packages/com.miyo.kafka-0.1.1-<platform>.miyo`（例如 `com.miyo.kafka-0.1.1-macos-arm64.miyo`），包内包含：
+产物默认位于 `plugins/kafka/packages/com.miyo.kafka-0.1.3-<platform>.miyo`（例如 `com.miyo.kafka-0.1.3-macos-arm64.miyo`），包内包含：
 
 - `index.html`
 - `manifest.json`（注入当前宿主 `platforms` 与平台对应的 sidecar 可执行路径）
