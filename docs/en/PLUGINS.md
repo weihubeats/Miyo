@@ -34,7 +34,7 @@ For the full architecture, Agent protocol v2, classification algorithm, Spring s
 
 ## Kafka Dashboard Plugin (`com.miyo.kafka`)
 
-**What it does**: an independently released and upgraded `ui-sidecar` plugin with a bundled `rdkafka` native sidecar — no Java, Kafka CLI or librdkafka installation required. Requires Miyo **0.0.86+**; current version **0.1.2**.
+**What it does**: an independently released and upgraded `ui-sidecar` plugin with a bundled `rdkafka` native sidecar — no Java, Kafka CLI or librdkafka installation required. Requires Miyo **0.0.86+**; current version **0.1.3**.
 
 ![Kafka plugin overview](../imags/kafka-overview.png)
 

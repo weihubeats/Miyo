@@ -122,13 +122,13 @@ Full architecture, protocol and compatibility matrix: **[docs/JAVA-DEBUG.md](doc
 
 ### Kafka dashboard plugin (`com.miyo.kafka`)
 
-An independently released `ui-sidecar` plugin with its own `rdkafka` native sidecar (no Java / Kafka CLI / librdkafka needed). Requires Miyo ≥ 0.0.86; current version **0.1.2**. Multi-cluster switching, Topics & Brokers management, message Produce / Consume, read-only Consumer Groups with lag diagnostics, and message search by business `messageId` or `Partition + Offset`. Debug consumption uses an isolated Group and **never commits offsets**, so business consumers are unaffected; passwords and client keys are encrypted with AES-256-GCM.
+An independently released `ui-sidecar` plugin with its own `rdkafka` native sidecar (no Java / Kafka CLI / librdkafka needed). Requires Miyo ≥ 0.0.86; current version **0.1.3**. Multi-cluster switching, Topics & Brokers management, message Produce / Consume, read-only Consumer Groups with lag diagnostics, and message search by business `messageId` or `Partition + Offset`. Debug consumption uses an isolated Group and **never commits offsets**, so business consumers are unaffected; passwords and client keys are encrypted with AES-256-GCM.
 
 ![Kafka dashboard overview](docs/imags/kafka-overview.png)
 
 ![Kafka Consumer Groups lag view](docs/imags/kafka-groups.png)
 
-Install the platform-matched `com.miyo.kafka-<version>-<platform>.miyo` from [Kafka plugin releases](https://github.com/weihubeats/Miyo/releases/tag/kafka-v0.1.2) via **Plugins → Install local plugin**, then enable it. Full guide: **[plugins/kafka/README.md](plugins/kafka/README.md)** · website: **[Plugins & Workbenches](https://weihubeats.github.io/Miyo/docs/en/plugins/)**.
+Install the platform-matched `com.miyo.kafka-<version>-<platform>.miyo` from [Kafka plugin releases](https://github.com/weihubeats/Miyo/releases/tag/kafka-v0.1.3) via **Plugins → Install local plugin**, then enable it. Full guide: **[plugins/kafka/README.md](plugins/kafka/README.md)** · website: **[Plugins & Workbenches](https://weihubeats.github.io/Miyo/docs/en/plugins/)**.
 
 > Screenshots above show real plugin UIs rendered with fictional sample data.
 

@@ -34,7 +34,7 @@ Miyo 内置 **Java 方法实时调试**（`com.miyo.java-debug`），并通过�
 
 ## Kafka 调试工作台（`com.miyo.kafka`）
 
-**定位**：独立发布、独立升级的 `ui-sidecar` 插件，内置 `rdkafka` 原生 Sidecar，不需要额外安装 Java、Kafka CLI 或 librdkafka。最低 Miyo 版本 **0.0.86**，当前版本 **0.1.2**。
+**定位**：独立发布、独立升级的 `ui-sidecar` 插件，内置 `rdkafka` 原生 Sidecar，不需要额外安装 Java、Kafka CLI 或 librdkafka。最低 Miyo 版本 **0.0.86**，当前版本 **0.1.3**。
 
 ![Kafka 插件概览](imags/kafka-overview.png)
 

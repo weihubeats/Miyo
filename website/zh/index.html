@@ -320,7 +320,7 @@ footer a:hover { color: var(--text); }
     <p class="section-sub">Java 实时调试内置，Kafka 工作台以独立签名插件分发。完整图文指南见 <a href="../docs/plugins/">插件与工作台</a>。</p>
     <div class="features">
       <div class="feature"><div class="icon">☕</div><h3>Java 方法实时调试 2.0</h3><p>自动发现本机 Java 进程 → 用户确认后注入仅监听回环地址的调试 Agent → 浏览已加载类 / Spring Bean / 方法 → 受控反射调用。不引入 SDK、不改源码、不重启；方法按风险分级，并保留 v1 Runtime SDK 兼容模式。<a href="https://github.com/weihubeats/Miyo/blob/main/docs/JAVA-DEBUG.md">架构文档</a>。</p></div>
-      <div class="feature"><div class="icon">🛰️</div><h3>Kafka 调试工作台（<code>com.miyo.kafka</code>）</h3><p>独立构建发布的 <code>ui-sidecar</code> 插件（v0.1.2，Miyo ≥ 0.0.86），自带 <code>rdkafka</code>，无需另装 Java 或 Kafka CLI。多集群 Topics / Brokers / Consumer Groups、消息生产与调试消费、按 <code>messageId</code> 或 <code>Partition + Offset</code> 检索、Lag 趋势；调试消费不提交 Offset，凭据 AES-256-GCM 加密。<a href="https://github.com/weihubeats/Miyo/blob/main/plugins/kafka/README.md">插件文档</a>。</p></div>
+      <div class="feature"><div class="icon">🛰️</div><h3>Kafka 调试工作台（<code>com.miyo.kafka</code>）</h3><p>独立构建发布的 <code>ui-sidecar</code> 插件（v0.1.3，Miyo ≥ 0.0.86），自带 <code>rdkafka</code>，无需另装 Java 或 Kafka CLI。多集群 Topics / Brokers / Consumer Groups、消息生产与调试消费、按 <code>messageId</code> 或 <code>Partition + Offset</code> 检索、Lag 趋势；调试消费不提交 Offset，凭据 AES-256-GCM 加密。<a href="https://github.com/weihubeats/Miyo/blob/main/plugins/kafka/README.md">插件文档</a>。</p></div>
     </div>
     <div class="screenshots" style="margin-top:24px">
       <figure class="shot">
