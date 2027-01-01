@@ -6,7 +6,7 @@ Miyo 内置 **Java 方法实时调试**（`com.miyo.java-debug`），并通过�
 
 > 以下截图使用示例数据展示界面布局，均为真实插件界面渲染；连接信息、Topic 与消息内容为虚构样例。
 
-![插件中心 · 官方签名市场](imags/plugins.png)
+![插件中心 · 官方签名市场](imags/plugins.webp)
 
 ## Java 方法实时调试（Attach 2.0）
 
@@ -14,7 +14,7 @@ Miyo 内置 **Java 方法实时调试**（`com.miyo.java-debug`），并通过�
 
 **入口**：Miyo 左侧导航「Java 方法调试」→ 默认「本地进程（Attach）」模式。
 
-![Java 方法实时调试工作台](imags/java-debug.png)
+![Java 方法实时调试工作台](imags/java-debug.webp)
 
 ### 核心能力
 
@@ -38,9 +38,9 @@ Miyo 内置 **Java 方法实时调试**（`com.miyo.java-debug`），并通过�
 
 ## Kafka 调试工作台（`com.miyo.kafka`）
 
-**定位**：独立发布、独立升级的 `ui-sidecar` 插件，内置 `rdkafka` 原生 Sidecar，不需要额外安装 Java、Kafka CLI 或 librdkafka。最低 Miyo 版本 **0.0.86**，当前版本 **0.1.3**。
+**定位**：独立发布、独立升级的 `ui-sidecar` 插件，内置 `rdkafka` 原生 Sidecar，不需要额外安装 Java、Kafka CLI 或 librdkafka。版本与最低 Miyo 版本以插件中心 / 市场索引与插件 manifest 为准。
 
-![Kafka 插件概览](imags/kafka-overview.png)
+![Kafka 插件概览](imags/kafka-overview.webp)
 
 ### 核心能力
 
@@ -55,11 +55,11 @@ Miyo 内置 **Java 方法实时调试**（`com.miyo.java-debug`），并通过�
 | 消息检索 | 按业务 `messageId` 或 `Partition + Offset` 检索 Topic 消息，查看消费者与消费进度推断 |
 | Brokers | 在线 Broker、机架与 Leader 分区分布、健康分区与问题分区 |
 
-![Kafka Topics 工作区](imags/kafka-topics.png)
+![Kafka Topics 工作区](imags/kafka-topics.webp)
 
-![Kafka Consumer Groups 消费积压观察](imags/kafka-groups.png)
+![Kafka Consumer Groups 消费积压观察](imags/kafka-groups.webp)
 
-![Kafka 消息生产工作区](imags/kafka-produce.png)
+![Kafka 消息生产工作区](imags/kafka-produce.webp)
 
 ### 安全与隔离
 
@@ -71,7 +71,7 @@ Miyo 内置 **Java 方法实时调试**（`com.miyo.java-debug`），并通过�
 
 Kafka 插件与 Miyo 主程序独立构建发布，按平台分发单平台包 `com.miyo.kafka-<version>-<platform>.miyo`（发布 tag `kafka-v<version>`，官方 Ed25519 签名，附带 `SHA256SUMS.txt`）：
 
-1. 确认 Miyo ≥ 0.0.86，打开「插件管理 → 安装本地插件」，选择对应平台的 `.miyo` 构建包。
+1. 确认 Miyo 版本满足插件中心显示的最低版本要求，打开「插件管理 → 安装本地插件」，选择对应平台的 `.miyo` 构建包。
 2. 检查签名信任级与文件完整性，确认安装后点击「启用」；启用时先启动 Sidecar 并完成握手，再注册导航与沙箱 iframe。
 3. 升级安装新包会原子换入并保留上一版本作为回滚点；可在插件详情中「回滚到上一版本」。
 
@@ -79,7 +79,7 @@ Kafka 插件与 Miyo 主程序独立构建发布，按平台分发单平台包 `
 
 ## XXL-JOB 管理工作台（`com.miyo.xxl-job`）
 
-**定位**：独立发布、独立升级的 `ui-sidecar` 插件，通过 XXL-JOB Admin HTTP API 提供任务与调度管理，**不直连数据库**。最低 Miyo 版本 **0.0.86**，当前版本 **0.0.1**。
+**定位**：独立发布、独立升级的 `ui-sidecar` 插件，通过 XXL-JOB Admin HTTP API 提供任务与调度管理，**不直连数据库**。版本与最低 Miyo 版本以插件中心 / 市场索引与插件 manifest 为准。
 
 ### 核心能力
 
@@ -95,7 +95,7 @@ Kafka 插件与 Miyo 主程序独立构建发布，按平台分发单平台包 `
 
 ### 安装
 
-- 在插件市场远程安装，或从 [XXL-JOB 插件 Release](https://github.com/weihubeats/Miyo/releases/tag/xxl-job-v0.0.1) 下载四平台 `.miyo` 包并用 `SHA256SUMS.txt` 校验。
+- 在插件市场远程安装，或从插件中心 / 对应插件 Release 下载四平台 `.miyo` 包并用 `SHA256SUMS.txt` 校验。
 - 详细安装、配置、安全边界与排错见 [plugins/xxl-job/README.md](../plugins/xxl-job/README.md)。
 
 ## 相关文档

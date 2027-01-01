@@ -6,7 +6,7 @@
 
 ## 1. 总览
 
-![Miyo 系统架构](imags/architecture.png)
+![Miyo 系统架构](imags/architecture.webp)
 
 （可编辑源文件：[imags/architecture.svg](imags/architecture.svg)）
 
@@ -214,14 +214,14 @@ UI 规范：`src/style.css` 定义设计令牌（`--bg-* / --text-* / --accent`�
 
 ### 首页（/projects）
 
-![Miyo 首页（当前版本）](imags/home.png)
+![Miyo 首页（当前版本）](imags/home.webp)
 
 - 顶栏：品牌 + **工作台切换器** + 项目标签 + 环境选择器 + 文档/Mock/工具入口 + 设置/反馈。
 - 主区：项目卡片网格、统计与快速开始、新建项目、拖拽导入。
 
 ### 工作区（/workspace）
 
-![Miyo 工作区（当前版本）](imags/api-home.png)
+![Miyo 工作区（当前版本）](imags/api-home.webp)
 
 - 顶栏：工作台切换器直达 API 调试 / 集成测试 / 实时调试 / AI 自动化测试 / 插件中心 / 已启用插件。
 - 侧边栏：目录树（文件夹 / 接口 / 场景多级目录，多选批量操作、右键菜单）+ 请求历史。
@@ -234,11 +234,11 @@ UI 规范：`src/style.css` 定义设计令牌（`--bg-* / --text-* / --accent`�
 
 | 路由 | 界面 | 截图 |
 |---|---|---|
-| `/integration` | 集成测试（场景库 / 工作流编辑器 / 测试套件 / 执行历史） | `imags/integration.png` |
-| `/ai-test` | AI 自动化测试工作区 | `imags/ai-test.png` |
-| `/realtime` | 实时调试（WebSocket / SSE，可弹出独立窗口） | `imags/realtime.png` |
-| `/graphql` | GraphQL 调试视图 | `imags/graphql.png` |
-| `/plugins` | 插件中心（市场 / 已安装 / 权限 / 日志） | `imags/plugins.png` |
+| `/integration` | 集成测试（场景库 / 工作流编辑器 / 测试套件 / 执行历史） | `imags/integration.webp` |
+| `/ai-test` | AI 自动化测试工作区 | `imags/ai-test.webp` |
+| `/realtime` | 实时调试（WebSocket / SSE，可弹出独立窗口） | `imags/realtime.webp` |
+| `/graphql` | GraphQL 调试视图 | `imags/graphql.webp` |
+| `/plugins` | 插件中心（市场 / 已安装 / 权限 / 日志） | `imags/plugins.webp` |
 
 ## 8. 关键数据流
 

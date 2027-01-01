@@ -6,7 +6,7 @@ This document reflects the **current `main` branch** (post Tauri 2 migration) an
 
 ## 1. Overview
 
-![Miyo system architecture](../imags/architecture.png)
+![Miyo system architecture](../imags/architecture.webp)
 
 (Editable source: [imags/architecture.svg](../imags/architecture.svg))
 
@@ -214,14 +214,14 @@ UI conventions: `src/style.css` defines design tokens (`--bg-* / --text-* / --ac
 
 ### Dashboard (/projects)
 
-![Miyo dashboard (current version)](../imags/home.png)
+![Miyo dashboard (current version)](../imags/home.webp)
 
 - Top bar: brand + **workbench switcher** + project tabs + environment selector + docs / mock / tools entry + settings / feedback.
 - Main area: project card grid, stats and quick start, create-project, drag-and-drop import.
 
 ### Workspace (/workspace)
 
-![Miyo workspace (current version)](../imags/api-home.png)
+![Miyo workspace (current version)](../imags/api-home.webp)
 
 - Top bar: workbench switcher to API Debug / Integration Test / Realtime Debug / AI Test Automation / Plugin Center / enabled plugin workbenches.
 - Sidebar: tree (folders / endpoints / scenario folders with multi-level folders, multi-select batch ops, context menus) + request history.
@@ -234,11 +234,11 @@ UI conventions: `src/style.css` defines design tokens (`--bg-* / --text-* / --ac
 
 | Route | UI | Screenshot |
 |---|---|---|
-| `/integration` | Integration tests (scenario library / workflow editor / test suites / run history) | `imags/integration.png` |
-| `/ai-test` | AI test automation workspace | `imags/ai-test.png` |
-| `/realtime` | Realtime debugging (WebSocket / SSE, pop-out window) | `imags/realtime.png` |
-| `/graphql` | GraphQL debugging view | `imags/graphql.png` |
-| `/plugins` | Plugin center (market / installed / permissions / logs) | `imags/plugins.png` |
+| `/integration` | Integration tests (scenario library / workflow editor / test suites / run history) | `imags/integration.webp` |
+| `/ai-test` | AI test automation workspace | `imags/ai-test.webp` |
+| `/realtime` | Realtime debugging (WebSocket / SSE, pop-out window) | `imags/realtime.webp` |
+| `/graphql` | GraphQL debugging view | `imags/graphql.webp` |
+| `/plugins` | Plugin center (market / installed / permissions / logs) | `imags/plugins.webp` |
 
 ## 8. Key data flows
 

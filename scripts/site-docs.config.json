@@ -1,0 +1,2187 @@
+{
+  "version": 1,
+  "siteBase": "https://weihubeats.github.io/Miyo",
+  "categories": [
+    {
+      "id": "getting-started",
+      "title": {
+        "en": "Getting Started",
+        "zh": "快速开始"
+      },
+      "description": {
+        "en": "Install Miyo, create a project and send your first request.",
+        "zh": "安装 Miyo、创建项目并发送第一个请求。"
+      }
+    },
+    {
+      "id": "core-workbenches",
+      "title": {
+        "en": "Core Workbenches",
+        "zh": "核心工作台"
+      },
+      "description": {
+        "en": "API debugging, environments, testing, Mock and realtime debugging.",
+        "zh": "API 调试、环境、自动化测试、Mock 与实时调试。"
+      }
+    },
+    {
+      "id": "ai-integrations",
+      "title": {
+        "en": "AI & Integrations",
+        "zh": "AI 与集成"
+      },
+      "description": {
+        "en": "AI workspace, Agent / MCP, Java, Kafka, XXL-JOB and plugins.",
+        "zh": "AI 工作区、Agent / MCP、Java、Kafka、XXL-JOB 与插件。"
+      }
+    },
+    {
+      "id": "operations",
+      "title": {
+        "en": "Operations & Troubleshooting",
+        "zh": "维护与排障"
+      },
+      "description": {
+        "en": "CLI, CI, migration, backup, FAQ, troubleshooting and changelog.",
+        "zh": "CLI、CI、迁移、备份、FAQ、排障与更新日志。"
+      }
+    },
+    {
+      "id": "developer-overview",
+      "title": {
+        "en": "Developer Overview",
+        "zh": "开发者概览"
+      },
+      "description": {
+        "en": "Architecture, frontend, backend, IPC data flow and storage model.",
+        "zh": "架构总览、前端、后端、IPC 数据流与存储模型。"
+      }
+    },
+    {
+      "id": "plugin-development",
+      "title": {
+        "en": "Plugin Development",
+        "zh": "插件开发"
+      },
+      "description": {
+        "en": "Plugin system, manifest, SDK, lifecycle, permissions, security, sidecar, UI, testing, release and marketplace.",
+        "zh": "插件系统、Manifest、SDK、生命周期、权限、安全、Sidecar、UI 集成、测试、发布与市场。"
+      }
+    },
+    {
+      "id": "agent-integration",
+      "title": {
+        "en": "Agent Integration",
+        "zh": "Agent 集成"
+      },
+      "description": {
+        "en": "Agent HTTP API, MCP server, tool registration, permissions, security and client integration.",
+        "zh": "Agent HTTP API、MCP Server、工具注册、权限、安全与客户端集成。"
+      }
+    },
+    {
+      "id": "extension-workbenches",
+      "title": {
+        "en": "Extension Workbenches",
+        "zh": "扩展工作台"
+      },
+      "description": {
+        "en": "Java Debug, Kafka plugin and XXL-JOB plugin architecture.",
+        "zh": "Java Debug、Kafka 插件与 XXL-JOB 插件架构。"
+      }
+    },
+    {
+      "id": "build-operations",
+      "title": {
+        "en": "Build & Operations",
+        "zh": "构建与运维"
+      },
+      "description": {
+        "en": "Environment setup, build from source, testing, release, deployment and auto update.",
+        "zh": "环境准备、源码构建、测试、发布、部署与自动更新。"
+      }
+    },
+    {
+      "id": "archive",
+      "title": {
+        "en": "Historical / Archive",
+        "zh": "历史归档"
+      },
+      "description": {
+        "en": "Historical architecture, old specs, migration records and internal reports. Kept for reference only.",
+        "zh": "历史架构、旧版规范、迁移记录与内部报告，仅供追溯参考。"
+      }
+    }
+  ],
+  "documents": [
+    {
+      "id": "en:user-guide",
+      "source": "docs/en/USER_GUIDE.md",
+      "language": "en",
+      "slug": "user-guide",
+      "title": "User Guide",
+      "description": "Miyo user guide hub: browse focused guides for getting started, core workbenches, AI & integrations, data and troubleshooting.",
+      "category": "getting-started",
+      "audience": "users",
+      "tags": [
+        "user guide",
+        "overview"
+      ],
+      "order": 0,
+      "pair": "zh:user-guide",
+      "visibility": "public",
+      "legacyAliases": []
+    },
+    {
+      "id": "zh:user-guide",
+      "source": "docs/USER_GUIDE.md",
+      "language": "zh",
+      "slug": "user-guide",
+      "title": "用户指南",
+      "description": "Miyo 用户指南总入口：按专题查找快速开始、核心工作台、AI 与集成、数据与排障。",
+      "category": "getting-started",
+      "audience": "users",
+      "tags": [
+        "user guide",
+        "overview"
+      ],
+      "order": 0,
+      "pair": "en:user-guide",
+      "visibility": "public",
+      "legacyAliases": []
+    },
+    {
+      "id": "en:agent",
+      "source": "docs/en/AGENT.md",
+      "language": "en",
+      "slug": "agent",
+      "title": "Agent & MCP",
+      "description": "Connect AI agents through the built-in MCP server or local HTTP control plane.",
+      "category": "ai-integrations",
+      "audience": "integrators",
+      "tags": [
+        "agent",
+        "mcp",
+        "http",
+        "automation"
+      ],
+      "order": 2,
+      "pair": "zh:agent",
+      "visibility": "public",
+      "legacyAliases": []
+    },
+    {
+      "id": "zh:agent",
+      "source": "docs/AGENT.md",
+      "language": "zh",
+      "slug": "agent",
+      "title": "Agent 与 MCP",
+      "description": "通过内置 MCP Server 或本机 HTTP 控制面接入 AI Agent。",
+      "category": "ai-integrations",
+      "audience": "integrators",
+      "tags": [
+        "agent",
+        "mcp",
+        "http",
+        "automation"
+      ],
+      "order": 2,
+      "pair": "en:agent",
+      "visibility": "public",
+      "legacyAliases": []
+    },
+    {
+      "id": "en:plugins",
+      "source": "docs/en/PLUGINS.md",
+      "language": "en",
+      "slug": "plugins",
+      "title": "Plugins & Workbenches",
+      "description": "Overview of Java live debugging, Kafka and XXL-JOB workbenches.",
+      "category": "ai-integrations",
+      "audience": "users",
+      "tags": [
+        "plugins",
+        "java",
+        "kafka",
+        "xxl-job"
+      ],
+      "order": 7,
+      "pair": "zh:plugins",
+      "visibility": "public",
+      "legacyAliases": []
+    },
+    {
+      "id": "zh:plugins",
+      "source": "docs/PLUGINS.md",
+      "language": "zh",
+      "slug": "plugins",
+      "title": "插件与工作台",
+      "description": "Java 实时调试、Kafka 与 XXL-JOB 工作台总览。",
+      "category": "ai-integrations",
+      "audience": "users",
+      "tags": [
+        "plugins",
+        "java",
+        "kafka",
+        "xxl-job"
+      ],
+      "order": 7,
+      "pair": "en:plugins",
+      "visibility": "public",
+      "legacyAliases": []
+    },
+    {
+      "id": "en:cli",
+      "source": "docs/en/CLI.md",
+      "language": "en",
+      "slug": "cli",
+      "title": "CLI Test Runner",
+      "description": "Run API collections headlessly in CI with JUnit reports.",
+      "category": "operations",
+      "audience": "developers",
+      "tags": [
+        "cli",
+        "ci",
+        "junit"
+      ],
+      "order": 1,
+      "pair": "zh:cli",
+      "visibility": "public",
+      "legacyAliases": []
+    },
+    {
+      "id": "zh:cli",
+      "source": "docs/CLI.md",
+      "language": "zh",
+      "slug": "cli",
+      "title": "CLI 测试运行器",
+      "description": "在终端或 CI 中无头运行测试集合并输出 JUnit 报告。",
+      "category": "operations",
+      "audience": "developers",
+      "tags": [
+        "cli",
+        "ci",
+        "junit"
+      ],
+      "order": 1,
+      "pair": "en:cli",
+      "visibility": "public",
+      "legacyAliases": []
+    },
+    {
+      "id": "en:operations/ci",
+      "source": "docs/en/CLI.md",
+      "section": "GitHub Actions example",
+      "language": "en",
+      "slug": "operations/ci",
+      "title": "CI",
+      "description": "GitHub Actions example for running Miyo tests in CI.",
+      "category": "operations",
+      "audience": "developers",
+      "tags": [
+        "ci",
+        "github actions",
+        "pipeline"
+      ],
+      "order": 2,
+      "pair": "zh:operations/ci",
+      "visibility": "public",
+      "legacyAliases": []
+    },
+    {
+      "id": "zh:operations/ci",
+      "source": "docs/CLI.md",
+      "section": "GitHub Actions",
+      "language": "zh",
+      "slug": "operations/ci",
+      "title": "CI",
+      "description": "在 CI 中运行 Miyo 测试的 GitHub Actions 示例。",
+      "category": "operations",
+      "audience": "developers",
+      "tags": [
+        "ci",
+        "github actions",
+        "pipeline"
+      ],
+      "order": 2,
+      "pair": "en:operations/ci",
+      "visibility": "public",
+      "legacyAliases": []
+    },
+    {
+      "id": "en:migration",
+      "source": "docs/en/MIGRATION.md",
+      "language": "en",
+      "slug": "migration",
+      "title": "Migration Guide",
+      "description": "Move from Apifox or Postman to Miyo.",
+      "category": "operations",
+      "audience": "users",
+      "tags": [
+        "migration",
+        "apifox",
+        "postman"
+      ],
+      "order": 3,
+      "pair": "zh:migration",
+      "visibility": "public",
+      "legacyAliases": []
+    },
+    {
+      "id": "zh:migration",
+      "source": "docs/MIGRATION.md",
+      "language": "zh",
+      "slug": "migration",
+      "title": "迁移手册",
+      "description": "从 Apifox 或 Postman 迁移到 Miyo。",
+      "category": "operations",
+      "audience": "users",
+      "tags": [
+        "migration",
+        "apifox",
+        "postman"
+      ],
+      "order": 3,
+      "pair": "en:migration",
+      "visibility": "public",
+      "legacyAliases": []
+    },
+    {
+      "id": "zh:changelog",
+      "source": "CHANGELOG.md",
+      "language": "zh",
+      "slug": "changelog",
+      "title": "更新日志",
+      "description": "Miyo 各版本变化速览。",
+      "category": "operations",
+      "audience": "users",
+      "tags": [
+        "changelog",
+        "release"
+      ],
+      "order": 6,
+      "pair": null,
+      "visibility": "public",
+      "legacyAliases": []
+    },
+    {
+      "id": "en:getting-started",
+      "source": "docs/guides/en/getting-started.md",
+      "language": "en",
+      "slug": "getting-started",
+      "title": "Getting Started",
+      "description": "Install Miyo, launch it and send your first API request.",
+      "category": "getting-started",
+      "audience": "users",
+      "tags": [
+        "getting started",
+        "install",
+        "first request"
+      ],
+      "order": 1,
+      "pair": "zh:getting-started",
+      "visibility": "public",
+      "legacyAliases": []
+    },
+    {
+      "id": "zh:getting-started",
+      "source": "docs/guides/getting-started.md",
+      "language": "zh",
+      "slug": "getting-started",
+      "title": "快速开始",
+      "description": "安装 Miyo、首次启动并发送第一个 API 请求。",
+      "category": "getting-started",
+      "audience": "users",
+      "tags": [
+        "getting started",
+        "install",
+        "first request"
+      ],
+      "order": 1,
+      "pair": "en:getting-started",
+      "visibility": "public",
+      "legacyAliases": []
+    },
+    {
+      "id": "en:project-management",
+      "source": "docs/guides/en/project-management.md",
+      "language": "en",
+      "slug": "project-management",
+      "title": "Project Management",
+      "description": "Manage projects, teams, endpoint catalogs, project switching and shortcuts.",
+      "category": "getting-started",
+      "audience": "users",
+      "tags": [
+        "project",
+        "team",
+        "catalog",
+        "shortcuts"
+      ],
+      "order": 2,
+      "pair": "zh:project-management",
+      "visibility": "public",
+      "legacyAliases": []
+    },
+    {
+      "id": "zh:project-management",
+      "source": "docs/guides/project-management.md",
+      "language": "zh",
+      "slug": "project-management",
+      "title": "项目管理",
+      "description": "管理项目、团队、接口目录、项目切换与快捷键。",
+      "category": "getting-started",
+      "audience": "users",
+      "tags": [
+        "project",
+        "team",
+        "catalog",
+        "shortcuts"
+      ],
+      "order": 2,
+      "pair": "en:project-management",
+      "visibility": "public",
+      "legacyAliases": []
+    },
+    {
+      "id": "en:api-debugging",
+      "source": "docs/guides/en/api-debugging.md",
+      "language": "en",
+      "slug": "api-debugging",
+      "title": "API Debugging",
+      "description": "Edit requests, inspect responses and work with GraphQL, WebSocket, SSE, code generation and import / export.",
+      "category": "core-workbenches",
+      "audience": "users",
+      "tags": [
+        "api",
+        "request",
+        "response",
+        "graphql",
+        "websocket",
+        "sse",
+        "import"
+      ],
+      "order": 1,
+      "pair": "zh:api-debugging",
+      "visibility": "public",
+      "legacyAliases": []
+    },
+    {
+      "id": "zh:api-debugging",
+      "source": "docs/guides/api-debugging.md",
+      "language": "zh",
+      "slug": "api-debugging",
+      "title": "API 调试",
+      "description": "编辑请求、查看响应，并处理 GraphQL、WebSocket、SSE、代码生成与导入导出。",
+      "category": "core-workbenches",
+      "audience": "users",
+      "tags": [
+        "api",
+        "request",
+        "response",
+        "graphql",
+        "websocket",
+        "sse",
+        "import"
+      ],
+      "order": 1,
+      "pair": "en:api-debugging",
+      "visibility": "public",
+      "legacyAliases": []
+    },
+    {
+      "id": "en:environments-auth",
+      "source": "docs/guides/en/environments-auth.md",
+      "language": "en",
+      "slug": "environments-auth",
+      "title": "Environments & Authentication",
+      "description": "Configure environments, variables, base URLs, authentication, cookies, proxy and TLS.",
+      "category": "core-workbenches",
+      "audience": "users",
+      "tags": [
+        "environment",
+        "variables",
+        "auth",
+        "cookie",
+        "proxy",
+        "tls"
+      ],
+      "order": 2,
+      "pair": "zh:environments-auth",
+      "visibility": "public",
+      "legacyAliases": []
+    },
+    {
+      "id": "zh:environments-auth",
+      "source": "docs/guides/environments-auth.md",
+      "language": "zh",
+      "slug": "environments-auth",
+      "title": "环境与认证",
+      "description": "配置环境、变量、Base URL、认证、Cookie、代理与 TLS。",
+      "category": "core-workbenches",
+      "audience": "users",
+      "tags": [
+        "environment",
+        "variables",
+        "auth",
+        "cookie",
+        "proxy",
+        "tls"
+      ],
+      "order": 2,
+      "pair": "en:environments-auth",
+      "visibility": "public",
+      "legacyAliases": []
+    },
+    {
+      "id": "en:api-automated-testing",
+      "source": "docs/guides/en/api-automated-testing.md",
+      "language": "en",
+      "slug": "api-automated-testing",
+      "title": "API Automated Testing",
+      "description": "Create test cases with assertions, extractors, load testing and execution history.",
+      "category": "core-workbenches",
+      "audience": "users",
+      "tags": [
+        "test cases",
+        "assertions",
+        "extractors",
+        "load testing",
+        "history",
+        "cli"
+      ],
+      "order": 3,
+      "pair": "zh:api-automated-testing",
+      "visibility": "public",
+      "legacyAliases": []
+    },
+    {
+      "id": "zh:api-automated-testing",
+      "source": "docs/guides/api-automated-testing.md",
+      "language": "zh",
+      "slug": "api-automated-testing",
+      "title": "API 自动化测试",
+      "description": "创建测试用例，配置断言、变量提取、压测与执行历史。",
+      "category": "core-workbenches",
+      "audience": "users",
+      "tags": [
+        "test cases",
+        "assertions",
+        "extractors",
+        "load testing",
+        "history",
+        "cli"
+      ],
+      "order": 3,
+      "pair": "en:api-automated-testing",
+      "visibility": "public",
+      "legacyAliases": []
+    },
+    {
+      "id": "en:integration-testing",
+      "source": "docs/guides/en/integration-testing.md",
+      "language": "en",
+      "slug": "integration-testing",
+      "title": "Integration Testing",
+      "description": "Build and run multi-endpoint business flows with variable extraction and step assertions.",
+      "category": "core-workbenches",
+      "audience": "users",
+      "tags": [
+        "integration",
+        "scenario",
+        "workflow",
+        "run history"
+      ],
+      "order": 4,
+      "pair": "zh:integration-testing",
+      "visibility": "public",
+      "legacyAliases": []
+    },
+    {
+      "id": "zh:integration-testing",
+      "source": "docs/guides/integration-testing.md",
+      "language": "zh",
+      "slug": "integration-testing",
+      "title": "集成测试",
+      "description": "编排并运行多接口业务流程，支持变量提取与逐步断言。",
+      "category": "core-workbenches",
+      "audience": "users",
+      "tags": [
+        "integration",
+        "scenario",
+        "workflow",
+        "run history"
+      ],
+      "order": 4,
+      "pair": "en:integration-testing",
+      "visibility": "public",
+      "legacyAliases": []
+    },
+    {
+      "id": "en:test-suites",
+      "source": "docs/guides/en/test-suites.md",
+      "language": "en",
+      "slug": "test-suites",
+      "title": "Test Suites",
+      "description": "Group scenarios into suites and run batches with parallel execution, retries, pause / resume and reports.",
+      "category": "core-workbenches",
+      "audience": "users",
+      "tags": [
+        "test suites",
+        "batch",
+        "parallel",
+        "retry",
+        "reports"
+      ],
+      "order": 5,
+      "pair": "zh:test-suites",
+      "visibility": "public",
+      "legacyAliases": []
+    },
+    {
+      "id": "zh:test-suites",
+      "source": "docs/guides/test-suites.md",
+      "language": "zh",
+      "slug": "test-suites",
+      "title": "测试套件",
+      "description": "将场景编入套件，配置批量与并行执行、重试、暂停恢复与报告。",
+      "category": "core-workbenches",
+      "audience": "users",
+      "tags": [
+        "test suites",
+        "batch",
+        "parallel",
+        "retry",
+        "reports"
+      ],
+      "order": 5,
+      "pair": "en:test-suites",
+      "visibility": "public",
+      "legacyAliases": []
+    },
+    {
+      "id": "en:mock-realtime",
+      "source": "docs/guides/en/mock-realtime.md",
+      "language": "en",
+      "slug": "mock-realtime",
+      "title": "Mock & Realtime",
+      "description": "Run the local Mock Server with rules and fault injection, and debug WebSocket / SSE traffic.",
+      "category": "core-workbenches",
+      "audience": "users",
+      "tags": [
+        "mock",
+        "realtime",
+        "websocket",
+        "sse",
+        "fault injection"
+      ],
+      "order": 6,
+      "pair": "zh:mock-realtime",
+      "visibility": "public",
+      "legacyAliases": []
+    },
+    {
+      "id": "zh:mock-realtime",
+      "source": "docs/guides/mock-realtime.md",
+      "language": "zh",
+      "slug": "mock-realtime",
+      "title": "Mock 与实时调试",
+      "description": "运行本地 Mock Server 并配置规则与故障注入，同时调试 WebSocket / SSE。",
+      "category": "core-workbenches",
+      "audience": "users",
+      "tags": [
+        "mock",
+        "realtime",
+        "websocket",
+        "sse",
+        "fault injection"
+      ],
+      "order": 6,
+      "pair": "en:mock-realtime",
+      "visibility": "public",
+      "legacyAliases": []
+    },
+    {
+      "id": "en:ai-test-workspace",
+      "source": "docs/guides/en/ai-test-workspace.md",
+      "language": "en",
+      "slug": "ai-test-workspace",
+      "title": "AI Test Workspace",
+      "description": "Configure AI models and use sessions, tool calls, approvals and artifacts for testing.",
+      "category": "ai-integrations",
+      "audience": "users",
+      "tags": [
+        "ai",
+        "sessions",
+        "tool calls",
+        "approval",
+        "artifacts"
+      ],
+      "order": 1,
+      "pair": "zh:ai-test-workspace",
+      "visibility": "public",
+      "legacyAliases": []
+    },
+    {
+      "id": "zh:ai-test-workspace",
+      "source": "docs/guides/ai-test-workspace.md",
+      "language": "zh",
+      "slug": "ai-test-workspace",
+      "title": "AI 自动化测试工作区",
+      "description": "配置 AI 模型，通过会话、工具调用、审批与产物区辅助测试。",
+      "category": "ai-integrations",
+      "audience": "users",
+      "tags": [
+        "ai",
+        "sessions",
+        "tool calls",
+        "approval",
+        "artifacts"
+      ],
+      "order": 1,
+      "pair": "en:ai-test-workspace",
+      "visibility": "public",
+      "legacyAliases": []
+    },
+    {
+      "id": "en:java-debug",
+      "source": "docs/guides/en/java-debug.md",
+      "language": "en",
+      "slug": "java-debug",
+      "title": "Java Debug",
+      "description": "Attach to local JVMs, use the Runtime SDK compatibility mode and invoke methods safely.",
+      "category": "ai-integrations",
+      "audience": "users",
+      "tags": [
+        "java",
+        "attach",
+        "runtime sdk",
+        "method invocation"
+      ],
+      "order": 3,
+      "pair": "zh:java-debug",
+      "visibility": "public",
+      "legacyAliases": []
+    },
+    {
+      "id": "zh:java-debug",
+      "source": "docs/guides/java-debug.md",
+      "language": "zh",
+      "slug": "java-debug",
+      "title": "Java 调试",
+      "description": "Attach 本机 JVM，使用 Runtime SDK 兼容模式并安全调用方法。",
+      "category": "ai-integrations",
+      "audience": "users",
+      "tags": [
+        "java",
+        "attach",
+        "runtime sdk",
+        "method invocation"
+      ],
+      "order": 3,
+      "pair": "en:java-debug",
+      "visibility": "public",
+      "legacyAliases": []
+    },
+    {
+      "id": "en:plugin-management",
+      "source": "docs/guides/en/plugin-management.md",
+      "language": "en",
+      "slug": "plugin-management",
+      "title": "Plugin Management",
+      "description": "Install, verify, update, roll back and uninstall plugins.",
+      "category": "ai-integrations",
+      "audience": "users",
+      "tags": [
+        "plugin market",
+        "local install",
+        "signature",
+        "permissions",
+        "rollback"
+      ],
+      "order": 4,
+      "pair": "zh:plugin-management",
+      "visibility": "public",
+      "legacyAliases": []
+    },
+    {
+      "id": "zh:plugin-management",
+      "source": "docs/guides/plugin-management.md",
+      "language": "zh",
+      "slug": "plugin-management",
+      "title": "插件管理",
+      "description": "安装、校验、更新、回滚与卸载插件。",
+      "category": "ai-integrations",
+      "audience": "users",
+      "tags": [
+        "plugin market",
+        "local install",
+        "signature",
+        "permissions",
+        "rollback"
+      ],
+      "order": 4,
+      "pair": "en:plugin-management",
+      "visibility": "public",
+      "legacyAliases": []
+    },
+    {
+      "id": "en:kafka",
+      "source": "docs/guides/en/kafka.md",
+      "language": "en",
+      "slug": "kafka",
+      "title": "Kafka Workbench",
+      "description": "Debug Kafka clusters, Topics, messages and Consumer Groups with the Kafka plugin.",
+      "category": "ai-integrations",
+      "audience": "users",
+      "tags": [
+        "kafka",
+        "plugin",
+        "consumer group"
+      ],
+      "order": 5,
+      "pair": "zh:kafka",
+      "visibility": "public",
+      "legacyAliases": []
+    },
+    {
+      "id": "zh:kafka",
+      "source": "docs/guides/kafka.md",
+      "language": "zh",
+      "slug": "kafka",
+      "title": "Kafka 工作台",
+      "description": "使用 Kafka 插件调试集群、Topic、消息与 Consumer Group。",
+      "category": "ai-integrations",
+      "audience": "users",
+      "tags": [
+        "kafka",
+        "plugin",
+        "consumer group"
+      ],
+      "order": 5,
+      "pair": "en:kafka",
+      "visibility": "public",
+      "legacyAliases": []
+    },
+    {
+      "id": "en:xxl-job",
+      "source": "docs/guides/en/xxl-job.md",
+      "language": "en",
+      "slug": "xxl-job",
+      "title": "XXL-JOB Workbench",
+      "description": "Manage XXL-JOB Admin instances, jobs, GLUE, Cron and logs with the plugin.",
+      "category": "ai-integrations",
+      "audience": "users",
+      "tags": [
+        "xxl-job",
+        "plugin",
+        "scheduling"
+      ],
+      "order": 6,
+      "pair": "zh:xxl-job",
+      "visibility": "public",
+      "legacyAliases": []
+    },
+    {
+      "id": "zh:xxl-job",
+      "source": "docs/guides/xxl-job.md",
+      "language": "zh",
+      "slug": "xxl-job",
+      "title": "XXL-JOB 工作台",
+      "description": "使用插件管理 XXL-JOB Admin 实例、任务、GLUE、Cron 与日志。",
+      "category": "ai-integrations",
+      "audience": "users",
+      "tags": [
+        "xxl-job",
+        "plugin",
+        "scheduling"
+      ],
+      "order": 6,
+      "pair": "en:xxl-job",
+      "visibility": "public",
+      "legacyAliases": []
+    },
+    {
+      "id": "en:backup-sync",
+      "source": "docs/guides/en/backup-sync.md",
+      "language": "en",
+      "slug": "backup-sync",
+      "title": "Backup & Sync",
+      "description": "Back up and restore project data, and use git team sync within its current boundaries.",
+      "category": "operations",
+      "audience": "users",
+      "tags": [
+        "backup",
+        "restore",
+        "team sync",
+        "git"
+      ],
+      "order": 4,
+      "pair": "zh:backup-sync",
+      "visibility": "public",
+      "legacyAliases": []
+    },
+    {
+      "id": "zh:backup-sync",
+      "source": "docs/guides/backup-sync.md",
+      "language": "zh",
+      "slug": "backup-sync",
+      "title": "备份与同步",
+      "description": "备份与恢复项目数据，并了解 git 团队同步的当前边界。",
+      "category": "operations",
+      "audience": "users",
+      "tags": [
+        "backup",
+        "restore",
+        "team sync",
+        "git"
+      ],
+      "order": 4,
+      "pair": "en:backup-sync",
+      "visibility": "public",
+      "legacyAliases": []
+    },
+    {
+      "id": "en:troubleshooting",
+      "source": "docs/en/TROUBLESHOOTING.md",
+      "language": "en",
+      "slug": "troubleshooting",
+      "title": "Troubleshooting",
+      "description": "Common installation, Agent, plugin and usage troubleshooting with FAQ.",
+      "category": "operations",
+      "audience": "users",
+      "tags": [
+        "troubleshooting",
+        "faq",
+        "errors"
+      ],
+      "order": 5,
+      "pair": "zh:troubleshooting",
+      "visibility": "public",
+      "legacyAliases": []
+    },
+    {
+      "id": "zh:troubleshooting",
+      "source": "docs/TROUBLESHOOTING.md",
+      "language": "zh",
+      "slug": "troubleshooting",
+      "title": "故障排查",
+      "description": "常见安装、Agent、插件与使用问题排查及 FAQ。",
+      "category": "operations",
+      "audience": "users",
+      "tags": [
+        "troubleshooting",
+        "faq",
+        "errors"
+      ],
+      "order": 5,
+      "pair": "en:troubleshooting",
+      "visibility": "public",
+      "legacyAliases": []
+    },
+    {
+      "id": "zh:developers/architecture",
+      "source": "docs/ARCHITECTURE.md",
+      "language": "zh",
+      "slug": "developers/architecture",
+      "title": "架构总览",
+      "description": "Miyo 的 Tauri 2 + Vue 3 应用与 Rust workspace 架构总览。",
+      "category": "developer-overview",
+      "audience": "core-developers",
+      "tags": [
+        "architecture",
+        "tauri",
+        "vue",
+        "rust"
+      ],
+      "order": 1,
+      "pair": "en:developers/architecture",
+      "visibility": "public",
+      "legacyAliases": []
+    },
+    {
+      "id": "en:developers/architecture",
+      "source": "docs/en/ARCHITECTURE.md",
+      "language": "en",
+      "slug": "developers/architecture",
+      "title": "Architecture Overview",
+      "description": "Overview of the Tauri 2 + Vue 3 application and Rust workspace.",
+      "category": "developer-overview",
+      "audience": "core-developers",
+      "tags": [
+        "architecture",
+        "tauri",
+        "vue",
+        "rust"
+      ],
+      "order": 1,
+      "pair": "zh:developers/architecture",
+      "visibility": "public",
+      "legacyAliases": []
+    },
+    {
+      "id": "zh:developers/frontend-architecture",
+      "source": "docs/ARCHITECTURE.md",
+      "section": "6",
+      "language": "zh",
+      "slug": "developers/frontend-architecture",
+      "title": "前端架构",
+      "description": "前端目录、组件与状态管理结构。",
+      "category": "developer-overview",
+      "audience": "core-developers",
+      "tags": [
+        "frontend",
+        "vue"
+      ],
+      "order": 2,
+      "pair": "en:developers/frontend-architecture",
+      "visibility": "public",
+      "legacyAliases": []
+    },
+    {
+      "id": "en:developers/frontend-architecture",
+      "source": "docs/en/ARCHITECTURE.md",
+      "section": "6",
+      "language": "en",
+      "slug": "developers/frontend-architecture",
+      "title": "Frontend Architecture",
+      "description": "Frontend directory, component and state management structure.",
+      "category": "developer-overview",
+      "audience": "core-developers",
+      "tags": [
+        "frontend",
+        "vue"
+      ],
+      "order": 2,
+      "pair": "zh:developers/frontend-architecture",
+      "visibility": "public",
+      "legacyAliases": []
+    },
+    {
+      "id": "zh:developers/backend-architecture",
+      "source": "docs/ARCHITECTURE.md",
+      "section": "5",
+      "language": "zh",
+      "slug": "developers/backend-architecture",
+      "title": "后端架构",
+      "description": "Rust 核心业务模块与依赖关系。",
+      "category": "developer-overview",
+      "audience": "core-developers",
+      "tags": [
+        "backend",
+        "rust"
+      ],
+      "order": 3,
+      "pair": "en:developers/backend-architecture",
+      "visibility": "public",
+      "legacyAliases": []
+    },
+    {
+      "id": "en:developers/backend-architecture",
+      "source": "docs/en/ARCHITECTURE.md",
+      "section": "5",
+      "language": "en",
+      "slug": "developers/backend-architecture",
+      "title": "Backend Architecture",
+      "description": "Rust core business modules and their relationships.",
+      "category": "developer-overview",
+      "audience": "core-developers",
+      "tags": [
+        "backend",
+        "rust"
+      ],
+      "order": 3,
+      "pair": "zh:developers/backend-architecture",
+      "visibility": "public",
+      "legacyAliases": []
+    },
+    {
+      "id": "zh:developers/ipc-data-flow",
+      "source": "docs/ARCHITECTURE.md",
+      "section": "8",
+      "language": "zh",
+      "slug": "developers/ipc-data-flow",
+      "title": "IPC 与数据流",
+      "description": "命令层、IPC 与关键数据流的交互方式。",
+      "category": "developer-overview",
+      "audience": "core-developers",
+      "tags": [
+        "ipc",
+        "data flow"
+      ],
+      "order": 4,
+      "pair": "en:developers/ipc-data-flow",
+      "visibility": "public",
+      "legacyAliases": []
+    },
+    {
+      "id": "en:developers/ipc-data-flow",
+      "source": "docs/en/ARCHITECTURE.md",
+      "section": "8",
+      "language": "en",
+      "slug": "developers/ipc-data-flow",
+      "title": "IPC & Data Flow",
+      "description": "Command layer, IPC and key data flows.",
+      "category": "developer-overview",
+      "audience": "core-developers",
+      "tags": [
+        "ipc",
+        "data flow"
+      ],
+      "order": 4,
+      "pair": "zh:developers/ipc-data-flow",
+      "visibility": "public",
+      "legacyAliases": []
+    },
+    {
+      "id": "zh:developers/storage-model",
+      "source": "docs/ARCHITECTURE.md",
+      "section": "10",
+      "language": "zh",
+      "slug": "developers/storage-model",
+      "title": "存储模型",
+      "description": "数据存储边界、SQLite 与本地文件布局。",
+      "category": "developer-overview",
+      "audience": "core-developers",
+      "tags": [
+        "storage",
+        "sqlite"
+      ],
+      "order": 5,
+      "pair": "en:developers/storage-model",
+      "visibility": "public",
+      "legacyAliases": []
+    },
+    {
+      "id": "en:developers/storage-model",
+      "source": "docs/en/ARCHITECTURE.md",
+      "section": "10",
+      "language": "en",
+      "slug": "developers/storage-model",
+      "title": "Storage Model",
+      "description": "Storage boundaries, SQLite and local file layout.",
+      "category": "developer-overview",
+      "audience": "core-developers",
+      "tags": [
+        "storage",
+        "sqlite"
+      ],
+      "order": 5,
+      "pair": "zh:developers/storage-model",
+      "visibility": "public",
+      "legacyAliases": []
+    },
+    {
+      "id": "zh:developers/plugin-system",
+      "source": "docs/PLUGIN-SYSTEM.md",
+      "language": "zh",
+      "slug": "developers/plugin-system",
+      "title": "插件系统总览",
+      "description": "Core + Plugin 架构：Manifest、SDK、权限、沙箱与开发生命周期。",
+      "category": "plugin-development",
+      "audience": "plugin-developers",
+      "tags": [
+        "plugin system",
+        "manifest",
+        "sdk"
+      ],
+      "order": 1,
+      "pair": null,
+      "visibility": "public",
+      "legacyAliases": []
+    },
+    {
+      "id": "zh:developers/plugin-manifest",
+      "source": "docs/plugin/MANIFEST.md",
+      "language": "zh",
+      "slug": "developers/plugin-manifest",
+      "title": "插件 Manifest",
+      "description": "Manifest 2.0 字段、files 语义与 ui-sidecar 示例。",
+      "category": "plugin-development",
+      "audience": "plugin-developers",
+      "tags": [
+        "manifest",
+        "plugin"
+      ],
+      "order": 2,
+      "pair": null,
+      "visibility": "public",
+      "legacyAliases": []
+    },
+    {
+      "id": "zh:developers/plugin-sdk",
+      "source": "docs/plugin/SDK.md",
+      "language": "zh",
+      "slug": "developers/plugin-sdk",
+      "title": "插件 SDK",
+      "description": "Plugin SDK 2.0 API、RPC 与 Sidecar 通信示例。",
+      "category": "plugin-development",
+      "audience": "plugin-developers",
+      "tags": [
+        "sdk",
+        "rpc"
+      ],
+      "order": 3,
+      "pair": null,
+      "visibility": "public",
+      "legacyAliases": []
+    },
+    {
+      "id": "zh:developers/plugin-lifecycle",
+      "source": "docs/plugin/LIFECYCLE.md",
+      "language": "zh",
+      "slug": "developers/plugin-lifecycle",
+      "title": "插件生命周期",
+      "description": "插件状态机、12 阶段生命周期、崩溃恢复与数据隔离。",
+      "category": "plugin-development",
+      "audience": "plugin-developers",
+      "tags": [
+        "lifecycle",
+        "plugin"
+      ],
+      "order": 4,
+      "pair": null,
+      "visibility": "public",
+      "legacyAliases": []
+    },
+    {
+      "id": "zh:developers/permissions",
+      "source": "docs/plugin/PERMISSIONS.md",
+      "language": "zh",
+      "slug": "developers/permissions",
+      "title": "权限模型",
+      "description": "权限目录、后端强制闭环与生命周期语义。",
+      "category": "plugin-development",
+      "audience": "plugin-developers",
+      "tags": [
+        "permissions",
+        "security"
+      ],
+      "order": 5,
+      "pair": null,
+      "visibility": "public",
+      "legacyAliases": []
+    },
+    {
+      "id": "zh:developers/security-sandbox",
+      "source": "docs/PLUGIN-SYSTEM.md",
+      "section": "7",
+      "language": "zh",
+      "slug": "developers/security-sandbox",
+      "title": "安全与沙箱",
+      "description": "插件安全设计、权限强制与沙箱边界。",
+      "category": "plugin-development",
+      "audience": "plugin-developers",
+      "tags": [
+        "security",
+        "sandbox"
+      ],
+      "order": 6,
+      "pair": null,
+      "visibility": "public",
+      "legacyAliases": []
+    },
+    {
+      "id": "zh:developers/sidecar-protocol",
+      "source": "docs/plugin/SIDECAR.md",
+      "language": "zh",
+      "slug": "developers/sidecar-protocol",
+      "title": "Sidecar 协议",
+      "description": "Sidecar Runtime 协议、Supervisor 职责与进程安全。",
+      "category": "plugin-development",
+      "audience": "plugin-developers",
+      "tags": [
+        "sidecar",
+        "protocol"
+      ],
+      "order": 7,
+      "pair": null,
+      "visibility": "public",
+      "legacyAliases": []
+    },
+    {
+      "id": "zh:developers/ui-integration",
+      "source": "docs/plugin/SDK.md",
+      "section": "RPC v1",
+      "language": "zh",
+      "slug": "developers/ui-integration",
+      "title": "UI 集成",
+      "description": "RPC v1：沙箱 iframe 与宿主的通信接口。",
+      "category": "plugin-development",
+      "audience": "plugin-developers",
+      "tags": [
+        "ui",
+        "rpc"
+      ],
+      "order": 8,
+      "pair": null,
+      "visibility": "public",
+      "legacyAliases": []
+    },
+    {
+      "id": "zh:developers/plugin-testing",
+      "source": "docs/plugin/TESTING.md",
+      "language": "zh",
+      "slug": "developers/plugin-testing",
+      "title": "插件测试",
+      "description": "插件测试规模、安全测试、性能与包体积记录。",
+      "category": "plugin-development",
+      "audience": "plugin-developers",
+      "tags": [
+        "testing",
+        "plugin"
+      ],
+      "order": 9,
+      "pair": null,
+      "visibility": "public",
+      "legacyAliases": []
+    },
+    {
+      "id": "zh:developers/plugin-release",
+      "source": "docs/plugin/RELEASE.md",
+      "language": "zh",
+      "slug": "developers/plugin-release",
+      "title": "插件发布",
+      "description": "内置与独立官方插件的发布、签名与 latest 流程。",
+      "category": "plugin-development",
+      "audience": "maintainer",
+      "tags": [
+        "release",
+        "plugin"
+      ],
+      "order": 10,
+      "pair": null,
+      "visibility": "public",
+      "legacyAliases": []
+    },
+    {
+      "id": "zh:developers/marketplace-signing",
+      "source": "docs/plugin/MARKETPLACE.md",
+      "language": "zh",
+      "slug": "developers/marketplace-signing",
+      "title": "插件市场与签名",
+      "description": "插件市场索引 schema、官方条目、信任与签名规范。",
+      "category": "plugin-development",
+      "audience": "plugin-developers",
+      "tags": [
+        "marketplace",
+        "signing"
+      ],
+      "order": 11,
+      "pair": null,
+      "visibility": "public",
+      "legacyAliases": []
+    },
+    {
+      "id": "zh:developers/agent-http-api",
+      "source": "docs/AGENT.md",
+      "section": "4",
+      "language": "zh",
+      "slug": "developers/agent-http-api",
+      "title": "Agent HTTP API",
+      "description": "Agent 控制面的 HTTP 路由、鉴权与调用方式。",
+      "category": "agent-integration",
+      "audience": "core-developers",
+      "tags": [
+        "agent",
+        "http",
+        "api"
+      ],
+      "order": 1,
+      "pair": "en:developers/agent-http-api",
+      "visibility": "public",
+      "legacyAliases": []
+    },
+    {
+      "id": "en:developers/agent-http-api",
+      "source": "docs/en/AGENT.md",
+      "section": "4",
+      "language": "en",
+      "slug": "developers/agent-http-api",
+      "title": "Agent HTTP API",
+      "description": "Agent control plane HTTP routes, authentication and usage.",
+      "category": "agent-integration",
+      "audience": "core-developers",
+      "tags": [
+        "agent",
+        "http",
+        "api"
+      ],
+      "order": 1,
+      "pair": "zh:developers/agent-http-api",
+      "visibility": "public",
+      "legacyAliases": []
+    },
+    {
+      "id": "zh:developers/mcp-server",
+      "source": "docs/AGENT.md",
+      "section": "3",
+      "language": "zh",
+      "slug": "developers/mcp-server",
+      "title": "MCP Server",
+      "description": "miyo-mcp 的获取、客户端配置与工具调用。",
+      "category": "agent-integration",
+      "audience": "core-developers",
+      "tags": [
+        "mcp",
+        "server"
+      ],
+      "order": 2,
+      "pair": "en:developers/mcp-server",
+      "visibility": "public",
+      "legacyAliases": []
+    },
+    {
+      "id": "en:developers/mcp-server",
+      "source": "docs/en/AGENT.md",
+      "section": "3",
+      "language": "en",
+      "slug": "developers/mcp-server",
+      "title": "MCP Server",
+      "description": "Getting miyo-mcp, client configuration and tool calls.",
+      "category": "agent-integration",
+      "audience": "core-developers",
+      "tags": [
+        "mcp",
+        "server"
+      ],
+      "order": 2,
+      "pair": "zh:developers/mcp-server",
+      "visibility": "public",
+      "legacyAliases": []
+    },
+    {
+      "id": "zh:developers/tool-registration",
+      "source": "docs/MCP-INTEGRATION.md",
+      "section": "统一工具注册表",
+      "language": "zh",
+      "slug": "developers/tool-registration",
+      "title": "工具注册",
+      "description": "统一工具注册表、权限矩阵与工具清单。",
+      "category": "agent-integration",
+      "audience": "core-developers",
+      "tags": [
+        "tools",
+        "registry"
+      ],
+      "order": 3,
+      "pair": null,
+      "visibility": "public",
+      "legacyAliases": []
+    },
+    {
+      "id": "zh:developers/agent-permissions",
+      "source": "docs/AGENT.md",
+      "section": "3.2.1",
+      "language": "zh",
+      "slug": "developers/agent-permissions",
+      "title": "工具权限",
+      "description": "MCP 与 HTTP 控制面的工具分组与权限等级。",
+      "category": "agent-integration",
+      "audience": "core-developers",
+      "tags": [
+        "permissions",
+        "mcp"
+      ],
+      "order": 4,
+      "pair": "en:developers/agent-permissions",
+      "visibility": "public",
+      "legacyAliases": []
+    },
+    {
+      "id": "en:developers/agent-permissions",
+      "source": "docs/en/AGENT.md",
+      "section": "3.2.1",
+      "language": "en",
+      "slug": "developers/agent-permissions",
+      "title": "Tool Permissions",
+      "description": "Tool groups and permission levels shared by MCP and the HTTP control plane.",
+      "category": "agent-integration",
+      "audience": "core-developers",
+      "tags": [
+        "permissions",
+        "mcp"
+      ],
+      "order": 4,
+      "pair": "zh:developers/agent-permissions",
+      "visibility": "public",
+      "legacyAliases": []
+    },
+    {
+      "id": "zh:developers/agent-security",
+      "source": "docs/AGENT.md",
+      "section": "5",
+      "language": "zh",
+      "slug": "developers/agent-security",
+      "title": "Agent 安全",
+      "description": "Agent 控制面的安全设计与权限边界。",
+      "category": "agent-integration",
+      "audience": "core-developers",
+      "tags": [
+        "security",
+        "agent"
+      ],
+      "order": 5,
+      "pair": "en:developers/agent-security",
+      "visibility": "public",
+      "legacyAliases": []
+    },
+    {
+      "id": "en:developers/agent-security",
+      "source": "docs/en/AGENT.md",
+      "section": "5",
+      "language": "en",
+      "slug": "developers/agent-security",
+      "title": "Agent Security",
+      "description": "Security design and permission boundaries of the Agent control plane.",
+      "category": "agent-integration",
+      "audience": "core-developers",
+      "tags": [
+        "security",
+        "agent"
+      ],
+      "order": 5,
+      "pair": "zh:developers/agent-security",
+      "visibility": "public",
+      "legacyAliases": []
+    },
+    {
+      "id": "zh:developers/client-integration",
+      "source": "docs/AGENT.md",
+      "section": "3.2",
+      "language": "zh",
+      "slug": "developers/client-integration",
+      "title": "客户端集成",
+      "description": "为 Claude Code、Cursor、OpenCode 等客户端配置 MCP。",
+      "category": "agent-integration",
+      "audience": "core-developers",
+      "tags": [
+        "client",
+        "mcp"
+      ],
+      "order": 6,
+      "pair": "en:developers/client-integration",
+      "visibility": "public",
+      "legacyAliases": []
+    },
+    {
+      "id": "en:developers/client-integration",
+      "source": "docs/en/AGENT.md",
+      "section": "3.2",
+      "language": "en",
+      "slug": "developers/client-integration",
+      "title": "Client Integration",
+      "description": "Configure MCP for Claude Code, Cursor, OpenCode and other clients.",
+      "category": "agent-integration",
+      "audience": "core-developers",
+      "tags": [
+        "client",
+        "mcp"
+      ],
+      "order": 6,
+      "pair": "zh:developers/client-integration",
+      "visibility": "public",
+      "legacyAliases": []
+    },
+    {
+      "id": "zh:developers/java-debug-architecture",
+      "source": "docs/JAVA-DEBUG.md",
+      "language": "zh",
+      "slug": "developers/java-debug-architecture",
+      "title": "Java Debug 架构",
+      "description": "Java 方法实时调试 2.0 的整体架构、Agent 协议、安全模型与兼容性。",
+      "category": "extension-workbenches",
+      "audience": "core-developers",
+      "tags": [
+        "java",
+        "attach",
+        "architecture"
+      ],
+      "order": 1,
+      "pair": null,
+      "visibility": "public",
+      "legacyAliases": []
+    },
+    {
+      "id": "zh:developers/kafka-plugin-architecture",
+      "source": "plugins/kafka/README.md",
+      "language": "zh",
+      "slug": "developers/kafka-plugin-architecture",
+      "title": "Kafka 插件架构",
+      "description": "Kafka ui-sidecar 插件的工作区、Sidecar 协议、安全与发布。",
+      "category": "extension-workbenches",
+      "audience": "plugin-developers",
+      "tags": [
+        "kafka",
+        "sidecar",
+        "architecture"
+      ],
+      "order": 2,
+      "pair": null,
+      "visibility": "public",
+      "legacyAliases": []
+    },
+    {
+      "id": "zh:developers/xxl-job-plugin-architecture",
+      "source": "docs/xxl-job/ARCHITECTURE.md",
+      "language": "zh",
+      "slug": "developers/xxl-job-plugin-architecture",
+      "title": "XXL-JOB 插件架构",
+      "description": "XXL-JOB 管理工作台的总体架构、Sidecar 内部设计与兼容性。",
+      "category": "extension-workbenches",
+      "audience": "plugin-developers",
+      "tags": [
+        "xxl-job",
+        "sidecar",
+        "architecture"
+      ],
+      "order": 3,
+      "pair": null,
+      "visibility": "public",
+      "legacyAliases": []
+    },
+    {
+      "id": "zh:developers/environment-setup",
+      "source": "docs/DEPLOY.md",
+      "section": "环境要求",
+      "language": "zh",
+      "slug": "developers/environment-setup",
+      "title": "环境准备",
+      "description": "开发与构建 Miyo 所需的操作系统、Rust 工具链与网络要求。",
+      "category": "build-operations",
+      "audience": "core-developers",
+      "tags": [
+        "setup",
+        "environment"
+      ],
+      "order": 1,
+      "pair": null,
+      "visibility": "public",
+      "legacyAliases": []
+    },
+    {
+      "id": "zh:developers/build-from-source",
+      "source": "docs/DEPLOY.md",
+      "section": "构建",
+      "language": "zh",
+      "slug": "developers/build-from-source",
+      "title": "源码构建",
+      "description": "开发模式与发布构建命令及产物位置。",
+      "category": "build-operations",
+      "audience": "maintainers",
+      "tags": [
+        "build",
+        "source"
+      ],
+      "order": 2,
+      "pair": null,
+      "visibility": "public",
+      "legacyAliases": []
+    },
+    {
+      "id": "zh:developers/test-strategy",
+      "source": "docs/developers/TEST-STRATEGY.md",
+      "language": "zh",
+      "slug": "developers/test-strategy",
+      "title": "测试策略",
+      "description": "后端、Tauri workspace、前端门禁，人工冒烟与 E2E 验证。",
+      "category": "build-operations",
+      "audience": "maintainers",
+      "tags": [
+        "testing",
+        "ci"
+      ],
+      "order": 3,
+      "pair": "en:developers/test-strategy",
+      "visibility": "public",
+      "legacyAliases": []
+    },
+    {
+      "id": "en:developers/test-strategy",
+      "source": "docs/developers/en/TEST-STRATEGY.md",
+      "language": "en",
+      "slug": "developers/test-strategy",
+      "title": "Test Strategy",
+      "description": "Backend, Tauri workspace and frontend gates, manual smoke and E2E verification.",
+      "category": "build-operations",
+      "audience": "maintainers",
+      "tags": [
+        "testing",
+        "ci"
+      ],
+      "order": 3,
+      "pair": "zh:developers/test-strategy",
+      "visibility": "public",
+      "legacyAliases": []
+    },
+    {
+      "id": "zh:developers/smoke-testing",
+      "source": "docs/SMOKE_TEST.md",
+      "language": "zh",
+      "slug": "developers/smoke-testing",
+      "title": "冒烟测试",
+      "description": "手动验收流程与基础链路检查。",
+      "category": "build-operations",
+      "audience": "maintainer",
+      "tags": [
+        "smoke test",
+        "acceptance"
+      ],
+      "order": 4,
+      "pair": null,
+      "visibility": "public",
+      "legacyAliases": []
+    },
+    {
+      "id": "zh:developers/e2e-testing",
+      "source": "docs/E2E_TESTING.md",
+      "language": "zh",
+      "slug": "developers/e2e-testing",
+      "title": "E2E 测试",
+      "description": "前端端到端回归测试方案与自动化范围。",
+      "category": "build-operations",
+      "audience": "maintainer",
+      "tags": [
+        "e2e",
+        "playwright"
+      ],
+      "order": 5,
+      "pair": null,
+      "visibility": "public",
+      "legacyAliases": []
+    },
+    {
+      "id": "zh:developers/release",
+      "source": "docs/RELEASE.md",
+      "language": "zh",
+      "slug": "developers/release",
+      "title": "发布流程",
+      "description": "版本升级、发布与检查清单。",
+      "category": "build-operations",
+      "audience": "maintainer",
+      "tags": [
+        "release",
+        "version"
+      ],
+      "order": 6,
+      "pair": null,
+      "visibility": "public",
+      "legacyAliases": []
+    },
+    {
+      "id": "zh:developers/deployment",
+      "source": "docs/DEPLOY.md",
+      "language": "zh",
+      "slug": "developers/deployment",
+      "title": "部署",
+      "description": "打包、运行、数据文件与部署说明。",
+      "category": "build-operations",
+      "audience": "maintainer",
+      "tags": [
+        "deploy",
+        "package"
+      ],
+      "order": 7,
+      "pair": null,
+      "visibility": "public",
+      "legacyAliases": []
+    },
+    {
+      "id": "zh:developers/auto-update",
+      "source": "docs/UPDATER.md",
+      "language": "zh",
+      "slug": "developers/auto-update",
+      "title": "自动更新",
+      "description": "tauri-plugin-updater 配置、发布流程与客户端提醒策略。",
+      "category": "build-operations",
+      "audience": "maintainer",
+      "tags": [
+        "update",
+        "updater"
+      ],
+      "order": 8,
+      "pair": null,
+      "visibility": "public",
+      "legacyAliases": []
+    },
+    {
+      "id": "zh:archive/spec",
+      "source": "docs/SPEC.md",
+      "language": "zh",
+      "slug": "archive/spec",
+      "title": "历史规范（SPEC）",
+      "description": "M0–M16 历史开发规范，已冻结。",
+      "category": "archive",
+      "audience": "archive",
+      "tags": [
+        "archive",
+        "history"
+      ],
+      "order": 1,
+      "pair": null,
+      "visibility": "public",
+      "legacyAliases": [],
+      "archived": true
+    },
+    {
+      "id": "zh:archive/tauri-migration",
+      "source": "docs/TAURI_MIGRATION.md",
+      "language": "zh",
+      "slug": "archive/tauri-migration",
+      "title": "Dioxus 到 Tauri 迁移记录",
+      "description": "从 Dioxus 迁移到 Tauri 2 + Vue 3 的历史设计记录。",
+      "category": "archive",
+      "audience": "archive",
+      "tags": [
+        "archive",
+        "history"
+      ],
+      "order": 2,
+      "pair": null,
+      "visibility": "public",
+      "legacyAliases": [],
+      "archived": true
+    },
+    {
+      "id": "zh:archive/milestones",
+      "source": "docs/MILESTONES.md",
+      "language": "zh",
+      "slug": "archive/milestones",
+      "title": "里程碑记录",
+      "description": "历史里程碑总览。",
+      "category": "archive",
+      "audience": "archive",
+      "tags": [
+        "archive",
+        "history"
+      ],
+      "order": 3,
+      "pair": null,
+      "visibility": "public",
+      "legacyAliases": [],
+      "archived": true
+    },
+    {
+      "id": "zh:archive/progress",
+      "source": "docs/PROGRESS.md",
+      "language": "zh",
+      "slug": "archive/progress",
+      "title": "开发进度日志",
+      "description": "历史开发进度记录。",
+      "category": "archive",
+      "audience": "archive",
+      "tags": [
+        "archive",
+        "history"
+      ],
+      "order": 4,
+      "pair": null,
+      "visibility": "public",
+      "legacyAliases": [],
+      "archived": true
+    },
+    {
+      "id": "zh:archive/arch-architecture",
+      "source": "docs/arch/ARCHITECTURE.md",
+      "language": "zh",
+      "slug": "archive/arch-architecture",
+      "title": "旧架构记录",
+      "description": "历史架构文档。",
+      "category": "archive",
+      "audience": "archive",
+      "tags": [
+        "archive",
+        "history"
+      ],
+      "order": 5,
+      "pair": null,
+      "visibility": "public",
+      "legacyAliases": [],
+      "archived": true
+    },
+    {
+      "id": "zh:archive/arch-audit",
+      "source": "docs/arch/AUDIT.md",
+      "language": "zh",
+      "slug": "archive/arch-audit",
+      "title": "旧架构审计",
+      "description": "历史架构审计记录。",
+      "category": "archive",
+      "audience": "archive",
+      "tags": [
+        "archive",
+        "history"
+      ],
+      "order": 6,
+      "pair": null,
+      "visibility": "public",
+      "legacyAliases": [],
+      "archived": true
+    },
+    {
+      "id": "zh:archive/arch-changelog",
+      "source": "docs/arch/CHANGE-LOG.md",
+      "language": "zh",
+      "slug": "archive/arch-changelog",
+      "title": "旧架构变更记录",
+      "description": "历史架构变更记录。",
+      "category": "archive",
+      "audience": "archive",
+      "tags": [
+        "archive",
+        "history"
+      ],
+      "order": 7,
+      "pair": null,
+      "visibility": "public",
+      "legacyAliases": [],
+      "archived": true
+    },
+    {
+      "id": "zh:archive/arch-compatibility",
+      "source": "docs/arch/COMPATIBILITY.md",
+      "language": "zh",
+      "slug": "archive/arch-compatibility",
+      "title": "旧兼容性记录",
+      "description": "历史兼容性说明。",
+      "category": "archive",
+      "audience": "archive",
+      "tags": [
+        "archive",
+        "history"
+      ],
+      "order": 8,
+      "pair": null,
+      "visibility": "public",
+      "legacyAliases": [],
+      "archived": true
+    },
+    {
+      "id": "zh:archive/arch-errors",
+      "source": "docs/arch/ERRORS.md",
+      "language": "zh",
+      "slug": "archive/arch-errors",
+      "title": "旧错误模型",
+      "description": "历史错误类型记录。",
+      "category": "archive",
+      "audience": "archive",
+      "tags": [
+        "archive",
+        "history"
+      ],
+      "order": 9,
+      "pair": null,
+      "visibility": "public",
+      "legacyAliases": [],
+      "archived": true
+    },
+    {
+      "id": "zh:archive/arch-taskmanager",
+      "source": "docs/arch/TASKMANAGER.md",
+      "language": "zh",
+      "slug": "archive/arch-taskmanager",
+      "title": "旧任务管理器设计",
+      "description": "历史任务管理设计。",
+      "category": "archive",
+      "audience": "archive",
+      "tags": [
+        "archive",
+        "history"
+      ],
+      "order": 10,
+      "pair": null,
+      "visibility": "public",
+      "legacyAliases": [],
+      "archived": true
+    },
+    {
+      "id": "zh:archive/refactor-report",
+      "source": "docs/architecture-refactor-report.md",
+      "language": "zh",
+      "slug": "archive/refactor-report",
+      "title": "架构重构报告",
+      "description": "内部重构报告，仅供追溯。",
+      "category": "archive",
+      "audience": "archive",
+      "tags": [
+        "archive",
+        "history"
+      ],
+      "order": 11,
+      "pair": null,
+      "visibility": "public",
+      "legacyAliases": [],
+      "archived": true
+    },
+    {
+      "id": "zh:archive/loadtest-assessment",
+      "source": "docs/loadtest-protocol-assessment.md",
+      "language": "zh",
+      "slug": "archive/loadtest-assessment",
+      "title": "压测协议评估",
+      "description": "历史压测协议评估报告。",
+      "category": "archive",
+      "audience": "archive",
+      "tags": [
+        "archive",
+        "history"
+      ],
+      "order": 12,
+      "pair": null,
+      "visibility": "public",
+      "legacyAliases": [],
+      "archived": true
+    },
+    {
+      "id": "zh:archive/ui-consistency-audit",
+      "source": "docs/ui-consistency-audit.md",
+      "language": "zh",
+      "slug": "archive/ui-consistency-audit",
+      "title": "UI 一致性审计",
+      "description": "历史 UI 一致性审计记录。",
+      "category": "archive",
+      "audience": "archive",
+      "tags": [
+        "archive",
+        "history"
+      ],
+      "order": 13,
+      "pair": null,
+      "visibility": "public",
+      "legacyAliases": [],
+      "archived": true
+    },
+    {
+      "id": "zh:archive/ui-ux-refinement",
+      "source": "docs/ui-ux-refinement.md",
+      "language": "zh",
+      "slug": "archive/ui-ux-refinement",
+      "title": "UI/UX 优化记录",
+      "description": "历史界面优化记录。",
+      "category": "archive",
+      "audience": "archive",
+      "tags": [
+        "archive",
+        "history"
+      ],
+      "order": 14,
+      "pair": null,
+      "visibility": "public",
+      "legacyAliases": [],
+      "archived": true
+    },
+    {
+      "id": "zh:archive/kafka-integration-test-design",
+      "source": "docs/KAFKA-INTEGRATION-TEST-DESIGN.md",
+      "language": "zh",
+      "slug": "archive/kafka-integration-test-design",
+      "title": "Kafka 集成测试设计",
+      "description": "Kafka 插件集成测试设计资料。",
+      "category": "archive",
+      "audience": "archive",
+      "tags": [
+        "archive",
+        "history"
+      ],
+      "order": 15,
+      "pair": null,
+      "visibility": "public",
+      "legacyAliases": [],
+      "archived": true
+    },
+    {
+      "id": "zh:archive/xxl-job-analysis",
+      "source": "docs/xxl-job/ANALYSIS.md",
+      "language": "zh",
+      "slug": "archive/xxl-job-analysis",
+      "title": "XXL-JOB 分析",
+      "description": "XXL-JOB 插件前期分析资料。",
+      "category": "archive",
+      "audience": "archive",
+      "tags": [
+        "archive",
+        "history"
+      ],
+      "order": 16,
+      "pair": null,
+      "visibility": "public",
+      "legacyAliases": [],
+      "archived": true
+    },
+    {
+      "id": "zh:archive/xxl-job-implementation-plan",
+      "source": "docs/xxl-job/IMPLEMENTATION-PLAN.md",
+      "language": "zh",
+      "slug": "archive/xxl-job-implementation-plan",
+      "title": "XXL-JOB 实施计划",
+      "description": "XXL-JOB 插件实施计划。",
+      "category": "archive",
+      "audience": "archive",
+      "tags": [
+        "archive",
+        "history"
+      ],
+      "order": 17,
+      "pair": null,
+      "visibility": "public",
+      "legacyAliases": [],
+      "archived": true
+    },
+    {
+      "id": "zh:archive/plugin-audit",
+      "source": "docs/plugin/AUDIT.md",
+      "language": "zh",
+      "slug": "archive/plugin-audit",
+      "title": "插件审计",
+      "description": "插件系统审计记录。",
+      "category": "archive",
+      "audience": "archive",
+      "tags": [
+        "archive",
+        "history"
+      ],
+      "order": 18,
+      "pair": null,
+      "visibility": "public",
+      "legacyAliases": [],
+      "archived": true
+    },
+    {
+      "id": "zh:archive/plugin-optimization",
+      "source": "docs/plugin/OPTIMIZATION.md",
+      "language": "zh",
+      "slug": "archive/plugin-optimization",
+      "title": "插件优化记录",
+      "description": "插件性能与结构优化记录。",
+      "category": "archive",
+      "audience": "archive",
+      "tags": [
+        "archive",
+        "history"
+      ],
+      "order": 19,
+      "pair": null,
+      "visibility": "public",
+      "legacyAliases": [],
+      "archived": true
+    },
+    {
+      "id": "zh:archive/plugin-roadmap",
+      "source": "docs/plugin/ROADMAP.md",
+      "language": "zh",
+      "slug": "archive/plugin-roadmap",
+      "title": "插件路线图",
+      "description": "插件系统历史路线图。",
+      "category": "archive",
+      "audience": "archive",
+      "tags": [
+        "archive",
+        "history"
+      ],
+      "order": 20,
+      "pair": null,
+      "visibility": "public",
+      "legacyAliases": [],
+      "archived": true
+    }
+  ]
+}

@@ -3,313 +3,398 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>Miyo — Developer debugging workbench in ~10 MB</title>
-<meta name="description" content="A ~10 MB local-first developer debugging workbench: API debugging, integration test orchestration, test suites and batch runs, WebSocket / SSE / GraphQL / gRPC, Mock Server, AI test automation, MCP / Agent, Java live debugging and signed Kafka / XXL-JOB plugins.">
+<title>Miyo — Local-first developer debugging workbench</title>
+<meta name="description" content="Miyo is a local-first developer debugging workbench: from API debugging and automated testing to business-flow orchestration, Mock, AI and cross-system debugging.">
 <link rel="canonical" href="https://weihubeats.github.io/Miyo/">
 <link rel="alternate" hreflang="en" href="https://weihubeats.github.io/Miyo/">
 <link rel="alternate" hreflang="zh-Hans" href="https://weihubeats.github.io/Miyo/zh/">
 <link rel="alternate" hreflang="x-default" href="https://weihubeats.github.io/Miyo/">
-<meta name="theme-color" content="#0b0f16">
+<meta name="theme-color" content="#0f172a">
+<link rel="icon" type="image/png" href="./assets/favicon.png">
+<link rel="manifest" href="./manifest.json">
+<link rel="stylesheet" href="./assets/site.css">
+<script src="./assets/site.js"></script>
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="Miyo">
 <meta property="og:locale" content="en_US">
 <meta property="og:url" content="https://weihubeats.github.io/Miyo/">
-<meta property="og:title" content="Miyo — Developer debugging workbench in ~10 MB">
-<meta property="og:description" content="API debugging, integration test orchestration, test suites, Mock Server, AI test automation, MCP / Agent, Java live debugging and signed Kafka / XXL-JOB plugins — ~10 MB, local-first.">
-<meta property="og:image" content="https://weihubeats.github.io/Miyo/assets/home.png">
+<meta property="og:title" content="Miyo — Local-first developer debugging workbench">
+<meta property="og:description" content="Miyo is a local-first developer debugging workbench: from API debugging and automated testing to business-flow orchestration, Mock, AI and cross-system debugging.">
+<meta property="og:image" content="https://weihubeats.github.io/Miyo/assets/home.webp">
 <meta property="og:image:width" content="2880">
 <meta property="og:image:height" content="1800">
 <meta property="og:image:alt" content="Miyo — developer debugging workbench">
 <meta name="twitter:card" content="summary_large_image">
-<meta name="twitter:title" content="Miyo — Developer debugging workbench in ~10 MB">
-<meta name="twitter:description" content="API debugging, integration test orchestration, test suites, Mock Server, AI test automation, MCP / Agent and signed plugins — one local-first installer.">
-<meta name="twitter:image" content="https://weihubeats.github.io/Miyo/assets/home.png">
-<link rel="icon" type="image/png" href="./assets/favicon.png">
-<link rel="manifest" href="./manifest.json">
-<link rel="stylesheet" href="./assets/site.css">
+<meta name="twitter:title" content="Miyo — Local-first developer debugging workbench">
+<meta name="twitter:description" content="Miyo is a local-first developer debugging workbench: from API debugging and automated testing to business-flow orchestration, Mock, AI and cross-system debugging.">
+<meta name="twitter:image" content="https://weihubeats.github.io/Miyo/assets/home.webp">
 <script type="application/ld+json">
-{"@context":"https://schema.org","@type":"SoftwareApplication","name":"Miyo","softwareVersion":"0.0.90","applicationCategory":"DeveloperApplication","operatingSystem":"Windows, macOS, Linux","inLanguage":"en","url":"https://weihubeats.github.io/Miyo/","screenshot":"https://weihubeats.github.io/Miyo/assets/home.png","featureList":["~10 MB installer","API debugging: HTTP / WebSocket / SSE / GraphQL / gRPC","Integration test flow orchestration","Test suites & batch runs","Mock Server","API test cases, load testing and CI CLI","AI test automation workspace","MCP / Agent integration (48 tools)","Java live method debugging (Attach 2.0)","Kafka debugging plugin","XXL-JOB management plugin","Local-first AES-256-GCM encrypted storage"],"offers":{"@type":"Offer","price":"0","priceCurrency":"USD"},"license":"https://github.com/weihubeats/Miyo/blob/main/LICENSE"}
+{"@context":"https://schema.org","@type":"SoftwareApplication","name":"Miyo","softwareVersion":"0.0.90","applicationCategory":"DeveloperApplication","operatingSystem":"Windows, macOS, Linux","inLanguage":"en","url":"https://weihubeats.github.io/Miyo/","screenshot":"https://weihubeats.github.io/Miyo/assets/home.webp","featureList":["API debugging: HTTP / GraphQL / gRPC / WebSocket / SSE","Automated testing: test cases, assertions, extractors and load testing","Business-flow orchestration and test suites","Local Mock Server and realtime debugging","AI test workspace and Agent / MCP integration","Java live debugging and Kafka / XXL-JOB plugin workbenches","Local-first, no account, Apache-2.0"],"offers":{"@type":"Offer","price":"0","priceCurrency":"USD"},"license":"https://github.com/weihubeats/Miyo/blob/main/LICENSE"}
 </script>
 <script type="application/ld+json">
-{"@context":"https://schema.org","@type":"FAQPage","mainEntity":[{"@type":"Question","name":"macOS says the app is damaged?","acceptedAnswer":{"@type":"Answer","text":"Not damaged — Gatekeeper blocks un-notarized apps. Run xattr -cr /Applications/Miyo.app then right-click → Open."}},{"@type":"Question","name":"Windows SmartScreen warning?","acceptedAnswer":{"@type":"Answer","text":"Click More info → Run anyway. The installer has no code-signing certificate yet — normal for open-source projects."}},{"@type":"Question","name":"Environment variables show garbled text?","acceptedAnswer":{"@type":"Answer","text":"The master.key in the data directory was lost, so values cannot be decrypted. Restore from a backup JSON (Settings → Restore)."}},{"@type":"Question","name":"MCP reports spawn ENOENT?","acceptedAnswer":{"@type":"Answer","text":"The binary is not on PATH. Since v0.0.10 use the absolute path bundled inside the installer (macOS: /Applications/Miyo.app/Contents/MacOS/miyo-mcp)."}},{"@type":"Question","name":"dev build cannot see release data?","acceptedAnswer":{"@type":"Answer","text":"Expected — dev uses the Miyo-dev data directory. Export/import a backup JSON to move data between them."}},{"@type":"Question","name":"How do I report a bug?","acceptedAnswer":{"@type":"Answer","text":"Use the Feedback button in the top bar to generate a local diagnostic report and attach it to a GitHub Issue."}}]}
+{"@context":"https://schema.org","@type":"FAQPage","mainEntity":[{"@type":"Question","name":"Do I need an account?","acceptedAnswer":{"@type":"Answer","text":"No. Miyo is local-first and works right after installation without sign-up or login."}},{"@type":"Question","name":"Does it require an internet connection?","acceptedAnswer":{"@type":"Answer","text":"Core debugging, Mock and local testing do not depend on a Miyo cloud. Network access is only needed for target services, external AI models or online plugin installation."}},{"@type":"Question","name":"Which operating systems are supported?","acceptedAnswer":{"@type":"Answer","text":"Windows, macOS and Linux; installers are published on GitHub Releases."}},{"@type":"Question","name":"How do I install it?","acceptedAnswer":{"@type":"Answer","text":"Pick the installer for your OS in the download section. On macOS, if an un-notarized build reports damage, run xattr -cr /Applications/Miyo.app and open it again."}},{"@type":"Question","name":"Where is my data stored?","acceptedAnswer":{"@type":"Answer","text":"Data lives in a local SQLite database (the default Miyo data directory, configurable via MIYO_DATA_DIR); sensitive environment variables are encrypted with AES-256-GCM."}},{"@type":"Question","name":"How do I install plugins?","acceptedAnswer":{"@type":"Answer","text":"Install from the official plugin market inside Miyo, or download the platform-matched .miyo package and use Plugins → Install local plugin."}}]}
 </script>
 </head>
 <body>
-
-<nav>
-  <div class="container nav-inner">
-    <a class="brand" href="#top"><img src="./assets/logo.png" alt=""> Miyo</a>
-    <div class="nav-right">
-      <div class="nav-links">
-        <a href="#features">Features</a>
-        <a href="#compare">Compare</a>
-        <a href="#agent">AI integration</a>
-        <a href="#plugins">Plugins</a>
-        <a href="#screenshots">Screenshots</a>
-        <a href="#faq">FAQ</a>
-        <a href="#docs">Docs</a>
-        <a href="./zh/index.html">中文</a>
-        <a href="https://github.com/weihubeats/Miyo">GitHub</a>
-      </div>
-      <a class="btn-nav" href="#download">Download</a>
-      <details class="mobile-menu">
-        <summary aria-label="Open navigation menu">Menu ☰</summary>
-        <div class="menu">
-          <a href="#features">Features</a>
-          <a href="#compare">Compare</a>
-          <a href="#agent">AI integration</a>
-          <a href="#plugins">Plugins</a>
-          <a href="#screenshots">Screenshots</a>
-          <a href="#faq">FAQ</a>
-          <a href="#download">Download</a>
-          <a href="#docs">Docs</a>
-          <a href="./zh/index.html">中文</a>
-          <a href="https://github.com/weihubeats/Miyo">GitHub</a>
-        </div>
-      </details>
+<a class="skip-link" href="#main">Skip to main content</a>
+<header class="site-header">
+  <div class="container header-inner">
+    <a class="site-brand" href="./" aria-label="Miyo home">
+      <img src="./assets/logo.png" alt="" width="24" height="24">
+      <span>Miyo</span>
+    </a>
+    <nav class="primary-nav" aria-label="Primary navigation">
+      
+      <a class="nav-link is-active" href="./#features">Product</a>
+      <a class="nav-link" href="./plugins/en/">Plugins</a>
+      <a class="nav-link" href="./docs/">Docs</a>
+      <a class="nav-link" href="./download/">Download</a>
+      <a class="nav-link" href="https://github.com/weihubeats/Miyo" rel="noopener">GitHub</a>
+    </nav>
+    <div class="header-actions">
+      <button class="theme-toggle" type="button" data-theme-toggle aria-label="Switch theme" title="Switch theme">
+        <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M12 3v18M12 3a9 9 0 0 0 0 18z" fill="currentColor"/></svg>
+      </button>
+      <a class="lang-switch" href="./zh/" hreflang="zh-Hans" lang="zh-CN">中文</a>
+      <button class="menu-toggle" type="button" data-menu-toggle aria-controls="mobile-nav" aria-expanded="false" aria-label="Open navigation menu">
+        <span class="menu-toggle-bars" aria-hidden="true"></span>
+      </button>
     </div>
   </div>
-</nav>
-
-<header class="hero container" id="top">
-  <div class="eyebrow">Local-first · No account · Apache-2.0</div>
-  <h1>A developer debugging workbench<br><span class="accent">in ~10 MB</span></h1>
-  <p class="sub">API debugging, integration test orchestration, test suites and batch runs, WebSocket / SSE / GraphQL / gRPC, Mock Server, AI test automation, MCP / Agent, Java live debugging and signed plugins — one installer, ready to run.</p>
-  <div class="badges">
-    <img src="https://github.com/weihubeats/Miyo/actions/workflows/ci.yml/badge.svg" alt="CI">
-    <img src="https://img.shields.io/github/v/release/weihubeats/Miyo" alt="Release">
-    <img src="https://img.shields.io/github/license/weihubeats/Miyo" alt="License">
-  </div>
-  <div class="cta">
-    <a class="btn btn-primary" href="#download">Download free</a>
-    <a class="btn btn-ghost" href="https://github.com/weihubeats/Miyo">View source</a>
-  </div>
-  <p class="meta">Rust + Tauri 2 + system WebView · Windows / macOS / Linux · Apache-2.0</p>
-  <figure class="hero-shot" data-zoom>
-    <img src="./assets/api-home.png" alt="Miyo workspace — API debugging request editor with a 200 response" width="2880" height="1800">
-  </figure>
+  <div class="mobile-nav" id="mobile-nav" hidden>
+    <nav class="container mobile-nav-inner" aria-label="Mobile navigation">
+      
+      <a class="nav-link is-active" href="./#features">Product</a>
+      <a class="nav-link" href="./plugins/en/">Plugins</a>
+      <a class="nav-link" href="./docs/">Docs</a>
+      <a class="nav-link" href="./download/">Download</a>
+      <a class="nav-link" href="https://github.com/weihubeats/Miyo" rel="noopener">GitHub</a>
+      <a class="nav-link lang-link" href="./zh/" hreflang="zh-Hans" lang="zh-CN">中文</a>
+    </nav></div>
 </header>
-
-<section id="stats">
-  <div class="container">
-    <h2>Why Miyo?</h2>
-    <p class="section-sub">20–40× lighter than Electron-based tools for the same workload.</p>
-    <div class="stats">
-      <div class="stat"><div class="num">~10 MB</div><div class="label">Installer size</div></div>
-      <div class="stat"><div class="num">&lt; 1s</div><div class="label">Cold start</div></div>
-      <div class="stat"><div class="num">~40 MB</div><div class="label">Runtime memory</div></div>
-      <div class="stat"><div class="num">0</div><div class="label">Cloud dependencies</div></div>
+<main id="main">
+<header class="hero-home" id="top">
+  <div class="container hero-home-inner">
+    <div class="hero-copy">
+      <div class="eyebrow">Local-first · No account · Apache-2.0</div>
+      <h1>Developer debugging workbench</h1>
+      <p class="sub">From API debugging and automated testing to business-flow orchestration and cross-system debugging, a local-first developer workbench.</p>
+      <ul class="hero-values">
+        <li>Local-first</li>
+<li>Developer workflow</li>
+<li>Extensible plugin ecosystem</li>
+      </ul>
+      <div class="cta">
+        <a class="btn btn-primary" href="#download">Download Miyo</a>
+        <a class="btn btn-secondary" href="./docs/">Read the docs</a>
+        <a class="text-link" href="https://github.com/weihubeats/Miyo" rel="noopener">GitHub source</a>
+      </div>
+      <p class="meta">Rust + Tauri 2 · Windows / macOS / Linux · Apache-2.0</p>
     </div>
+    <figure class="hero-media" data-zoom>
+      <img src="./assets/home.webp" alt="Miyo current-version workspace home screenshot" width="2880" height="1800">
+    </figure>
+  </div>
+</header>
+<section id="workflow">
+  <div class="container">
+    <h2>From single-request debugging to business-flow verification</h2>
+    <p class="section-sub">Miyo connects requests, test assets, business orchestration and run analysis into one continuous workflow.</p>
+    <ol class="workflow-steps">
+      <li class="workflow-step">
+        <span class="workflow-index" aria-hidden="true">01</span>
+        <div>
+          <h3>API debugging</h3>
+          <p>Send requests and inspect responses, protocols and errors.</p>
+        </div>
+      </li>
+<li class="workflow-step">
+        <span class="workflow-index" aria-hidden="true">02</span>
+        <div>
+          <h3>Environments and request management</h3>
+          <p>Manage environments, variables, auth and endpoint assets in one place.</p>
+        </div>
+      </li>
+<li class="workflow-step">
+        <span class="workflow-index" aria-hidden="true">03</span>
+        <div>
+          <h3>Test cases and assertions</h3>
+          <p>Turn endpoint behavior into repeatable, reusable test cases.</p>
+        </div>
+      </li>
+<li class="workflow-step">
+        <span class="workflow-index" aria-hidden="true">04</span>
+        <div>
+          <h3>Multi-endpoint flow orchestration</h3>
+          <p>Chain steps across endpoints with extracted variables and per-step assertions.</p>
+        </div>
+      </li>
+<li class="workflow-step">
+        <span class="workflow-index" aria-hidden="true">05</span>
+        <div>
+          <h3>Test suites and batch runs</h3>
+          <p>Group scenarios, run serially or in parallel and rerun failures.</p>
+        </div>
+      </li>
+<li class="workflow-step">
+        <span class="workflow-index" aria-hidden="true">06</span>
+        <div>
+          <h3>Failure analysis / CI / AI assistance</h3>
+          <p>Review reports and failures, connect CI and use AI / Agent assistance.</p>
+        </div>
+      </li>
+    </ol>
   </div>
 </section>
-
 <section id="features">
   <div class="container">
-    <h2>One workbench, the whole debugging loop</h2>
-    <p class="section-sub">Rust LTO + a single-process model + zero-copy SQLite storage. Every capability below is implemented in the current main branch.</p>
-    <div class="features">
-      <div class="feature"><div class="icon">🚀</div><h3>API debugging</h3><p>HTTP, WebSocket, SSE, GraphQL and gRPC; 8 HTTP methods, 6 body types; paste-to-import cURL; {{name}} variables resolved everywhere; multi-tab with per-tab drafts.</p></div>
-      <div class="feature"><div class="icon">🔗</div><h3>Integration testing</h3><p>Orchestrate cross-endpoint business flows: ordered steps, setup / teardown, extracted variables chained with {{var}}, per-step assertions and run history.</p></div>
-      <div class="feature"><div class="icon">🗂️</div><h3>Test suites &amp; batch runs</h3><p>Group scenarios into suites, run serially or in parallel (1–50), pause / resume / cancel, recover after crashes, rerun failed cases and export reports.</p></div>
-      <div class="feature"><div class="icon">🧪</div><h3>Mock Server</h3><p>Local axum mock with port auto-probing, fully offline; rules first, template variables, hot reload and delay / fault injection.</p></div>
-      <div class="feature"><div class="icon">✅</div><h3>API test cases &amp; CI</h3><p>Per-endpoint multi-case management with assertions and extractors; load tests chart QPS and P50/P99; headless <code>miyo-cli</code> with JUnit output.</p></div>
-      <div class="feature"><div class="icon">🤖</div><h3>AI test automation</h3><p>OpenAI-compatible model config, streaming chat with tool calls, side-effect approval cards, and scenario / test-case / fix / coverage / dependency artifact previews.</p></div>
-      <div class="feature"><div class="icon">🔐</div><h3>Auth &amp; security</h3><p>API Key / Basic / Bearer / OAuth2 (all four flows); secrets encrypted at rest with AES-256-GCM; cookie replay, global proxy and configurable timeout.</p></div>
-      <div class="feature"><div class="icon">🔌</div><h3>MCP / Agent integration</h3><p>Loopback Agent control plane + <code>miyo-mcp</code> with 48 tools: save cURLs, author and run scenarios, manage test cases and analyze runs from Claude Code / Cursor.</p></div>
-      <div class="feature"><div class="icon">📡</div><h3>GraphQL &amp; realtime</h3><p>Dedicated GraphQL view (Query / Variables / OperationName, data vs errors) and WebSocket / SSE debugging with Ping, auto-reconnect and pop-out window.</p></div>
-      <div class="feature"><div class="icon">🔄</div><h3>Import / export</h3><p>OpenAPI 3.x / Swagger 2.0 / Postman v2.1 interop; Markdown docs; client code in cURL / JavaScript / Java / Go / Rust / Python / PHP with syntax highlighting.</p></div>
-      <div class="feature"><div class="icon">☕</div><h3>Java live debugging</h3><p>Attach to a local JVM with zero source changes: discover processes, browse classes / Spring Beans and invoke methods under risk grading.</p></div>
-      <div class="feature"><div class="icon">🛰️</div><h3>Kafka &amp; XXL-JOB plugins</h3><p>Signed <code>ui-sidecar</code> plugins with their own sidecars: Kafka clusters / Topics / Produce / Consume / Consumer Groups, and XXL-JOB Admin / Jobs / GLUE / Cron / Logs.</p></div>
-      <div class="feature"><div class="icon">🎨</div><h3>Appearance &amp; preferences</h3><p>System / dark / light themes; configurable request timeout; auto-increment sequences; team sync over git with automatic redaction.</p></div>
+    <h2>Core capabilities</h2>
+    <p class="section-sub">Six capabilities covering the loop from single-endpoint validation to cross-system debugging.</p>
+    <div class="capabilities">
+      <article class="capability">
+        <figure class="capability-media" data-zoom>
+          <img src="./assets/api-home.webp" alt="Miyo API debugging workspace screenshot" loading="lazy" width="2880" height="1800">
+        </figure>
+        <div class="capability-body">
+          <h3>API debugging</h3>
+          <p>Debug HTTP, GraphQL, gRPC, WebSocket and SSE requests — params, auth, bodies and realtime frames.</p>
+          <a class="text-link" href="./docs/en/api-debugging/">API debugging docs</a>
+        </div>
+      </article>
+<article class="capability">
+        <figure class="capability-media" data-zoom>
+          <img src="./assets/test-suites.webp" alt="Miyo test execution UI screenshot" loading="lazy" width="2880" height="1800">
+        </figure>
+        <div class="capability-body">
+          <h3>Automated testing</h3>
+          <p>Validate endpoint behavior with test cases, assertions, variable extractors and load testing, with readable reports.</p>
+          <a class="text-link" href="./docs/en/api-automated-testing/">Automated testing docs</a>
+        </div>
+      </article>
+<article class="capability">
+        <figure class="capability-media" data-zoom>
+          <img src="./assets/integration.webp" alt="Miyo integration-test scenario editor screenshot" loading="lazy" width="2880" height="1800">
+        </figure>
+        <div class="capability-body">
+          <h3>Business-flow testing</h3>
+          <p>Verify cross-endpoint business flows with scenario orchestration, test suites and batch execution.</p>
+          <a class="text-link" href="./docs/en/integration-testing/">Business-flow testing docs</a>
+        </div>
+      </article>
+<article class="capability">
+        <figure class="capability-media" data-zoom>
+          <img src="./assets/realtime.webp" alt="Miyo realtime debugging screenshot" loading="lazy" width="2880" height="1800">
+        </figure>
+        <div class="capability-body">
+          <h3>Mock and realtime debugging</h3>
+          <p>Local Mock Server plus WebSocket / SSE debugging — decouple frontend and backend, inspect realtime traffic.</p>
+          <a class="text-link" href="./docs/en/mock-realtime/">Mock and realtime docs</a>
+        </div>
+      </article>
+<article class="capability">
+        <figure class="capability-media" data-zoom>
+          <img src="./assets/ai-test.webp" alt="Miyo AI test automation workspace screenshot" loading="lazy" width="2880" height="1800">
+        </figure>
+        <div class="capability-body">
+          <h3>AI developer workflow (Beta)</h3>
+          <p>AI test workspace, Agent control plane and MCP integration for case generation, failure analysis and debugging.</p>
+          <a class="text-link" href="./docs/en/ai-test-workspace/">AI workflow docs</a>
+        </div>
+      </article>
+<article class="capability">
+        <figure class="capability-media" data-zoom>
+          <img src="./assets/java-debug.webp" alt="Miyo Java live debugging workbench screenshot" loading="lazy" width="2880" height="1800">
+        </figure>
+        <div class="capability-body">
+          <h3>Cross-system debugging</h3>
+          <p>Built-in Java live debugging plus Kafka and XXL-JOB plugins for messaging and scheduling systems.</p>
+          <a class="text-link" href="./plugins/en/">Plugins and workbenches</a>
+        </div>
+      </article>
     </div>
   </div>
 </section>
-
-<section id="compare">
+<section id="why" class="section-muted">
   <div class="container">
-    <h2>How it compares</h2>
-    <p class="section-sub">Numbers from official installers and local measurements — verify yourself.</p>
-    <div class="table-wrap">
-      <table>
-        <thead><tr><th>Dimension</th><th>Miyo</th><th>Postman</th><th>Bruno</th><th>Insomnia</th></tr></thead>
-        <tbody>
-          <tr><td>Installer size</td><td class="hl">~10 MB (system WebView)</td><td>~310 MB (Electron)</td><td>~433 MB (Electron)</td><td>~200 MB (Electron)</td></tr>
-          <tr><td>Cold start</td><td class="hl">&lt; 1 s</td><td>2–4 s</td><td>2–5 s</td><td>2–4 s</td></tr>
-          <tr><td>Runtime memory</td><td class="hl">~40 MB</td><td>500 MB+</td><td>300 MB+</td><td>200 MB+</td></tr>
-          <tr><td>App shell</td><td class="hl">System WebView</td><td>Chromium + Node.js</td><td>Chromium + Node.js</td><td>Chromium + Node.js</td></tr>
-          <tr><td>Account required</td><td class="hl">No — local-first</td><td>Sign-in pushed</td><td>No</td><td>Sign-in pushed</td></tr>
-          <tr><td>Built-in mock server</td><td class="hl">Yes (port probing, rules, delays/faults)</td><td>Cloud, limited on free</td><td>—</td><td>Yes</td></tr>
-          <tr><td>Integration tests &amp; suites</td><td class="hl">Yes (flows, batches, reports)</td><td>Limited in free</td><td>—</td><td>—</td></tr>
-          <tr><td>GUI tests + CLI in one app</td><td class="hl">Yes (miyo-cli, JUnit)</td><td>Via separate Newman</td><td>Via bruno-cli</td><td>—</td></tr>
-          <tr><td>Load testing</td><td class="hl">Built-in (QPS / P50-P99)</td><td>Paid plans</td><td>—</td><td>—</td></tr>
-          <tr><td>AI test automation</td><td class="hl">Built-in (tools + approval)</td><td>Limited</td><td>Via MCP</td><td>—</td></tr>
-          <tr><td>License</td><td class="hl">Apache-2.0</td><td>Proprietary</td><td>MIT</td><td>Proprietary</td></tr>
-        </tbody>
-      </table>
+    <h2>Why Miyo</h2>
+    <p class="section-sub">Foundations for a developer's daily debugging workflow.</p>
+    <div class="why-grid">
+      <div class="why-item">
+        <h3>Local-first</h3>
+        <p>Core debugging, testing and Mock run locally — no Miyo cloud dependency.</p>
+      </div>
+<div class="why-item">
+        <h3>Your data stays yours</h3>
+        <p>Projects and endpoints live in local SQLite; sensitive values are encrypted.</p>
+      </div>
+<div class="why-item">
+        <h3>No account</h3>
+        <p>Install and start working; no sign-up or login required.</p>
+      </div>
+<div class="why-item">
+        <h3>Rust + Tauri 2</h3>
+        <p>Built on the system WebView for a lightweight install and fast startup.</p>
+      </div>
+<div class="why-item">
+        <h3>Plugin system</h3>
+        <p>Signed plugins extend Miyo with Kafka, XXL-JOB and other cross-system workbenches.</p>
+      </div>
+<div class="why-item">
+        <h3>Apache-2.0</h3>
+        <p>Open-source license — audit, extend and adopt it in internal workflows.</p>
+      </div>
     </div>
   </div>
 </section>
-
-<section id="agent">
-  <div class="container">
-    <h2>AI Agent integration</h2>
-    <p class="section-sub">The app starts a loopback control plane on launch, with one-click global client setup so agents in any repo can save endpoints or author integration tests. Full guide: <a href="./docs/en/agent/">Agent integration</a>.</p>
-    <div class="features">
-      <div class="feature"><div class="icon">🤖</div><h3>MCP server (recommended)</h3><p>One-click setup in Settings → MCP configures global MCP for Cursor, Claude Code &amp; OpenCode plus a cross-repo <code>miyo</code> Skill, unlocking 48 tools for endpoints, test cases, scenarios, run analysis and Java debugging — each tool can be switched off individually.</p></div>
-      <div class="feature"><div class="icon">🔌</div><h3>Direct HTTP</h3><p>Any HTTP-capable tool can call the <code>127.0.0.1:4110</code> control plane: POST /agent/curl to import, GET /agent/projects, /agent/endpoints, /agent/health to query.</p></div>
-      <div class="feature"><div class="icon">🔒</div><h3>Local-first security</h3><p>Loopback-only binding with random UUID token (0600); 5-tier permission matrix enforced server-side, high-risk actions off by default, and sensitive values automatically redacted.</p></div>
-    </div>
-    <div class="codeblock">{
-  "mcpServers": {
-    "miyo": { "command": "/Applications/Miyo.app/Contents/MacOS/miyo-mcp" }
-  }
-}</div>
-  </div>
-</section>
-
 <section id="plugins">
   <div class="container">
-    <h2>Plugins &amp; developer workbenches</h2>
-    <p class="section-sub">Java live debugging built in; Kafka and XXL-JOB management ship as independent signed plugins from the Ed25519-verified plugin market. Full guide: <a href="./docs/en/plugins/">Plugins &amp; Workbenches</a>.</p>
-    <div class="features">
-      <div class="feature"><div class="icon">☕</div><h3>Java method debugging 2.0</h3><p>Discover local JVMs, inject a loopback-only debugging Agent after your confirmation, browse loaded classes / Spring Beans / methods and invoke them via controlled reflection. No SDK, no source edits, no restart. Risk-graded calls, plus v1 Runtime SDK compatibility. <a href="https://github.com/weihubeats/Miyo/blob/main/docs/JAVA-DEBUG.md">Architecture docs</a>.</p></div>
-      <div class="feature"><div class="icon">🛰️</div><h3>Kafka debugging (<code>com.miyo.kafka</code>)</h3><p>Independent <code>ui-sidecar</code> plugin (v0.1.3, Miyo ≥ 0.0.86) with its own <code>rdkafka</code> sidecar — no Java or Kafka CLI needed. Multi-cluster Topics / Brokers / Consumer Groups, Produce &amp; Consume, message search by <code>messageId</code> or <code>Partition + Offset</code>, and Lag diagnostics. Debug consumption never commits offsets; credentials are AES-256-GCM encrypted. <a href="https://github.com/weihubeats/Miyo/blob/main/plugins/kafka/README.md">Plugin docs</a>.</p></div>
-      <div class="feature"><div class="icon">🗓️</div><h3>XXL-JOB management (<code>com.miyo.xxl-job</code>)</h3><p>Independent <code>ui-sidecar</code> plugin (v0.0.1, Miyo ≥ 0.0.86) driven purely by the XXL-JOB Admin HTTP API: multi-instance admin management, job control and manual triggers, GLUE workbench with diff / history / rollback, Quartz Cron debugging, executors and scheduling logs. <a href="https://github.com/weihubeats/Miyo/blob/main/plugins/xxl-job/README.md">Plugin docs</a>.</p></div>
+    <h2>Plugin ecosystem</h2>
+    <p class="section-sub">Java debugging is built into Miyo; Kafka and XXL-JOB ship as independently released plugins.</p>
+    <div class="plugin-grid">
+      <article class="plugin-card">
+        <div class="plugin-head">
+          <h3>Java debugging</h3>
+          <span class="version-badge">Built-in workbench</span>
+        </div>
+        <p class="plugin-scenario">Attach to a local JVM with zero source changes, browse classes / Spring Beans and invoke methods safely.</p>
+        <ul class="plugin-abilities">
+          <li>Local process discovery</li>
+<li>Class / Bean / method browser</li>
+<li>Risk grading and controlled reflection</li>
+        </ul>
+        <a class="text-link" href="./plugins/en/java-debug/">Java debugging docs</a>
+      </article>
+<article class="plugin-card">
+        <div class="plugin-head">
+          <h3>Kafka debugging</h3>
+          <span class="version-badge">Independent plugin</span>
+        </div>
+        <p class="plugin-scenario">Debug Kafka clusters, Topics, produce / consume and Consumer Groups locally.</p>
+        <ul class="plugin-abilities">
+          <li>Topics / Brokers / Consumer Groups</li>
+<li>Message produce and debug consume</li>
+<li>Search by messageId or Partition + Offset</li>
+        </ul>
+        <a class="text-link" href="./plugins/en/kafka/">Kafka plugin docs</a>
+      </article>
+<article class="plugin-card">
+        <div class="plugin-head">
+          <h3>XXL-JOB management</h3>
+          <span class="version-badge">Independent plugin</span>
+        </div>
+        <p class="plugin-scenario">Manage XXL-JOB jobs, GLUE, Cron and scheduling logs through the Admin HTTP API.</p>
+        <ul class="plugin-abilities">
+          <li>Multiple Admin instances</li>
+<li>GLUE workbench and Cron debugging</li>
+<li>Executors and scheduling logs</li>
+        </ul>
+        <a class="text-link" href="./plugins/en/xxl-job/">XXL-JOB docs</a>
+      </article>
     </div>
-    <div class="screenshots" style="margin-top:24px">
-      <figure class="shot" data-zoom>
-        <div class="shot-media"><img src="./assets/java-debug.png" alt="Miyo Java live debugging workbench" loading="lazy" width="2880" height="1800"></div>
-        <figcaption>Java debugging — process discovery, Attach session, business-class browser and method list</figcaption>
-      </figure>
-      <figure class="shot" data-zoom>
-        <div class="shot-media"><img src="./assets/kafka-overview.png" alt="Miyo Kafka plugin overview" loading="lazy" width="2880" height="1800"></div>
-        <figcaption>Kafka overview — cluster health, partition / ISR status and Sidecar runtime</figcaption>
-      </figure>
-      <figure class="shot" data-zoom>
-        <div class="shot-media"><img src="./assets/kafka-groups.png" alt="Miyo Kafka Consumer Groups" loading="lazy" width="2880" height="1800"></div>
-        <figcaption>Kafka Consumer Groups — read-only lag diagnostics by Group / Topic / Partition</figcaption>
-      </figure>
-      <figure class="shot" data-zoom>
-        <div class="shot-media"><img src="./assets/kafka-produce.png" alt="Miyo Kafka message producer" loading="lazy" width="2880" height="1800"></div>
-        <figcaption>Kafka producer — Key / Value / Headers with real delivery report preview</figcaption>
-      </figure>
-      <figure class="shot" data-zoom>
-        <div class="shot-media"><img src="./assets/plugins.png" alt="Miyo plugin center — official signed market" loading="lazy" width="2880" height="1800"></div>
-        <figcaption>Plugin center — Ed25519-verified market, permissions, local install and version rollback</figcaption>
-      </figure>
-    </div>
-    <p class="note">Screenshots show real plugin UIs rendered with fictional sample data.</p>
   </div>
 </section>
-
 <section id="screenshots">
   <div class="container">
-    <h2>A quick look</h2>
-    <p class="section-sub">Real current-version UI with sample data · click any image to enlarge · dark / light / follow-system themes.</p>
+    <h2>Product screenshots</h2>
+    <p class="section-sub">Real UI from the current release — click to enlarge.</p>
     <div class="screenshots">
       <figure class="shot" data-zoom>
-        <div class="shot-media"><img src="./assets/home.png" alt="Miyo dashboard" loading="lazy" width="2880" height="1800"></div>
-        <figcaption>Dashboard — workbench switcher, welcome stats, project cards, team grouping and drag-and-drop import</figcaption>
+        <div class="shot-media"><img src="./assets/home.webp" alt="Miyo workspace home" loading="lazy" width="2880" height="1800"></div>
+        <figcaption>Workspace home — projects and workbench entry points</figcaption>
       </figure>
-      <figure class="shot" data-zoom>
-        <div class="shot-media"><img src="./assets/api-home.png" alt="Miyo API debugging workspace" loading="lazy" width="2880" height="1800"></div>
-        <figcaption>API debugging — request editor with Params / Auth / Headers / Body / Path / Scripts / Examples / Code and a 200 response</figcaption>
+<figure class="shot" data-zoom>
+        <div class="shot-media"><img src="./assets/integration.webp" alt="Miyo integration-test scenario editor" loading="lazy" width="2880" height="1800"></div>
+        <figcaption>Business flows — multi-step scenarios and chained variables</figcaption>
       </figure>
-      <figure class="shot" data-zoom>
-        <div class="shot-media"><img src="./assets/integration.png" alt="Miyo integration test workflow editor" loading="lazy" width="2880" height="1800"></div>
-        <figcaption>Integration testing — multi-step workflow with chained variables, assertions and scenario overview</figcaption>
+<figure class="shot" data-zoom>
+        <div class="shot-media"><img src="./assets/test-suites.webp" alt="Miyo test suites and batch runs" loading="lazy" width="2880" height="1800"></div>
+        <figcaption>Test suites — batch execution and run reports</figcaption>
       </figure>
-      <figure class="shot" data-zoom>
-        <div class="shot-media"><img src="./assets/test-suites.png" alt="Miyo test suites" loading="lazy" width="2880" height="1800"></div>
-        <figcaption>Test suites — group scenarios and run batch executions with failure policies and reports</figcaption>
+<figure class="shot" data-zoom>
+        <div class="shot-media"><img src="./assets/ai-test.webp" alt="Miyo AI test workspace" loading="lazy" width="2880" height="1800"></div>
+        <figcaption>AI test workspace — tool calls and approvals</figcaption>
       </figure>
-      <figure class="shot" data-zoom>
-        <div class="shot-media"><img src="./assets/ai-test.png" alt="Miyo AI test automation workspace" loading="lazy" width="2880" height="1800"></div>
-        <figcaption>AI test automation — tool calls, side-effect approval cards and artifact previews</figcaption>
+<figure class="shot" data-zoom>
+        <div class="shot-media"><img src="./assets/realtime.webp" alt="Miyo realtime debugging" loading="lazy" width="2880" height="1800"></div>
+        <figcaption>Realtime debugging — WebSocket / SSE frame log</figcaption>
       </figure>
-      <figure class="shot" data-zoom>
-        <div class="shot-media"><img src="./assets/realtime.png" alt="Miyo realtime debugging" loading="lazy" width="2880" height="1800"></div>
-        <figcaption>Realtime debugging — WebSocket / SSE frame log with Ping, auto-reconnect and pop-out window</figcaption>
+<figure class="shot" data-zoom>
+        <div class="shot-media"><img src="./assets/kafka-overview.webp" alt="Miyo Kafka plugin overview" loading="lazy" width="2880" height="1800"></div>
+        <figcaption>Kafka plugin — cluster and Topic overview</figcaption>
       </figure>
     </div>
   </div>
 </section>
-
+<section id="download">
+  <div class="container download-section">
+    <h2>Download Miyo</h2>
+    <p class="section-sub">Get the latest build from GitHub Releases; in-app updates are supported.</p>
+    <div class="download-cta">
+      <a class="btn btn-primary" href="https://github.com/weihubeats/Miyo/releases/latest" rel="noopener">Get the latest release</a>
+    </div>
+    <div class="download-cards">
+      <a class="dl-card" href="https://github.com/weihubeats/Miyo/releases/latest" rel="noopener">
+        <strong>Windows</strong>
+        <span>x64-setup.exe (NSIS)</span>
+      </a>
+<a class="dl-card" href="https://github.com/weihubeats/Miyo/releases/latest" rel="noopener">
+        <strong>macOS</strong>
+        <span>aarch64 / x64 dmg</span>
+      </a>
+<a class="dl-card" href="https://github.com/weihubeats/Miyo/releases/latest" rel="noopener">
+        <strong>Linux</strong>
+        <span>.deb / .rpm / .AppImage</span>
+      </a>
+    </div>
+    <p class="note">macOS says &quot;damaged&quot;? Run xattr -cr /Applications/Miyo.app, then right-click → Open.</p>
+  </div>
+</section>
 <section id="faq">
   <div class="container">
     <h2>FAQ</h2>
-    <p class="section-sub">More in the <a href="./docs/en/user-guide/#17-faq">user guide FAQ</a>.</p>
     <div class="faq">
-      <details open><summary>macOS says the app is "damaged"?</summary><p>It isn't — that's Gatekeeper blocking an un-notarized app. Move it to Applications, run <code>xattr -cr /Applications/Miyo.app</code>, then right-click → Open.</p></details>
-      <details><summary>Windows SmartScreen warning?</summary><p>Click "More info → Run anyway". The installer has no code-signing certificate yet — normal for open-source apps.</p></details>
-      <details><summary>Environment variables look garbled?</summary><p>The data-dir <code>master.key</code> was lost. Restore from a backup JSON (Settings → Restore).</p></details>
-      <details><summary>MCP reports spawn ENOENT?</summary><p>The binary isn't on PATH. Since v0.0.10 use the absolute path inside the install bundle (see the agent section above), not a bare <code>miyo-mcp</code>.</p></details>
-      <details><summary>Dev build can't see release data?</summary><p>Expected: dev builds use the isolated <code>Miyo-dev</code> directory. Move data via backup JSON.</p></details>
-      <details><summary>How do I report a problem?</summary><p>The top-bar "Feedback" button generates a local diagnostics report — attach it to a GitHub Issue.</p></details>
+      <details open>
+        <summary>Do I need an account?</summary>
+        <p>No. Miyo is local-first and works right after installation without sign-up or login.</p>
+      </details>
+<details>
+        <summary>Does it require an internet connection?</summary>
+        <p>Core debugging, Mock and local testing do not depend on a Miyo cloud. Network access is only needed for target services, external AI models or online plugin installation.</p>
+      </details>
+<details>
+        <summary>Which operating systems are supported?</summary>
+        <p>Windows, macOS and Linux; installers are published on GitHub Releases.</p>
+      </details>
+<details>
+        <summary>How do I install it?</summary>
+        <p>Pick the installer for your OS in the download section. On macOS, if an un-notarized build reports damage, run xattr -cr /Applications/Miyo.app and open it again.</p>
+      </details>
+<details>
+        <summary>Where is my data stored?</summary>
+        <p>Data lives in a local SQLite database (the default Miyo data directory, configurable via MIYO_DATA_DIR); sensitive environment variables are encrypted with AES-256-GCM.</p>
+      </details>
+<details>
+        <summary>How do I install plugins?</summary>
+        <p>Install from the official plugin market inside Miyo, or download the platform-matched .miyo package and use Plugins → Install local plugin.</p>
+      </details>
     </div>
   </div>
 </section>
-
-<section id="download">
-  <div class="container">
-    <h2>Download &amp; install</h2>
-    <p class="section-sub">Grab the latest build from GitHub Releases; in-app updates supported.</p>
-    <div class="download-cards">
-      <a class="dl-card" href="https://github.com/weihubeats/Miyo/releases/latest">
-        <div class="os">🪟</div><h3>Windows</h3><p>x64-setup.exe (NSIS)</p>
-      </a>
-      <a class="dl-card" href="https://github.com/weihubeats/Miyo/releases/latest">
-        <div class="os">🍎</div><h3>macOS</h3><p>aarch64 / x64 dmg</p>
-      </a>
-      <a class="dl-card" href="https://github.com/weihubeats/Miyo/releases/latest">
-        <div class="os">🐧</div><h3>Linux</h3><p>.deb / .rpm / .AppImage</p>
-      </a>
+</main>
+<footer class="site-footer">
+  <div class="container footer-inner">
+    <div class="footer-brand">
+      <p class="footer-name">Miyo</p>
+      <p class="footer-intro">Local-first developer debugging workbench: API debugging, automated testing, Mock, AI and plugins.</p>
     </div>
-    <p class="note">macOS says "damaged"? Run <code>xattr -cr /Applications/Miyo.app</code> then right-click → Open. See the <a href="./docs/en/user-guide/#1-2-macos">user guide</a>.</p>
-  </div>
-</section>
-
-<section id="docs">
-  <div class="container">
-    <h2>Documentation</h2>
-    <p class="section-sub">Bilingual docs, versioned with the repository.</p>
-    <div class="download-cards">
-      <a class="dl-card" href="./docs/en/user-guide/">
-        <div class="os">📖</div><h3>User Guide</h3><p>17 sections: install / API debugging / environments / tests / integration / suites / AI / plugins / sync / FAQ</p>
-      </a>
-      <a class="dl-card" href="https://github.com/weihubeats/Miyo/blob/main/README.md">
-        <div class="os">📘</div><h3>README</h3><p>Features / downloads / building</p>
-      </a>
-      <a class="dl-card" href="https://github.com/weihubeats/Miyo/blob/main/README.zh-CN.md">
-        <div class="os">📙</div><h3>README (中文)</h3><p>功能 / 下载 / 构建</p>
-      </a>
-      <a class="dl-card" href="./docs/en/agent/">
-        <div class="os">🤖</div><h3>Agent Integration</h3><p>MCP / HTTP control plane</p>
-      </a>
-      <a class="dl-card" href="./docs/en/migration/">
-        <div class="os">🚚</div><h3>Migration Guide</h3><p>Move from Apifox / Postman</p>
-      </a>
-      <a class="dl-card" href="./docs/en/cli/">
-        <div class="os">💻</div><h3>CLI Test Runner</h3><p>Run API collections headlessly in CI with JUnit reports</p>
-      </a>
-      <a class="dl-card" href="./docs/en/plugins/">
-        <div class="os">🧩</div><h3>Plugins &amp; Workbenches</h3>
-        <p>Java live debugging + Kafka + XXL-JOB: screenshots, features and install guides</p>
-      </a>
-      <a class="dl-card" href="./docs/changelog/">
-        <div class="os">📗</div><h3>Changelog</h3><p>What's new in each version</p>
-      </a>
-    </div>
-  </div>
-</section>
-
-<footer>
-  <div class="container">
-    <p><a href="https://github.com/weihubeats/Miyo">GitHub</a> · <a href="https://github.com/weihubeats/Miyo/releases">Releases</a> · <a href="./docs/en/user-guide/">User Guide</a> · <a href="./docs/en/migration/">Migration Guide</a> · <a href="./docs/en/agent/">Agent Integration</a> · <a href="./docs/en/plugins/">Plugins</a> · <a href="./docs/changelog/">Changelog</a> · <a href="https://github.com/weihubeats/Miyo/blob/main/LICENSE">Apache-2.0 License</a></p>
-    <p>Built with 🦊 &amp; Rust</p>
+    <nav class="footer-links" aria-label="Footer navigation">
+      <a href="https://github.com/weihubeats/Miyo" rel="noopener">GitHub</a>
+      <a href="https://github.com/weihubeats/Miyo/releases" rel="noopener">Releases</a>
+      <a href="./docs/">Documentation</a>
+      <a href="https://github.com/weihubeats/Miyo/blob/main/LICENSE" rel="noopener">Apache-2.0 License</a>
+      <a href="./zh/" hreflang="zh-Hans" lang="zh-CN">中文</a>
+    </nav>
   </div>
 </footer>
-
-<script src="./assets/site.js"></script>
 </body>
 </html>

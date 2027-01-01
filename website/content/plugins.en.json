@@ -1,0 +1,388 @@
+{
+  "lang": "en",
+  "meta": {
+    "assetPrefix": "../../../assets",
+    "homeHref": "../../../",
+    "docsHref": "../../../docs/",
+    "pluginsHref": "../",
+    "langLabel": "中文",
+    "indexCanonical": "https://weihubeats.github.io/Miyo/plugins/en/",
+    "indexAssetPrefix": "../../assets",
+    "indexHomeHref": "../../",
+    "indexDocsHref": "../../docs/",
+    "indexPluginsHref": "./",
+    "indexLangHref": "../",
+    "indexLangLabel": "中文"
+  },
+  "index": {
+    "eyebrow": "Plugins & developer workbenches",
+    "title": "Plugin Center",
+    "subtitle": "Discover, understand and install Miyo's built-in workbenches and independent plugins. Java debugging is built into Miyo; Kafka and XXL-JOB extend it with cross-system debugging capabilities.",
+    "searchPlaceholder": "Search plugin names, capabilities or scenarios",
+    "filters": [
+      {
+        "id": "all",
+        "label": "All"
+      },
+      {
+        "id": "builtin",
+        "label": "Built-in"
+      },
+      {
+        "id": "plugin",
+        "label": "Independent plugins"
+      }
+    ],
+    "empty": "No plugins match your search or filter.",
+    "labels": {
+      "version": "Current version",
+      "minApp": "Minimum Miyo version",
+      "platforms": "Supported platforms",
+      "install": "Install method",
+      "detail": "View details"
+    },
+    "kinds": {
+      "builtin": "Built-in workbench",
+      "plugin": "Independent plugin"
+    },
+    "install": {
+      "builtin": "Bundled with Miyo — no separate install",
+      "plugin": "Install from the plugin market or a local .miyo package"
+    }
+  },
+  "plugins": [
+    {
+      "id": "com.miyo.java-debug",
+      "slug": "java-debug",
+      "kind": "builtin",
+      "icon": "java",
+      "name": "Java debugging",
+      "tagline": "Attach to a local JVM and debug live classes, Spring Beans and methods without editing source code.",
+      "summary": "Discover local Java processes, inject the debugging Agent, browse classes and Spring Beans and invoke methods under risk grading.",
+      "positioning": "Miyo's built-in Java live method debugging workbench. No SDK, no pom.xml / build.gradle edits and no restart required: discover local JVMs and browse loaded classes, Spring Beans and methods.",
+      "scenarios": [
+        {
+          "title": "Investigate local Java issues",
+          "desc": "Inspect running classes and methods without editing source or restarting the process."
+        },
+        {
+          "title": "Verify Spring Bean behavior",
+          "desc": "Browse the Spring context and Bean list, invoke a method with parameters and inspect the result or exception."
+        },
+        {
+          "title": "Reuse in tests and agents",
+          "desc": "Save a method call as a project test case or trigger it through MCP Java tools."
+        }
+      ],
+      "features": [
+        {
+          "title": "Local JVM discovery",
+          "desc": "Scan local Java processes and cross-check the Attach Listener, showing redacted command lines, JDK version and uptime."
+        },
+        {
+          "title": "Confirmed attach",
+          "desc": "After you review and confirm the injection notice, attach the debugging Agent; it listens on loopback only with token auth."
+        },
+        {
+          "title": "Class / Bean / method browser",
+          "desc": "Browse loaded classes grouped by business code, Spring Beans and third-party dependencies, with search and filtering."
+        },
+        {
+          "title": "Method invocation",
+          "desc": "Fill in method parameters, execute the call and inspect the result, exception stack and elapsed time."
+        },
+        {
+          "title": "Risk control",
+          "desc": "Methods are risk-graded (safe / instance / destructive / blocked); dangerous calls require confirmation and respect assignability and blacklist checks."
+        },
+        {
+          "title": "Integration tests and MCP",
+          "desc": "Debug history, integration-test Java steps and MCP Java tools share the same execution pipeline."
+        }
+      ],
+      "screenshots": [
+        {
+          "src": "../../../assets/java-debug.webp",
+          "alt": "Miyo Java live debugging workbench UI",
+          "caption": "Java debugging workbench — process discovery, Attach session, class browser and method list"
+        }
+      ],
+      "examples": [
+        {
+          "title": "Invoke a Spring Bean method",
+          "steps": [
+            "Start any local Java / Spring Boot application — no dependency or JVM flag needed.",
+            "Open Miyo's Java debugging workbench and wait for the process list to refresh, or enter a PID.",
+            "Click Connect on the target process, read the injection notice and confirm.",
+            "Locate the class and method, fill in parameters and inspect the result."
+          ]
+        }
+      ],
+      "install": {
+        "label": "Built-in workbench",
+        "steps": [
+          "Java debugging ships inside Miyo — no separate download or installation.",
+          "Update Miyo to the current version and open Java debugging from the sidebar."
+        ]
+      },
+      "compatibility": {
+        "extra": "Verified on macOS 15 arm64; Windows / Linux and JDK 22+ are not verified — see the Java debugging compatibility matrix."
+      },
+      "platforms": [
+        "macOS (tested)"
+      ],
+      "security": [
+        "Attach injection requires explicit user confirmation and explains its impact in the UI.",
+        "The debugging Agent listens on loopback only and uses token authentication.",
+        "Method calls are risk-graded; dangerous methods are blocked or require explicit confirmation.",
+        "Debug history, integration tests and MCP tools share the same controlled execution pipeline."
+      ],
+      "docs": [
+        {
+          "label": "Plugins & workbenches overview",
+          "href": "../../../docs/en/plugins/"
+        },
+        {
+          "label": "Java debugging architecture & compatibility",
+          "href": "https://github.com/weihubeats/Miyo/blob/main/docs/JAVA-DEBUG.md"
+        },
+        {
+          "label": "Plugin system & permissions",
+          "href": "https://github.com/weihubeats/Miyo/blob/main/docs/PLUGIN-SYSTEM.md"
+        }
+      ]
+    },
+    {
+      "id": "com.miyo.kafka",
+      "slug": "kafka",
+      "kind": "plugin",
+      "icon": "kafka",
+      "name": "Kafka debugging",
+      "tagline": "Independent rdkafka sidecar for local Kafka cluster, Topic, produce / consume and Consumer Group troubleshooting.",
+      "summary": "Multi-cluster connections, Topic management, message produce and debug consume, read-only Consumer Groups and message search by messageId or Partition + Offset.",
+      "positioning": "An independently released and upgraded ui-sidecar plugin with a bundled rdkafka sidecar — no Java, Kafka CLI or librdkafka installation required. Built for local or test Kafka debugging and consumer lag investigation.",
+      "scenarios": [
+        {
+          "title": "Kafka cluster troubleshooting",
+          "desc": "Connect to multiple clusters locally and inspect Brokers, Topics, Partitions / ISR and health."
+        },
+        {
+          "title": "Verify produce and consume",
+          "desc": "Send messages with a real Producer and inspect payloads and offsets with an isolated debug Consumer."
+        },
+        {
+          "title": "Analyze Consumer Group lag",
+          "desc": "Read-only view of member assignment, committed offset, LEO and lag without affecting business consumers."
+        }
+      ],
+      "features": [
+        {
+          "title": "Cluster management",
+          "desc": "Multi-cluster connection CRUD, copy, set default, test and switch; PLAINTEXT / SSL / SASL support."
+        },
+        {
+          "title": "Topic management",
+          "desc": "Topic search, details, Partition / Leader / Replica / ISR, config changes, partition expansion and confirmed deletion."
+        },
+        {
+          "title": "Message produce",
+          "desc": "Key / Value / Headers editing, JSON / Text / Raw formats and real Delivery Reports with Partition / Offset."
+        },
+        {
+          "title": "Message consume",
+          "desc": "Isolated debug Group with manual partition assignment, earliest / latest / offset / time range, pause / resume and export."
+        },
+        {
+          "title": "Consumer Groups",
+          "desc": "Read-only members, committed offsets, LEO and Consumer Lag with batch loading and search."
+        },
+        {
+          "title": "Message search",
+          "desc": "Search by business messageId or Partition + Offset and infer consumer progress for each Group."
+        }
+      ],
+      "screenshots": [
+        {
+          "src": "../../../assets/kafka-overview.webp",
+          "alt": "Kafka plugin overview UI",
+          "caption": "Kafka overview — cluster health, partition status and Sidecar state"
+        },
+        {
+          "src": "../../../assets/kafka-topics.webp",
+          "alt": "Kafka Topic management UI",
+          "caption": "Topic management — partitions, replicas, ISR and configuration"
+        },
+        {
+          "src": "../../../assets/kafka-produce.webp",
+          "alt": "Kafka message producer UI",
+          "caption": "Message produce — Key / Value / Headers and delivery result"
+        },
+        {
+          "src": "../../../assets/kafka-groups.webp",
+          "alt": "Kafka Consumer Groups UI",
+          "caption": "Consumer Groups — read-only members and lag"
+        }
+      ],
+      "examples": [
+        {
+          "title": "Investigate Consumer Group lag",
+          "steps": [
+            "Select a connected Kafka cluster in the plugin header.",
+            "Open Consumer Groups and search for the target Group.",
+            "Inspect partition assignment, committed offset, LEO and lag.",
+            "If needed, search messages by Partition + Offset or messageId in Topic details."
+          ]
+        },
+        {
+          "title": "Send a test message",
+          "steps": [
+            "Open the Produce workspace and select a Topic.",
+            "Fill in Key / Value / Headers and choose JSON, Text or Raw.",
+            "Send and inspect Partition, Offset and timestamp in the Delivery Report."
+          ]
+        }
+      ],
+      "install": {
+        "label": "Independent plugin",
+        "steps": [
+          "Make sure Miyo meets the plugin's minimum version.",
+          "Install from the official plugin market inside Miyo, or download the platform-matched .miyo package from GitHub Releases.",
+          "Use Plugins → Install local plugin, confirm signature and permissions, then enable it."
+        ]
+      },
+      "compatibility": {
+        "extra": "Four platform artifacts; debug consumption uses an isolated Group and never commits offsets."
+      },
+      "security": [
+        "Connection passwords and client keys are encrypted at rest with AES-256-GCM; APIs never return plaintext.",
+        "Debug consumption uses an isolated Group with auto-commit disabled and never impacts business groups.",
+        "The plugin runs in an isolated Sidecar with handshake auth, crash restart and memory limits.",
+        "Dangerous Topic operations are locked by default; deletion requires explicit confirmation."
+      ],
+      "docs": [
+        {
+          "label": "Plugins & workbenches overview",
+          "href": "../../../docs/en/plugins/"
+        },
+        {
+          "label": "Kafka plugin full guide",
+          "href": "https://github.com/weihubeats/Miyo/blob/main/plugins/kafka/README.md"
+        },
+        {
+          "label": "Kafka plugin installation",
+          "href": "https://github.com/weihubeats/Miyo/blob/main/plugins/kafka/docs/INSTALLATION.md"
+        }
+      ]
+    },
+    {
+      "id": "com.miyo.xxl-job",
+      "slug": "xxl-job",
+      "kind": "plugin",
+      "icon": "xxl-job",
+      "name": "XXL-JOB management",
+      "tagline": "Manage XXL-JOB jobs, GLUE, Cron, executors and scheduling logs through the Admin HTTP API.",
+      "summary": "Multiple Admin instances, job management and manual trigger, GLUE workbench, Cron debugging, executor management and scheduling / execution logs.",
+      "positioning": "An independently released ui-sidecar plugin; all business data comes from the XXL-JOB Admin HTTP API and it never connects to or queries the XXL-JOB database directly.",
+      "scenarios": [
+        {
+          "title": "Daily scheduling operations",
+          "desc": "Manage jobs, executors and scheduling status across multiple Admin instances."
+        },
+        {
+          "title": "Troubleshoot failed jobs",
+          "desc": "Filter scheduling and execution logs, inspect failures and track running jobs."
+        },
+        {
+          "title": "Debug GLUE and Cron",
+          "desc": "Edit, diff and roll back GLUE source and validate Cron triggers in the Cron debugger."
+        }
+      ],
+      "features": [
+        {
+          "title": "Admin instance management",
+          "desc": "Create, edit, delete, copy, set default and test multiple instances; compatible with legacy /login and 3.2+ xxl-sso."
+        },
+        {
+          "title": "Job management",
+          "desc": "Paging, filtering, create, edit, start / stop, delete and execution log viewing."
+        },
+        {
+          "title": "Manual trigger",
+          "desc": "Trigger a job manually with specified address and parameters, and track its result."
+        },
+        {
+          "title": "GLUE workbench",
+          "desc": "CodeMirror 6 editor, pre-save diff, history parsing, version comparison and rollback."
+        },
+        {
+          "title": "Cron debugging",
+          "desc": "Quartz 6 / 7-field validation, templates, authoritative Admin results, upcoming run times and timezone handling."
+        },
+        {
+          "title": "Executor management",
+          "desc": "Distinguish auto-registered nodes from manual addresses; search, details, job checks and CRUD."
+        },
+        {
+          "title": "Scheduling and execution logs",
+          "desc": "Paging, failure filter, log details, running-job tracking, terminate / stop schedule and retrigger."
+        }
+      ],
+      "screenshots": [
+        {
+          "src": "../../../assets/xxl-job.webp",
+          "alt": "XXL-JOB management workbench UI",
+          "caption": "XXL-JOB management workbench — Admin instances, jobs and scheduling logs"
+        }
+      ],
+      "examples": [
+        {
+          "title": "Trigger a job and inspect logs",
+          "steps": [
+            "Configure and test an XXL-JOB Admin instance.",
+            "Open job management, filter the target job and trigger it manually.",
+            "Open scheduling and execution logs; track the running job if needed."
+          ]
+        },
+        {
+          "title": "Edit GLUE source and roll back",
+          "steps": [
+            "Open the GLUE workbench and choose the target job.",
+            "Edit the source, review the pre-save diff and save.",
+            "Compare history versions and roll back when needed."
+          ]
+        }
+      ],
+      "install": {
+        "label": "Independent plugin",
+        "steps": [
+          "Make sure Miyo meets the plugin's minimum version.",
+          "Install from the official plugin market inside Miyo, or download the platform-matched .miyo package and verify it with SHA256SUMS.txt.",
+          "Use Plugins → Install local plugin, then enable it."
+        ]
+      },
+      "compatibility": {
+        "extra": "Verified against Admin 2.4.2, 3.3.0 and 3.5.0; runtime behavior is adapted for 2.3.x–3.5.x differences."
+      },
+      "security": [
+        "Admin passwords are encrypted at rest with AES-256-GCM; APIs only report whether a password is configured.",
+        "Cookies stay in Sidecar memory and are released on exit; TLS verification is enabled by default.",
+        "The plugin does not request network or database permissions; network access happens only in the Sidecar process.",
+        "High-risk actions such as production job control, triggers, deletion and GLUE rollback require confirmation or show warnings."
+      ],
+      "docs": [
+        {
+          "label": "Plugins & workbenches overview",
+          "href": "../../../docs/en/plugins/"
+        },
+        {
+          "label": "XXL-JOB plugin full guide",
+          "href": "https://github.com/weihubeats/Miyo/blob/main/plugins/xxl-job/README.md"
+        },
+        {
+          "label": "XXL-JOB security notes",
+          "href": "https://github.com/weihubeats/Miyo/blob/main/plugins/xxl-job/docs/SECURITY.md"
+        }
+      ]
+    }
+  ]
+}

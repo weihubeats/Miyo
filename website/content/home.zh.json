@@ -1,0 +1,304 @@
+{
+  "lang": "zh",
+  "meta": {
+    "title": "Miyo — 本地优先的开发者综合调试工作台",
+    "description": "Miyo 是本地优先的开发者综合调试工作台：从 API 调试、自动化测试到业务流程编排、Mock、AI 与跨系统调试。",
+    "canonical": "https://weihubeats.github.io/Miyo/zh/",
+    "assetPrefix": "../assets",
+    "homeHref": "../",
+    "docsHref": "./docs/",
+    "pluginsHref": "../plugins/",
+    "langHref": "../",
+    "langLabel": "English",
+    "alternates": [
+      {
+        "hreflang": "en",
+        "href": "https://weihubeats.github.io/Miyo/"
+      },
+      {
+        "hreflang": "zh-Hans",
+        "href": "https://weihubeats.github.io/Miyo/zh/"
+      },
+      {
+        "hreflang": "x-default",
+        "href": "https://weihubeats.github.io/Miyo/"
+      }
+    ],
+    "locale": "zh_CN",
+    "ogImageAlt": "Miyo — 开发者综合调试工作台",
+    "featureList": [
+      "API 调试：HTTP / GraphQL / gRPC / WebSocket / SSE",
+      "自动化测试：测试用例、断言、变量提取与压测",
+      "业务流程编排与测试套件",
+      "本地 Mock Server 与实时调试",
+      "AI 测试工作区与 Agent / MCP 集成",
+      "Java 实时调试与 Kafka / XXL-JOB 插件工作台",
+      "本地优先、无需账号、Apache-2.0"
+    ]
+  },
+  "hero": {
+    "eyebrow": "本地优先 · 无需账号 · Apache-2.0",
+    "title": "开发者综合调试工作台",
+    "subtitle": "从 API 调试、自动化测试到业务流程编排与跨系统调试，一个本地优先的开发者工作台。",
+    "values": [
+      "本地优先",
+      "开发者工作流",
+      "可扩展插件生态"
+    ],
+    "image": "../assets/home.webp",
+    "imageAlt": "Miyo 当前版本工作区首页截图",
+    "primaryCta": {
+      "label": "下载 Miyo",
+      "href": "#download"
+    },
+    "docsCta": {
+      "label": "查看使用文档",
+      "href": "./docs/"
+    },
+    "sourceCta": {
+      "label": "GitHub 源码",
+      "href": "https://github.com/weihubeats/Miyo"
+    },
+    "metaLine": "Rust + Tauri 2 · Windows / macOS / Linux · Apache-2.0"
+  },
+  "workflow": {
+    "title": "从单接口调试到业务流程验证",
+    "subtitle": "Miyo 把接口、测试资产、业务编排与执行分析串成一条连续的工作流。",
+    "steps": [
+      {
+        "title": "API 调试",
+        "desc": "发送请求、检查响应与错误，覆盖多种协议。"
+      },
+      {
+        "title": "环境变量与请求管理",
+        "desc": "统一管理环境、变量、认证与接口资产。"
+      },
+      {
+        "title": "测试用例与断言",
+        "desc": "把接口行为沉淀为可重复执行的测试用例。"
+      },
+      {
+        "title": "多接口业务流程编排",
+        "desc": "跨接口串联步骤，传递链路变量并逐步断言。"
+      },
+      {
+        "title": "测试套件与批量执行",
+        "desc": "编组场景，串行 / 并发运行并支持失败重跑。"
+      },
+      {
+        "title": "失败分析 / CI / AI 辅助",
+        "desc": "查看报告与失败原因，接入 CI 与 AI / Agent 协助定位。"
+      }
+    ]
+  },
+  "capabilities": {
+    "title": "核心能力",
+    "subtitle": "六大能力，覆盖从单接口验证到跨系统调试的完整闭环。",
+    "items": [
+      {
+        "title": "API 调试",
+        "summary": "调试 HTTP、GraphQL、gRPC、WebSocket 与 SSE 请求，覆盖参数、认证、请求体与实时帧。",
+        "image": "../assets/api-home.webp",
+        "imageAlt": "Miyo API 调试工作区截图",
+        "link": "../docs/api-debugging/",
+        "linkLabel": "查看 API 调试文档"
+      },
+      {
+        "title": "自动化测试",
+        "summary": "用测试用例、断言、变量提取与压测验证接口行为，并输出可读报告。",
+        "image": "../assets/test-suites.webp",
+        "imageAlt": "Miyo 测试执行界面截图",
+        "link": "../docs/api-automated-testing/",
+        "linkLabel": "查看自动化测试文档"
+      },
+      {
+        "title": "业务流程测试",
+        "summary": "通过场景编排、测试套件与批量执行验证跨接口业务流程。",
+        "image": "../assets/integration.webp",
+        "imageAlt": "Miyo 集成测试场景编排界面截图",
+        "link": "../docs/integration-testing/",
+        "linkLabel": "查看业务流程测试文档"
+      },
+      {
+        "title": "Mock 与实时调试",
+        "summary": "本地 Mock Server 与 WebSocket / SSE 调试，前后端解耦，实时消息可追踪。",
+        "image": "../assets/realtime.webp",
+        "imageAlt": "Miyo 实时调试界面截图",
+        "link": "../docs/mock-realtime/",
+        "linkLabel": "查看 Mock 与实时调试文档"
+      },
+      {
+        "title": "AI 开发者工作流（Beta）",
+        "summary": "AI 测试工作区、Agent 控制面与 MCP 集成，让 AI 参与用例生成、失败分析与调试。",
+        "image": "../assets/ai-test.webp",
+        "imageAlt": "Miyo AI 自动化测试工作区截图",
+        "link": "../docs/ai-test-workspace/",
+        "linkLabel": "查看 AI 工作流文档"
+      },
+      {
+        "title": "跨系统调试",
+        "summary": "内置 Java 实时调试工作台，并通过 Kafka 与 XXL-JOB 插件连接消息和调度系统。",
+        "image": "../assets/java-debug.webp",
+        "imageAlt": "Miyo Java 实时调试工作台截图",
+        "link": "../plugins/",
+        "linkLabel": "查看插件与工作台"
+      }
+    ]
+  },
+  "why": {
+    "title": "为什么选择 Miyo",
+    "subtitle": "面向开发者日常工作流的基础选择。",
+    "items": [
+      {
+        "title": "本地优先",
+        "desc": "核心调试、测试与 Mock 都在本机运行，不依赖 Miyo 云端。"
+      },
+      {
+        "title": "数据由你掌控",
+        "desc": "项目与接口数据保存在本地 SQLite，敏感值加密存储。"
+      },
+      {
+        "title": "无需账号",
+        "desc": "安装后即可使用，不要求注册或登录。"
+      },
+      {
+        "title": "Rust + Tauri 2",
+        "desc": "基于系统 WebView 构建，保持轻量安装与快速启动。"
+      },
+      {
+        "title": "插件系统",
+        "desc": "通过签名插件扩展 Kafka、XXL-JOB 等跨系统工作台。"
+      },
+      {
+        "title": "Apache-2.0",
+        "desc": "开源许可，可审计、可扩展，也可用于内部团队流程。"
+      }
+    ]
+  },
+  "plugins": {
+    "title": "插件生态",
+    "subtitle": "Java 调试内置于 Miyo；Kafka 与 XXL-JOB 作为独立插件发布与升级。",
+    "items": [
+      {
+        "name": "Java 调试",
+        "status": "内置工作台",
+        "scenario": "无需修改源码，Attach 本机 JVM，浏览类 / Spring Bean 并受控调用方法。",
+        "abilities": [
+          "本地进程发现",
+          "类 / Bean / 方法浏览",
+          "风险分级与受控反射调用"
+        ],
+        "link": "../plugins/java-debug/",
+        "linkLabel": "查看 Java 调试文档"
+      },
+      {
+        "name": "Kafka 调试",
+        "status": "独立插件",
+        "scenario": "在本地调试 Kafka 集群、Topic、消息生产消费与 Consumer Group。",
+        "abilities": [
+          "Topic / Brokers / Consumer Groups",
+          "消息生产与调试消费",
+          "按 messageId 或 Partition + Offset 检索"
+        ],
+        "link": "../plugins/kafka/",
+        "linkLabel": "查看 Kafka 插件文档"
+      },
+      {
+        "name": "XXL-JOB 管理",
+        "status": "独立插件",
+        "scenario": "通过 Admin HTTP API 管理 XXL-JOB 任务、GLUE、Cron 与调度日志。",
+        "abilities": [
+          "多 Admin 实例",
+          "GLUE 工作台与 Cron 调试",
+          "执行器与调度日志"
+        ],
+        "link": "../plugins/xxl-job/",
+        "linkLabel": "查看 XXL-JOB 文档"
+      }
+    ]
+  },
+  "gallery": {
+    "title": "产品截图",
+    "subtitle": "当前版本真实界面，点击图片可放大查看。",
+    "items": [
+      {
+        "src": "../assets/home.webp",
+        "alt": "Miyo 工作区首页",
+        "caption": "工作区首页 — 项目与工作台入口"
+      },
+      {
+        "src": "../assets/integration.webp",
+        "alt": "Miyo 集成测试场景编辑",
+        "caption": "业务流程 — 多步骤场景与链路变量"
+      },
+      {
+        "src": "../assets/test-suites.webp",
+        "alt": "Miyo 测试套件与批量执行",
+        "caption": "测试套件 — 批量执行与批次报告"
+      },
+      {
+        "src": "../assets/ai-test.webp",
+        "alt": "Miyo AI 测试工作区",
+        "caption": "AI 测试工作区 — 工具调用与审批"
+      },
+      {
+        "src": "../assets/realtime.webp",
+        "alt": "Miyo 实时调试",
+        "caption": "实时调试 — WebSocket / SSE 帧日志"
+      },
+      {
+        "src": "../assets/kafka-overview.webp",
+        "alt": "Miyo Kafka 插件概览",
+        "caption": "Kafka 插件 — 集群与 Topic 概览"
+      }
+    ]
+  },
+  "download": {
+    "title": "下载 Miyo",
+    "subtitle": "从 GitHub Releases 获取最新版本，应用内支持检查更新。",
+    "platforms": [
+      {
+        "os": "Windows",
+        "detail": "x64-setup.exe（NSIS）"
+      },
+      {
+        "os": "macOS",
+        "detail": "aarch64 / x64 dmg"
+      },
+      {
+        "os": "Linux",
+        "detail": ".deb / .rpm / .AppImage"
+      }
+    ],
+    "note": "macOS 提示「已损坏」？执行 xattr -cr /Applications/Miyo.app 后右键打开。"
+  },
+  "faq": {
+    "title": "常见问题",
+    "items": [
+      {
+        "q": "是否需要注册？",
+        "a": "不需要。Miyo 以本地优先为设计原则，安装后即可使用，不要求创建账号。"
+      },
+      {
+        "q": "是否必须联网？",
+        "a": "核心调试、Mock 与本地测试不依赖 Miyo 云端；只有访问目标服务、使用外部 AI 模型或在线安装插件时才需要网络。"
+      },
+      {
+        "q": "支持哪些系统？",
+        "a": "Windows、macOS 与 Linux，安装包从 GitHub Releases 获取。"
+      },
+      {
+        "q": "如何安装？",
+        "a": "在下载区选择对应系统安装包。macOS 未公证构建如提示已损坏，执行 xattr -cr /Applications/Miyo.app 后右键打开。"
+      },
+      {
+        "q": "数据存在哪里？",
+        "a": "数据保存在本机 SQLite 数据库（默认 Miyo 数据目录，可用 MIYO_DATA_DIR 配置）；敏感环境变量使用 AES-256-GCM 加密。"
+      },
+      {
+        "q": "如何安装插件？",
+        "a": "在 Miyo 插件中心从官方市场安装，或下载对应平台的 .miyo 包后通过「插件 → 安装本地插件」安装。"
+      }
+    ]
+  }
+}
