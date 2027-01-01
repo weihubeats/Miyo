@@ -6,6 +6,8 @@ Miyo 内置 **Java 方法实时调试**（`com.miyo.java-debug`），并通过�
 
 > 以下截图使用示例数据展示界面布局，均为真实插件界面渲染；连接信息、Topic 与消息内容为虚构样例。
 
+![插件中心 · 官方签名市场](imags/plugins.png)
+
 ## Java 方法实时调试（Attach 2.0）
 
 **定位**：不修改目标应用源码、不引入 SDK、不改 `pom.xml` / `build.gradle`、不重启进程，即可发现本机 JVM、动态注入调试 Agent，浏览已加载类 / Spring Bean / 方法并受控反射调用。

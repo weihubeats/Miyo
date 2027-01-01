@@ -1008,6 +1008,8 @@
 }
 
 [data-style='soft'] {
+  /* 风格档统一给圆角整体 +2px（设计系统 §3.0；此前只写了文档未落到 CSS） */
+  --radius-shift: 2px;
   --card-bg: color-mix(in srgb, var(--bg-card) 94%, var(--accent));
   --card-border: color-mix(in srgb, var(--border) 60%, transparent);
   --card-shadow: var(--shadow);
