@@ -1,4 +1,4 @@
-import { expect, type Page } from '@playwright/test'
+import { expect, type Page, type TestInfo } from '@playwright/test'
 
 export async function resetApp(page: Page): Promise<void> {
   await page.goto('/projects')
@@ -27,4 +27,53 @@ export async function createProjectUI(page: Page, name: string): Promise<void> {
 
 export async function waitForApp(page: Page): Promise<void> {
   await expect(page.locator('body')).toContainText(/Miyo/)
+}
+
+/**
+ * 采集页面 console 错误与未捕获异常，失败时附到 Playwright 报告。
+ * 用法：`const diag = collectDiagnostics(page)` → `afterEach` 或 `finally` 里
+ * `await diag.attach(testInfo)`。非失败用例不产生噪音。
+ */
+export function collectDiagnostics(page: Page): {
+  errors: string[]
+  attach: (testInfo: TestInfo) => Promise<void>
+} {
+  const errors: string[] = []
+  page.on('pageerror', (err) => errors.push(`[pageerror] ${err.message}`))
+  page.on('console', (msg) => {
+    if (msg.type() === 'error') errors.push(`[console.error] ${msg.text()}`)
+  })
+  return {
+    errors,
+    async attach(testInfo) {
+      if (errors.length === 0) return
+      await testInfo.attach('browser-console-errors', {
+        body: errors.join('\n'),
+        contentType: 'text/plain',
+      })
+    },
+  }
+}
+
+/** 预置 @tauri-apps/plugin-dialog open() 的返回值（本地包安装 / 导入流程）。 */
+export async function setDialogPick(page: Page, path: string | null): Promise<void> {
+  await page.evaluate((p) => {
+    ;(window as unknown as { __MIYO_E2E__: { dialogPick?: string | null } }).__MIYO_E2E__.dialogPick = p
+  }, path)
+}
+
+/** 读取内存 Mock 后端状态（测试断言真实数据流，不做 UI 文本猜测）。 */
+export async function getState<T = any>(page: Page): Promise<T> {
+  return page.evaluate(() => {
+    const e = (window as unknown as { __MIYO_E2E__: any }).__MIYO_E2E__
+    return JSON.parse(JSON.stringify(e.state))
+  })
+}
+
+/** 读取 IPC 调用记录（验证命令确实经过同一数据流）。 */
+export async function getCalls(page: Page): Promise<string[]> {
+  return page.evaluate(() => {
+    const e = (window as unknown as { __MIYO_E2E__: any }).__MIYO_E2E__
+    return [...e.calls]
+  })
 }
