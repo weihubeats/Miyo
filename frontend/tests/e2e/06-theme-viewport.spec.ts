@@ -49,4 +49,54 @@ test.describe('第七组：主题与尺寸', () => {
       expect(overflow, `workspace ${theme}`).toBeLessThanOrEqual(1)
     }
   })
+
+  test('集成测试 / AI 测试 / 插件中心在深色浅色与窄窗口下不横向溢出', async ({ page }) => {
+    await seedApp(page, (e) => {
+      const p = e.makeProject('多页面项目', 'pm')
+      const env = e.makeEnvironment('pm', '测试环境', 'https://api.example.test')
+      const ep = e.makeEndpoint('pm', '查询用户', '/users', 'GET')
+      const sc = {
+        id: 'sc-m',
+        project_id: 'pm',
+        name: '响应式场景',
+        description: '',
+        category: '',
+        folder_id: null,
+        sort_order: 0,
+        steps: [{ endpoint_id: ep.id, enabled: true, extract: [], assertions: [] }],
+        created_at: new Date().toISOString(),
+        updated_at: new Date().toISOString(),
+      }
+      e.seed({
+        projects: [p],
+        environments: [env],
+        endpoints: [ep],
+        scenarios: [sc],
+        activeProjectId: 'pm',
+        activeEnvironmentIds: { pm: env.id },
+      })
+    })
+
+    const routes = ['/integration', '/ai-test', '/plugins', '/realtime'] as const
+    for (const theme of ['dark', 'light'] as const) {
+      await page.goto('/projects')
+      await page.evaluate((t) => {
+        localStorage.setItem(
+          'miyo.theme.config',
+          JSON.stringify({ version: 1, mode: 'manual', current: t, lastDark: 'dark', lastLight: 'light', style: 'studio', custom: null }),
+        )
+      }, theme)
+      for (const width of [1440, 1024, 800] as const) {
+        await page.setViewportSize({ width, height: 900 })
+        for (const route of routes) {
+          await page.goto(route)
+          await expect(page.locator('html')).toHaveAttribute('data-theme', theme)
+          const overflow = await page.evaluate(
+            () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
+          )
+          expect(overflow, `${route} ${theme} @${width}`).toBeLessThanOrEqual(1)
+        }
+      }
+    }
+  })
 })
