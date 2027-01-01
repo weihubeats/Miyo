@@ -184,13 +184,13 @@ function start(): void {
 }
 
 .bsd-target-label {
-  font-size: 13px;
+  font-size: var(--fs-sm);
   font-weight: 600;
   color: var(--text-1);
 }
 
 .bsd-target-env {
-  font-size: 12px;
+  font-size: var(--fs-xs);
   color: var(--text-3);
 }
 
@@ -202,13 +202,13 @@ function start(): void {
 }
 
 .bsd-label {
-  font-size: 12px;
+  font-size: var(--fs-xs);
   color: var(--text-3);
 }
 
 .bsd-tip {
   margin: 0;
-  font-size: 11px;
+  font-size: var(--fs-xxs);
   line-height: 1.5;
   color: var(--text-3);
 }
