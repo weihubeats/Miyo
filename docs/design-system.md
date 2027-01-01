@@ -233,3 +233,22 @@ token 化、装饰性 glow 清零。
 
 构建验收：`npm run build` 后 grep `dist/assets/*.css` 确认主题块/新类存在
 （dev 与构建行为可能分叉，深/浅验证必须看产物——已实证）。
+
+
+## 7. 插件 UI 一致性（iframe 沙箱）
+
+插件 UI 运行在 `sandbox="allow-scripts"` 的 opaque origin iframe 中，**不能**读取宿主
+DOM、CSS 变量或 `prefers-color-scheme`。一致性通过以下受控机制实现：
+
+- 宿主加载插件入口 HTML 时，在根 `<html>` 注入 `data-host-theme="dark|light"`
+  与 `data-host-style="studio|minimal|soft"`（`themeInjection.ts`）；
+- 主题 / 风格切换时通过 `host.theme` 事件帧实时同步 `{ mode, style }`，
+  插件只更新自己的根属性，不跨 iframe 访问宿主；
+- 插件 CSS 维护与 Miyo 对齐的基础语义 token：`--bg-app/panel/card/elevated`、
+  `--border/-strong`、`--text-1/2/3`、`--accent/-tint`、语义状态色、
+  `--radius-shift`（soft 档 +2px）、`--h-*` / `--fs-*` / `--sp-*`、禁用透明度与
+  `prefers-reduced-motion` 降级；
+- 插件可以保留自己的信息架构与业务布局，但按钮高度、输入框高度、圆角、字号
+  阶梯与主行动色必须与宿主同一套值；禁止通过样式的「视觉统一」删除业务字段。
+
+已对齐的插件：`plugins/kafka/ui`、`plugins/xxl-job/ui`。
