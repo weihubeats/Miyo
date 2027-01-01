@@ -37,6 +37,20 @@ Full measured table (cold start, memory, app shell) on the [website](https://wei
 - **Team sync** — push project snapshots to a git remote with automatic secret redaction (S3 / DB remotes planned)
 - **Import** — OpenAPI 3 / Swagger 2 / Postman v2.1 / cURL; undo delete; shortcut help; dark / light / follow-system theme
 
+## Screenshots
+
+All screenshots below are captured from the current release UI (real components and stores, sample data).
+
+![Miyo dashboard](docs/imags/home.png)
+
+![API debugging workspace](docs/imags/api-home.png)
+
+![Integration testing — scenario workflow](docs/imags/integration.png)
+
+![Test suites and batch runs](docs/imags/test-suites.png)
+
+![AI test automation workspace — side-effect approval](docs/imags/ai-test.png)
+
 ## Why Miyo?
 
 ### 🪶 10 MB, zero runtime dependencies
