@@ -28,7 +28,8 @@ interface PendingCall {
 }
 
 type HostEventHandler = (payload: unknown) => void
-type HostThemeHandler = (mode: 'dark' | 'light') => void
+type HostThemeStyle = 'studio' | 'minimal' | 'soft'
+type HostThemeHandler = (mode: 'dark' | 'light', style?: HostThemeStyle) => void
 let hostThemeHandler: HostThemeHandler | null = null
 
 /** 注册宿主深浅基调同步回调（iframe 是 opaque origin，无法自行读取宿主主题）。 */
@@ -61,8 +62,15 @@ window.addEventListener('message', (event) => {
   if (!frame || frame.v !== 1) return
   if (frame.type === 'evt') {
     if (frame.event === 'host.theme') {
-      const mode = (frame.payload as { mode?: unknown } | null)?.mode
-      if (mode === 'dark' || mode === 'light') hostThemeHandler?.(mode)
+      const payload = frame.payload as { mode?: unknown; style?: unknown } | null
+      const mode = payload?.mode
+      const style = payload?.style
+      if (mode === 'dark' || mode === 'light') {
+        hostThemeHandler?.(
+          mode,
+          style === 'studio' || style === 'minimal' || style === 'soft' ? style : undefined,
+        )
+      }
     }
     const handlers = eventHandlers.get(frame.event)
     if (!handlers) return
