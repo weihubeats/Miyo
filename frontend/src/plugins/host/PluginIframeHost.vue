@@ -22,7 +22,7 @@ import { useToast } from '@/composables/useToast'
 import { usePluginManager } from '@/plugins/manager'
 import { HostRpcBridge } from '@/plugins/host/bridge'
 import { loadPluginEntry } from '@/plugins/host/entryCache'
-import { injectHostTheme } from '@/plugins/host/themeInjection'
+import { injectHostTheme, type HostThemeStyle } from '@/plugins/host/themeInjection'
 import { rewriteInlineScripts } from '@/plugins/host/rewriteInlineScripts'
 import { RPC_VERSION, type RpcOutboundFrame } from '@/plugins/host/protocol'
 import { errorText } from '@/utils/errorText'
@@ -36,6 +36,8 @@ const themeStore = useThemeStore()
 
 /** 宿主生效深浅基调（dark | light）；插件 iframe 是 opaque origin，无法自行读取。 */
 const hostThemeMode = computed<'dark' | 'light'>(() => (themeStore.resolved === 'light' ? 'light' : 'dark'))
+/** 宿主视觉风格（studio/minimal/soft）：插件通过注入 attribute 读取同一语义。 */
+const hostThemeStyle = computed<HostThemeStyle>(() => themeStore.style)
 
 /** 宿主主题切换时通过 evt 帧实时同步给已就绪的插件 iframe。 */
 function pushHostTheme(): void {
@@ -45,11 +47,11 @@ function pushHostTheme(): void {
     v: RPC_VERSION,
     type: 'evt',
     event: 'host.theme',
-    payload: { mode: hostThemeMode.value },
+    payload: { mode: hostThemeMode.value, style: hostThemeStyle.value },
   }
   target.postMessage(frame, '*')
 }
-watch(hostThemeMode, () => pushHostTheme())
+watch([hostThemeMode, hostThemeStyle], () => pushHostTheme())
 
 const pluginId = computed(() => (route.meta?.pluginId as string | undefined) ?? null)
 const entry = computed(() => (pluginId.value ? manager.entries.get(pluginId.value) : undefined))
@@ -131,7 +133,7 @@ async function loadPlugin(): Promise<void> {
     // data: 外链：Blob 文档继承宿主 CSP（script-src 'self' data:，无 'unsafe-inline'），
     // 内联脚本会被拦截导致白屏（正式版远程安装必现，见 issue / 单测）。
     // 两步都只作用于本次 Blob 内容，不污染 entryCache 里的原文。
-    const prepared = rewriteInlineScripts(injectHostTheme(html, hostThemeMode.value))
+    const prepared = rewriteInlineScripts(injectHostTheme(html, hostThemeMode.value, hostThemeStyle.value))
     htmlUrl.value = URL.createObjectURL(new Blob([prepared], { type: 'text/html' }))
     loadState.value = 'ready'
   } catch (e) {
