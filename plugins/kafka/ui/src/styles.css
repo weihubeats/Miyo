@@ -7,13 +7,18 @@
 :root {
   --bg-app: #101014;
   --bg-panel: #16161c;
-  --bg-card: var(--bg-panel);
+  --bg-card: #1f1f28;
+  --bg-elevated: #2a2a35;
+  --bg-code: #1a1a23;
   --bg-hover: rgba(255, 255, 255, 0.06);
+  --bg-active: rgba(255, 255, 255, 0.1);
   --border: #34343f;
   --border-strong: #474755;
+  --border-editor: rgba(255, 255, 255, 0.1);
   --text-1: #e9eaf4;
   --text-2: #a9abc2;
   --text-3: #8a8ea6;
+  --text-on-accent: #ffffff;
   --accent: #9a97f6;
   --accent-tint: rgba(154, 151, 246, 0.17);
   --shadow-menu: 0 16px 44px rgba(0, 0, 0, 0.42);
@@ -24,17 +29,38 @@
   --warning: #f59e0b;
   --danger-border: rgba(239, 68, 68, 0.35);
   --danger-tint: rgba(239, 68, 68, 0.12);
-  --radius-sm: 4px;
-  --radius: 6px;
-  --radius-md: 8px;
-  --radius-lg: 10px;
+  --radius-shift: 0px;
+  --radius-sm: calc(4px + var(--radius-shift));
+  --radius: calc(6px + var(--radius-shift));
+  --radius-md: calc(8px + var(--radius-shift));
+  --radius-lg: calc(10px + var(--radius-shift));
   --radius-pill: 999px;
-  --font-mono: ui-monospace, SFMono-Regular, Menlo, Consolas, 'Liberation Mono', monospace;
-  color-scheme: dark;
-  font-family:
-    -apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Hiragino Sans GB',
+  --h-xs: 24px;
+  --h-sm: 28px;
+  --h-md: 32px;
+  --h-lg: 36px;
+  --fs-2xxs: 10px;
+  --fs-xxs: 11px;
+  --fs-xs: 12px;
+  --fs-sm: 13px;
+  --fs-md: 14px;
+  --fs-lg: 16px;
+  --fs-xl: 20px;
+  --sp-1: 4px;
+  --sp-2: 8px;
+  --sp-3: 12px;
+  --sp-4: 16px;
+  --sp-5: 20px;
+  --sp-6: 24px;
+  --opacity-disabled: 0.4;
+  --font-ui:
+    'IBM Plex Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC',
     'Microsoft YaHei', sans-serif;
-  font-size: 14px;
+  --font-mono: 'JetBrains Mono', 'SF Mono', 'Cascadia Code', Consolas, ui-monospace, monospace,
+    'PingFang SC', 'Microsoft YaHei', sans-serif;
+  color-scheme: dark;
+  font-family: var(--font-ui);
+  font-size: var(--fs-md);
   line-height: 1.5;
   -webkit-font-smoothing: antialiased;
   text-rendering: optimizeLegibility;
@@ -44,22 +70,27 @@
   :root:not([data-theme='dark']) {
     --bg-app: #f3f4f9;
     --bg-panel: #ffffff;
+    --bg-card: #ffffff;
+    --bg-elevated: #ffffff;
+    --bg-code: #f6f7fb;
     --bg-hover: rgba(0, 0, 0, 0.045);
+    --bg-active: rgba(0, 0, 0, 0.085);
     --border: #e2e4ee;
     --border-strong: #cbd0de;
-    --text-1: #1f2233;
-    --text-2: #5d6178;
-    --text-3: #7e8299;
-    --accent: #5b57d1;
-    --accent-tint: rgba(91, 87, 209, 0.11);
+    --border-editor: rgba(0, 0, 0, 0.1);
+    --text-1: #1f2027;
+    --text-2: #4d5468;
+    --text-3: #6a7186;
+    --accent: #6757ea;
+    --accent-tint: rgba(103, 87, 234, 0.12);
     --shadow-menu: 0 16px 44px rgba(28, 32, 60, 0.18);
     --danger: #dc2626;
     --danger-fg: #b42323;
-    --success: #16a34a;
+    --success: #15803d;
     --success-fg: #15803d;
-    --warning: #d97706;
+    --warning: #b45309;
     --danger-border: rgba(220, 38, 38, 0.3);
-    --danger-tint: rgba(220, 38, 38, 0.08);
+    --danger-tint: rgba(185, 28, 28, 0.08);
     color-scheme: light;
   }
 }
@@ -68,22 +99,31 @@
   --shadow-menu: 0 16px 44px rgba(28, 32, 60, 0.18);
   --bg-app: #f3f4f9;
   --bg-panel: #ffffff;
+  --bg-card: #ffffff;
+  --bg-elevated: #ffffff;
+  --bg-code: #f6f7fb;
   --bg-hover: rgba(0, 0, 0, 0.045);
+  --bg-active: rgba(0, 0, 0, 0.085);
   --border: #e2e4ee;
   --border-strong: #cbd0de;
-  --text-1: #1f2233;
-  --text-2: #5d6178;
-  --text-3: #7e8299;
-  --accent: #5b57d1;
-  --accent-tint: rgba(91, 87, 209, 0.11);
+  --border-editor: rgba(0, 0, 0, 0.1);
+  --text-1: #1f2027;
+  --text-2: #4d5468;
+  --text-3: #6a7186;
+  --accent: #6757ea;
+  --accent-tint: rgba(103, 87, 234, 0.12);
   --danger: #dc2626;
   --danger-fg: #b42323;
-  --success: #16a34a;
+  --success: #15803d;
   --success-fg: #15803d;
-  --warning: #d97706;
+  --warning: #b45309;
   --danger-border: rgba(220, 38, 38, 0.3);
-  --danger-tint: rgba(220, 38, 38, 0.08);
+  --danger-tint: rgba(185, 28, 28, 0.08);
   color-scheme: light;
+}
+
+html[data-host-style='soft'] {
+  --radius-shift: 2px;
 }
 
 * {
@@ -126,13 +166,20 @@ code {
   align-items: center;
   justify-content: center;
   gap: 6px;
-  padding: 7px 14px;
+  height: var(--h-md);
+  padding: 0 14px;
   border: 1px solid var(--border-strong);
-  border-radius: var(--radius-md);
+  border-radius: var(--radius);
   color: var(--text-1);
   background: var(--bg-panel);
-  font-size: 12.5px;
+  font-family: inherit;
+  font-size: var(--fs-sm);
   cursor: pointer;
+  transition:
+    background 140ms ease-out,
+    border-color 140ms ease-out,
+    color 140ms ease-out,
+    opacity 140ms ease-out;
 }
 
 .btn:hover:not(:disabled) {
@@ -141,8 +188,8 @@ code {
 }
 
 .btn.primary {
-  border-color: color-mix(in srgb, var(--accent) 55%, transparent);
-  color: #ffffff;
+  border-color: transparent;
+  color: var(--text-on-accent);
   background: var(--accent);
 }
 
@@ -162,13 +209,14 @@ code {
 }
 
 .btn:disabled {
-  opacity: 0.48;
+  opacity: var(--opacity-disabled);
   cursor: not-allowed;
 }
 
 .btn.small {
-  padding: 4px 9px;
-  font-size: 11.5px;
+  height: var(--h-sm);
+  padding: 0 9px;
+  font-size: var(--fs-xs);
 }
 
 .btn.ghost {
@@ -204,8 +252,8 @@ code {
   align-items: center;
   justify-content: center;
   flex: 0 0 auto;
-  width: 24px;
-  height: 24px;
+  width: var(--h-xs);
+  height: var(--h-xs);
   padding: 0;
   border: 1px solid transparent;
   border-radius: var(--radius-sm);
@@ -499,7 +547,7 @@ code {
   gap: 4px;
   min-width: 0;
   color: var(--text-2);
-  font-size: 12px;
+  font-size: var(--fs-xs);
 }
 
 .field > span {
@@ -509,20 +557,20 @@ code {
 
 .field small {
   color: var(--text-3);
-  font-size: 11px;
+  font-size: var(--fs-xxs);
   line-height: 1.45;
 }
 
 .input {
   width: 100%;
-  min-height: 32px;
+  min-height: var(--h-md);
   padding: 6px 8px;
   border: 1px solid var(--border-strong);
   border-radius: var(--radius-md);
   color: var(--text-1);
   background: var(--bg-app);
   font: inherit;
-  font-size: 12.5px;
+  font-size: var(--fs-sm);
 }
 
 .input:focus {
@@ -532,13 +580,13 @@ code {
 }
 
 .input:disabled {
-  opacity: 0.62;
+  opacity: var(--opacity-disabled);
 }
 
 .textarea {
   resize: vertical;
   font-family: var(--font-mono);
-  font-size: 11.5px;
+  font-size: var(--fs-xs);
   line-height: 1.45;
 }
 
@@ -562,7 +610,7 @@ code {
   border-radius: var(--radius-md);
   color: var(--danger-fg);
   background: var(--danger-tint);
-  font-size: 12px;
+  font-size: var(--fs-xs);
   line-height: 1.5;
   overflow-wrap: anywhere;
 }
@@ -590,7 +638,7 @@ code {
 .state-panel h3 {
   margin: 0;
   color: var(--text-1);
-  font-size: 14px;
+  font-size: var(--fs-md);
   font-weight: 650;
 }
 
@@ -598,7 +646,7 @@ code {
   max-width: 540px;
   margin: 0;
   color: var(--text-2);
-  font-size: 12.5px;
+  font-size: var(--fs-sm);
   line-height: 1.65;
   overflow-wrap: anywhere;
 }
@@ -640,15 +688,15 @@ code {
   justify-content: space-between;
   gap: 8px;
   width: 100%;
-  height: 34px;
-  min-height: 34px;
+  height: var(--h-lg);
+  min-height: var(--h-lg);
   padding: 0 10px;
   border: 1px solid var(--border-strong);
   border-radius: var(--radius-md);
   background: var(--bg-panel);
   color: var(--text-1);
   font: inherit;
-  font-size: 13px;
+  font-size: var(--fs-sm);
   text-align: left;
   cursor: pointer;
   transition: border-color 0.15s ease, background 0.15s ease, box-shadow 0.15s ease;
@@ -695,11 +743,11 @@ code {
 }
 
 .app-select--compact .app-select__trigger {
-  height: 30px;
-  min-height: 30px;
+  height: var(--h-sm);
+  min-height: var(--h-sm);
   min-width: 70px;
   padding: 0 8px;
-  font-size: 12px;
+  font-size: var(--fs-xs);
 }
 
 .app-select-menu {
@@ -712,7 +760,7 @@ code {
   overflow-y: auto;
   border: 1px solid var(--border-strong);
   border-radius: var(--radius-lg);
-  background: var(--bg-panel);
+  background: var(--bg-elevated);
   color: var(--text-1);
   box-shadow: var(--shadow-menu);
   overscroll-behavior: contain;
@@ -731,7 +779,7 @@ code {
   background: transparent;
   color: var(--text-1);
   font: inherit;
-  font-size: 13px;
+  font-size: var(--fs-sm);
   text-align: left;
   cursor: pointer;
 }
@@ -746,7 +794,7 @@ code {
 }
 
 .app-select-option--disabled {
-  opacity: 0.4;
+  opacity: var(--opacity-disabled);
   cursor: not-allowed;
 }
 

@@ -298,7 +298,9 @@ export const useTestSuitesStore = defineStore('testSuites', () => {
   async function pauseBatch(): Promise<boolean> {
     const batchId = activeBatchId.value
     if (!batchId) return false
-    return api.pauseTestBatch(batchId)
+    const ok = await api.pauseTestBatch(batchId)
+    if (ok) await loadBatch(batchId).catch(() => {})
+    return ok
   }
 
   /** 取消整批（在途协作式取消，未开始项标记 cancelled）。 */

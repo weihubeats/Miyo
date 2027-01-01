@@ -20,7 +20,6 @@ import { useLocaleStore } from '@/stores/locale'
 import { useWorkspaceStore } from '@/stores/workspace'
 import { useIntegrationStore } from '@/domains/integration/stores/integration'
 import { useMiyoApi } from '@/composables/useMiyoApi'
-import { lazyComponent } from '@/composables/lazyComponent'
 import { useToast } from '@/composables/useToast'
 import { useTauriEvent } from '@/composables/useTauriEvent'
 import { useOverlayFullscreen } from '@/composables/useOverlayFullscreen'
@@ -29,19 +28,13 @@ import {
   type BuiltRunStep,
   type ScenarioProgressEvent,
 } from '@/domains/integration/composables/useScenarioRun'
-import { useLifecycleEditor } from '@/domains/integration/composables/useLifecycleEditor'
 import type { ValidateIssue, ValidateField } from '@/utils/scenarioValidate'
 import { computeFlowGraph, requiredVarsFrom as requiredVarsFromFlow, toFlowSteps } from '@/utils/scenarioFlow'
 import { applyPolicy, detectPolicy, OVERRIDE_POLICIES, type OverridePolicy } from '@/utils/overridePolicy'
 import { applyStepOverrides, applyUrlOverride } from '@/utils/stepOverrides'
-import { envColorClass, mergedVariableMap } from '@/utils/environment'
+import { envColorClass } from '@/utils/environment'
 import { applyPathVars } from '@/utils/pathVariables'
 import { formatDateTime } from '@/utils/dateTime'
-import { generateScenarioScript, type ScriptAuth, type ScriptStep } from '@/utils/scenarioScript'
-import { EXPORT_PLACEHOLDER, isSensitiveKeyName, redactJsonText, redactUrlQuery } from '@/utils/exportRedact'
-import { exportRedactSensitive } from '@/utils/exportPrefs'
-import { parseScenarioScript, ScriptParseError } from '@/utils/scenarioScriptParse'
-import { copyText } from '@/utils/clipboard'
 import CustomSelect from '@/components/ui/CustomSelect.vue'
 import Icon from '@/components/ui/Icon.vue'
 import IconButton from '@/components/ui/IconButton.vue'
@@ -54,12 +47,15 @@ import type { NavCrumb } from '@/domains/integration/components/integration/Inte
 import ScenarioStepCard from '@/domains/integration/components/integration/ScenarioStepCard.vue'
 import ScenarioPreflight from '@/domains/integration/components/integration/ScenarioPreflight.vue'
 import { folderPath } from '@/domains/integration/utils/folderTree'
-const JsonCodeMirror = lazyComponent(() => import('@/components/ui/JsonCodeMirror.vue'))
 import ScenarioRunReport from '@/domains/integration/components/scenario/scenario/ScenarioRunReport.vue'
 import ScenarioVarsPanel from '@/domains/integration/components/scenario/scenario/ScenarioVarsPanel.vue'
 import ExtractList from '@/domains/test-case/components/assertion/assertion/ExtractList.vue'
 import AssertionList from '@/domains/test-case/components/assertion/assertion/AssertionList.vue'
 import StepRequestEditor from '@/domains/integration/components/integration/StepRequestEditor.vue'
+import WorkflowStepControl from '@/domains/integration/components/integration/WorkflowStepControl.vue'
+import WorkflowLifecycleEditor from '@/domains/integration/components/integration/WorkflowLifecycleEditor.vue'
+import WorkflowScriptEditor from '@/domains/integration/components/integration/WorkflowScriptEditor.vue'
+import { coerceExpected } from '@/domains/integration/utils/expectedValue'
 import RunResultView from '@/domains/integration/components/integration/RunResultView.vue'
 import RunCompareModal from '@/domains/integration/components/integration/RunCompareModal.vue'
 import RunHistoryPanel from '@/domains/integration/components/integration/RunHistoryPanel.vue'
@@ -75,6 +71,7 @@ import type {
 } from '@/types/miyoApi.d'
 import type { EditorAssertion, EditorExtract, EditorStep } from '@/domains/integration/components/integration/editorTypes'
 import { useScenarioValidation } from '@/domains/integration/composables/useScenarioValidation'
+import { useWorkflowScript } from '@/domains/integration/composables/useWorkflowScript'
 import { errorText } from '@/utils/errorText'
 
 const props = defineProps<{
@@ -593,24 +590,6 @@ async function save(): Promise<boolean> {
   }
 }
 
-// ---------- 断言期望值转型（数字 / 布尔 / 空） ----------
-function coerceExpected(raw: string): unknown {
-  const v = raw.trim()
-  if (v === '') return null
-  if (v === 'true') return true
-  if (v === 'false') return false
-  if (v.startsWith('{') || v.startsWith('[')) {
-    try {
-      return JSON.parse(v)
-    } catch {
-      /* 非法 JSON 按字符串 */
-    }
-  }
-  const n = Number(v)
-  if (v !== '' && Number.isFinite(n)) return n
-  return v
-}
-
 // ---------- 步骤增删改 ----------
 /** 添加内联步骤；可带预置控制项（条件 / 循环 / 等待：菜单「添加步骤」用）。 */
 function addInlineStep(preset?: Partial<Pick<EditorStep, 'condition' | 'loop' | 'waitMs'>>): void {
@@ -727,87 +706,6 @@ const detailTabs: TabItem[] = [
   { key: 'lifecycle', label: t('integration.lifecycleTab') },
 ]
 const detailTab = ref('request')
-
-// ---------- 执行控制（条件 / 循环 / 等待 / 并行）编辑桥 ----------
-/** 条件 op 集（与断言算子同集）。 */
-function condOpOptions(c?: StepCondition) {
-  const ops = [
-    'eq', 'neq', 'contains', 'not_contains', 'gt', 'gte', 'lt', 'lte',
-    'exists', 'not_exists', 'matches', 'not_matches', 'empty', 'not_empty',
-  ]
-  const cur = c?.op ?? 'eq'
-  return ops.map((o) => ({ value: o, label: t(`integration.assertOp.${o}`), header: o === cur ? undefined : undefined }))
-}
-/** exists/empty 族不需要期望值。 */
-function condNeedsValue(c?: StepCondition): boolean {
-  return !['exists', 'not_exists', 'empty', 'not_empty'].includes(c?.op ?? 'eq')
-}
-/** 切条件源：prevStatus 无变量名。 */
-function onCondSourceChange(c: StepCondition, source: string): void {
-  c.source = source === 'prevStatus' ? 'prevStatus' : 'var'
-  if (c.source === 'prevStatus') c.name = ''
-  else if (!c.name) c.name = ''
-}
-/** 切循环模式：count 需轮数；while 需继续条件。 */
-function onLoopModeChange(l: StepLoop, mode: string): void {
-  l.mode = mode === 'while' ? 'while' : 'count'
-  if (l.mode === 'count' && !l.count) l.count = 3
-  if (l.mode === 'while') {
-    if (!l.while_condition) l.while_condition = { source: 'var', name: '', op: 'exists', value: null }
-    if (!l.max_loops) l.max_loops = 10
-  }
-}
-/** number|null ⇄ 输入框文本桥（空串 = 清除）。 */
-function numBridge(get: () => number | null, set: (v: number | null) => void) {
-  return computed({
-    get: () => (get() == null ? '' : String(get())),
-    set: (v: string) => {
-      const n = Number.parseInt(v, 10)
-      set(Number.isFinite(n) && n > 0 ? n : null)
-    },
-  })
-}
-const condValueText = computed({
-  get: () => (selectedStep.value?.condition?.value == null ? '' : String(selectedStep.value.condition.value)),
-  set: (v: string) => {
-    const c = selectedStep.value?.condition
-    if (c) c.value = coerceExpected(v)
-  },
-})
-const loopCountText = numBridge(
-  () => selectedStep.value?.loop?.count ?? null,
-  (v) => { if (selectedStep.value?.loop) selectedStep.value.loop.count = v },
-)
-const loopMaxText = numBridge(
-  () => selectedStep.value?.loop?.max_loops ?? null,
-  (v) => { if (selectedStep.value?.loop) selectedStep.value.loop.max_loops = v },
-)
-const retryStatusText = computed({
-  get: () => (selectedStep.value?.retry?.retry_on_status ?? []).join(','),
-  set: (v: string) => {
-    if (!selectedStep.value?.retry) return
-    selectedStep.value.retry.retry_on_status = v
-      .split(/[,\s]+/)
-      .map((x) => Number.parseInt(x, 10))
-      .filter((n) => Number.isFinite(n) && n >= 100 && n <= 599)
-  },
-})
-
-const loopIntervalText = numBridge(
-  () => selectedStep.value?.loop?.interval_ms ?? null,
-  (v) => { if (selectedStep.value?.loop) selectedStep.value.loop.interval_ms = v },
-)
-const loopCondValueText = computed({
-  get: () => (selectedStep.value?.loop?.while_condition?.value == null ? '' : String(selectedStep.value.loop!.while_condition!.value)),
-  set: (v: string) => {
-    const c = selectedStep.value?.loop?.while_condition
-    if (c) c.value = coerceExpected(v)
-  },
-})
-const waitMsText = numBridge(
-  () => selectedStep.value?.waitMs ?? null,
-  (v) => { if (selectedStep.value) selectedStep.value.waitMs = v },
-)
 
 // ---------- 提取 / 断言行编辑（行编辑器抽为共享组件；增删经 update 事件回写步骤字段） ----------
 const selExtract = computed(() => selectedStep.value?.extract ?? [])
@@ -1087,33 +985,6 @@ function openEndpointMenu(anchor: HTMLElement): void {
   )
 }
 
-// ---------- 生命周期（setup / teardown）与数据集（数据驱动）编辑 ----------
-// 编辑桥抽为 useLifecycleEditor（三 Tab JSON 同步 + 数据集原地增删改 + inline 行编辑）。
-const {
-  lifecycleTab,
-  lifecycleText,
-  lifecycleError,
-  lifecycleJson,
-  applyLifecycleText,
-  dsIndex,
-  dsCurrent,
-  addDataSet,
-  removeDataSet,
-  dsName,
-  dsKind,
-  dsKindOptions,
-  setDsKind,
-  dsRows,
-  addRow,
-  removeRow,
-  rowEntries,
-  rowSetKey,
-  rowSetValue,
-  rowRemoveKey,
-  rowAddKey,
-  dsText,
-} = useLifecycleEditor({ scenario, t })
-
 const run = useScenarioRun({
   store: workspace,
   api,
@@ -1131,17 +1002,36 @@ const run = useScenarioRun({
   runVariables: () => scenario.value?.variables ?? [],
 })
 
-function addRunVar(): void {
-  const sc = scenario.value
-  if (!sc) return
-  sc.variables = [...(sc.variables ?? []), { name: '', value: '' }]
-}
+// ---------- 脚本视图数据 / 动作（独立组合式） ----------
+const {
+  generateScriptText,
+  regenerateScript,
+  applyScriptToSteps,
+  exportScript,
+  copyScript,
+} = useWorkflowScript({
+  workspace,
+  api,
+  toast,
+  t,
+  scriptDraft,
+  steps,
+  name,
+  stopOnFailure: () => run.stopOnFailure.value,
+  endpointOf,
+  stepTitle,
+  urlTemplateFor,
+  newStepKey,
+  emptyInline,
+})
 
-function removeRunVar(index: number): void {
-  const sc = scenario.value
-  if (!sc?.variables) return
-  sc.variables = sc.variables.filter((_, i) => i !== index)
-}
+const viewMode = ref<'manual' | 'script' | 'result'>('manual')
+
+watch(viewMode, (v) => {
+  if (v === 'script' && !scriptDraft.value.trim()) {
+    scriptDraft.value = generateScriptText()
+  }
+})
 
 // ---------- 写操作确认（副作用提示） ----------
 const confirmRunOpen = ref(false)
@@ -1325,7 +1215,6 @@ onMounted(() => {
 })
 
 // ---------- 脚本视图 ----------
-const viewMode = ref<'manual' | 'script' | 'result'>('manual')
 
 /** 全局导航栏中部页签：编辑 / 脚本 / 执行结果（结果页常驻，空态给运行入口）。 */
 const workbenchTabs = computed<TabItem[]>(() => [
@@ -1389,245 +1278,6 @@ async function onHistoryPanelExport(payload: { format: 'html' | 'junit_xml'; run
   }
 }
 
-/**
- * 步骤 → 脚本入参。`redact`（导出用）= 敏感值以占位符生成：
- * 真实 Token / 密码不写入导出的 .mjs（脚本会离开本机）；应用内
- * scriptDraft 保持明文（用户可见可改，随场景保存属本地资产）。
- */
-function toScriptSteps(redact = false): ScriptStep[] {
-  const redactKv = (items: { key: string; value: string }[]) =>
-    redact
-      ? items.map((kv) =>
-          isSensitiveKeyName(kv.key) && kv.value ? { ...kv, value: EXPORT_PLACEHOLDER } : kv,
-        )
-      : items
-  const redactAuth = <T extends { kind: string; token?: string; password?: string; value?: string; key?: string }>(
-    a: T | null,
-  ): T | null =>
-    redact && a
-      ? ({
-          ...a,
-          ...(a.token !== undefined && a.token ? { token: EXPORT_PLACEHOLDER } : {}),
-          ...(a.password !== undefined && a.password ? { password: EXPORT_PLACEHOLDER } : {}),
-          ...(a.value !== undefined && a.value ? { value: EXPORT_PLACEHOLDER } : {}),
-        } as T)
-      : a
-  const redactBodyRaw = (raw: string | null) => (redact && raw ? redactJsonText(raw) : raw)
-  const redactUrl = (u: string) => (redact ? redactUrlQuery(u) : u)
-
-  return steps.value.map((s) => {
-    const ep = s.kind === 'ref' ? endpointOf(s) : null
-    if (s.kind === 'inline') {
-      const body = s.inline.spec.body
-      const kind = body.mode
-      const enabledHeaders = redactKv(
-        s.inline.spec.headers.filter((h) => h.enabled).map((h) => ({ key: h.key, value: h.value })),
-      )
-      const auth = staticAuth(s.inline.spec.auth)
-      return {
-        name: stepTitle(s),
-        method: s.inline.method,
-        url: redactUrl(s.inline.url),
-        params: redactKv(
-          s.inline.spec.params.filter((p) => p.enabled).map((p) => ({ key: p.key, value: p.value })),
-        ),
-        headers: enabledHeaders,
-        auth: redactAuth(auth?.auth ?? null),
-        authUnsupported: auth?.unsupported ?? null,
-        body:
-          body.mode === 'json' || body.mode === 'text'
-            ? redactBodyRaw(body.raw)
-            : body.mode === 'graphql'
-              ? body.spec.query
-              : null,
-        bodyFields: redactKv(
-          (body.mode === 'urlencoded' || body.mode === 'multipart'
-            ? body.fields.filter((f) => f.enabled).map((f) => ({ key: f.key, value: f.value }))
-            : []) as { key: string; value: string }[],
-        ),
-        bodyFileFields:
-          body.mode === 'multipart' ? body.fields.filter((f) => f.value_type === 'file_path').map((f) => f.key) : [],
-        bodyVariables: body.mode === 'graphql' ? (redact ? redactJsonText(body.spec.variables) : body.spec.variables) : '',
-        bodyPath: body.mode === 'binary' ? body.path : '',
-        bodyKind: kind === 'none' ? 'none' : (kind as ScriptStep['bodyKind']),
-        condition: s.condition,
-        loop: s.loop,
-        waitMs: s.waitMs,
-        parallel: s.parallel,
-        extract: s.extract as ScenarioExtractRule[],
-        assertions: s.assertions as unknown as ScenarioAssertionRule[],
-      }
-    }
-    if (!ep) {
-      return {
-        name: stepTitle(s),
-        method: 'GET',
-        url: '',
-        headers: [],
-        body: null,
-        bodyKind: 'none' as const,
-        extract: s.extract as ScenarioExtractRule[],
-        assertions: s.assertions as unknown as ScenarioAssertionRule[],
-      }
-    }
-    const auth = staticAuth(ep.request.auth)
-    const body = ep.request.body
-    return {
-      name: stepTitle(s),
-      method: ep.method,
-      url: redactUrl(urlTemplateFor(ep)),
-      params: redactKv(ep.request.params.filter((p) => p.enabled).map((p) => ({ key: p.key, value: p.value }))),
-      headers: redactKv(ep.request.headers.filter((h) => h.enabled).map((h) => ({ key: h.key, value: h.value }))),
-      auth: redactAuth(auth?.auth ?? null),
-      authUnsupported: auth?.unsupported ?? null,
-      body:
-        body.mode === 'json' || body.mode === 'text'
-          ? redactBodyRaw(body.raw)
-          : body.mode === 'graphql'
-            ? body.spec.query
-            : null,
-      bodyFields: redactKv(
-        (body.mode === 'urlencoded' || body.mode === 'multipart'
-          ? body.fields.filter((f) => f.enabled).map((f) => ({ key: f.key, value: f.value }))
-          : []) as { key: string; value: string }[],
-      ),
-      bodyFileFields:
-        body.mode === 'multipart' ? body.fields.filter((f) => f.value_type === 'file_path').map((f) => f.key) : [],
-      bodyVariables:
-        body.mode === 'graphql' ? (redact ? redactJsonText(body.spec.variables) : body.spec.variables) : '',
-      bodyPath: body.mode === 'binary' ? body.path : '',
-      bodyKind: body.mode === 'none' ? 'none' : (body.mode as ScriptStep['bodyKind']),
-      condition: s.condition,
-      loop: s.loop,
-      waitMs: s.waitMs,
-      parallel: s.parallel,
-      extract: s.extract as ScenarioExtractRule[],
-      assertions: s.assertions as unknown as ScenarioAssertionRule[],
-    }
-  })
-}
-
-/** AuthSpec → 可静态映射的脚本鉴权（不可映射的给名字生成注释）。 */
-function staticAuth(auth: import('@/types/miyoApi.d').AuthSpec): {
-  auth: ScriptAuth | null
-  unsupported: string | null
-} {
-  switch (auth.type) {
-    case 'bearer':
-      return { auth: { kind: 'bearer', token: auth.token }, unsupported: null }
-    case 'basic':
-      return { auth: { kind: 'basic', username: auth.username, password: auth.password }, unsupported: null }
-    case 'apikey':
-      return auth.in === 'header'
-        ? { auth: { kind: 'apikey_header', key: auth.key, value: auth.value }, unsupported: null }
-        : { auth: { kind: 'apikey_query', key: auth.key, value: auth.value }, unsupported: null }
-    case 'oauth2':
-      return { auth: null, unsupported: 'OAuth2' }
-    case 'digest':
-      return { auth: null, unsupported: 'Digest' }
-    case 'hawk':
-      return { auth: null, unsupported: 'Hawk' }
-    case 'awsv4':
-      return { auth: null, unsupported: 'AWS SigV4' }
-    case 'hmac':
-      return { auth: null, unsupported: 'HMAC' }
-    case 'dynamic_signature':
-      return { auth: null, unsupported: 'DynamicSignature' }
-    default:
-      return { auth: null, unsupported: null }
-  }
-}
-
-const mergedVars = computed(() =>
-  mergedVariableMap({
-    globalVariables: workspace.globalVariables,
-    projectVariables: workspace.project?.variables ?? null,
-    env: workspace.environments.find((e) => e.id === workspace.activeEnvId),
-  }),
-)
-const envBaseUrlValue = computed(() => mergedVars.value['base_url'] ?? '')
-
-function generateScriptText(redact = false): string {
-  return generateScenarioScript(name.value.trim() || t('integration.newName'), toScriptSteps(redact), {
-    base: envBaseUrlValue.value,
-    stopOnFailure: run.stopOnFailure.value,
-    envDefaults: Object.fromEntries(
-      Object.entries(mergedVars.value).filter(([k]) => !k.startsWith('$')),
-    ),
-  })
-}
-
-/** 手动视图改动后切到脚本视图：重新生成（未自定义时实时跟随）。 */
-watch(viewMode, (v) => {
-  if (v === 'script' && !scriptDraft.value.trim()) {
-    scriptDraft.value = generateScriptText()
-  }
-})
-
-async function regenerateScript(): Promise<void> {
-  scriptDraft.value = generateScriptText()
-}
-
-/** 应用脚本到步骤（反向解析；内联步骤形态）。 */
-function applyScriptToSteps(): void {
-  try {
-    const parsed = parseScenarioScript(scriptDraft.value)
-    steps.value = parsed.steps.map((p) => {
-      const inlineStep = emptyInline()
-      inlineStep.method = p.method || 'GET'
-      inlineStep.url = p.url
-      inlineStep.spec.body =
-        p.bodyKind === 'json'
-          ? { mode: 'json', raw: p.body ?? '' }
-          : p.bodyKind === 'text'
-            ? { mode: 'text', raw: p.body ?? '' }
-            : p.bodyKind === 'graphql'
-              ? { mode: 'graphql', spec: { query: p.body ?? '', variables: p.bodyVariables, operation_name: '' } }
-              : p.bodyKind === 'urlencoded'
-                ? {
-                    mode: 'urlencoded',
-                    fields: p.bodyFields.map((f) => ({ key: f.key, value: f.value, enabled: true, description: '', field_type: 'string' as const, required: true, example: '' })),
-                  }
-                : { mode: 'none' }
-      inlineStep.spec.params = p.params.map((f) => ({ key: f.key, value: f.value, enabled: true, description: '', field_type: 'string' as const, required: true, example: '' }))
-      // 头无法与鉴权区分（解析器并入 headers），按普通头落盘。
-      inlineStep.spec.headers = p.headers.map((f) => ({ key: f.key, value: f.value, enabled: true, description: '', field_type: 'string' as const, required: true, example: '' }))
-      return {
-        key: newStepKey(),
-        enabled: true,
-        kind: 'inline' as const,
-        endpointId: null,
-        name: p.name,
-        inline: inlineStep,
-        extract: p.extract.map((e) => ({ name: e.name, from: e.from, path: e.path })),
-        condition: null,
-        loop: null,
-        waitMs: null,
-        parallel: false,
-        overrides: null,
-    retry: null,
-        assertions: p.assertions.map((a) => ({
-          name: a.name ?? '',
-          type: a.type ?? 'status',
-          path: a.path ?? '',
-          op: a.op ?? 'eq',
-          expected: a.expected == null ? '' : String(a.expected),
-        })),
-      }
-    })
-    scriptDraft.value = scriptDraft.value // 保留脚本
-    toast.success(t('integration.saved'))
-  } catch (err) {
-    if (err instanceof ScriptParseError) {
-      toast.error(t('importdlg.parseFail'), { message: err.message })
-    } else {
-      toast.error(t('integration.saveFail'), {
-        message: errorText(err),
-      })
-    }
-  }
-}
-
 /** 导出执行结果（Markdown / CSV / JSON；目录选择 + 写文件）。 */
 async function exportRunReport(payload: {
   format: 'md' | 'csv' | 'json'
@@ -1644,32 +1294,6 @@ async function exportRunReport(payload: {
     toast.error(t('integration.exportFail'), {
       message: errorText(err),
     })
-  }
-}
-
-async function exportScript(): Promise<void> {
-  try {
-    const dir = await openDialog({ directory: true, title: t('scenario.scriptExportTitle') })
-    if (!dir || Array.isArray(dir)) return
-    const base = (name.value.trim() || t('integration.newName')).replace(/[\\/:*?"<>|\s]+/g, '_') || 'scenario'
-    const path = await api.joinPath(dir, `${base}.mjs`)
-    // 导出用脱敏再生成（不用 scriptDraft 原文）：真实凭证不写入 .mjs，
-    // 敏感值以占位符出现，接手方按提示回填。
-    await api.writeTextFile(path, generateScriptText(exportRedactSensitive.value))
-    toast.success(t('scenario.scriptExported'), { message: path })
-  } catch (err) {
-    toast.error(t('scenario.scriptExportFail'), {
-      message: errorText(err),
-    })
-  }
-}
-
-async function copyScript(): Promise<void> {
-  try {
-    await copyText(scriptDraft.value)
-    toast.success(t('scenario.scriptCopied'))
-  } catch {
-    toast.error(t('scenario.scriptCopyFail'))
   }
 }
 
@@ -1896,38 +1520,7 @@ watch(flowCollapsed, (v) => {
   }
 })
 
-// ---------- 步骤级超时（内联写 spec.timeout_ms；引用式写 overrides.timeout_ms） ----------
-const stepTimeoutText = computed({
-  get: () => {
-    const s = selectedStep.value
-    if (!s) return ''
-    if (s.kind === 'inline') {
-      return s.inline.spec.timeout_ms == null ? '' : String(s.inline.spec.timeout_ms)
-    }
-    return s.overrides?.timeout_ms == null ? '' : String(s.overrides.timeout_ms)
-  },
-  set: (v: string) => {
-    const s = selectedStep.value
-    if (!s) return
-    const n = Number.parseInt(v, 10)
-    const val = Number.isFinite(n) && n > 0 ? n : null
-    if (s.kind === 'inline') {
-      s.inline.spec.timeout_ms = val
-    } else {
-      const ov = ensureOverrides(s)
-      if (val == null) delete ov.timeout_ms
-      else ov.timeout_ms = val
-    }
-  },
-})
-
 // ---------- 场景概览（未选中步骤时右栏展示） ----------
-const stepTimeoutHint = computed(() => {
-  const s = selectedStep.value
-  if (!s) return ''
-  if (stepTimeoutOf(s) != null) return t('integration.timeoutSetHint')
-  return t('integration.timeoutFallbackHint')
-})
 const overviewStats = computed(() => {
   const enabled = steps.value.filter((s) => s.enabled).length
   return {
@@ -1948,11 +1541,6 @@ const overviewCreatedAt = computed(() =>
 const overviewUpdatedAt = computed(() =>
   scenario.value?.updated_at ? formatDateTime(scenario.value.updated_at) : '',
 )
-/** 覆盖策略检测用到 timeout_ms 之外的字段；这里单列 timeout 覆盖标记。 */
-function stepTimeoutOf(s: EditorStep): number | null {
-  if (s.kind === 'inline') return s.inline.spec.timeout_ms ?? null
-  return s.overrides?.timeout_ms ?? null
-}
 
 </script>
 
@@ -2152,27 +1740,14 @@ function stepTimeoutOf(s: EditorStep): number | null {
     </div>
 
     <!-- ===== 脚本视图 ===== -->
-    <div v-if="viewMode === 'script'" class="wf-script">
-      <div class="wf-script-actions">
-        <button class="miyo-btn miyo-btn-sm" type="button" @click="regenerateScript">
-          <Icon name="refresh" :size="12" /> {{ t('scenario.scriptReset') }}
-        </button>
-        <button class="miyo-btn miyo-btn-sm" type="button" @click="applyScriptToSteps">
-          {{ t('scenario.syncToSteps') }}
-        </button>
-        <button class="miyo-btn miyo-btn-sm" type="button" @click="copyScript">
-          {{ t('common.copy') }}
-        </button>
-        <button class="miyo-btn miyo-btn-sm" type="button" @click="exportScript">
-          <Icon name="download" :size="12" /> {{ t('integration.exportScript') }}
-        </button>
-      </div>
-      <JsonCodeMirror
-        v-model="scriptDraft"
-        language="javascript"
-        class="wf-script-editor"
-      />
-    </div>
+    <WorkflowScriptEditor
+      v-if="viewMode === 'script'"
+      v-model:draft="scriptDraft"
+      @regenerate="regenerateScript"
+      @apply="applyScriptToSteps"
+      @copy="copyScript"
+      @export="exportScript"
+    />
 
     <!-- ===== 编排视图 ===== -->
     <div v-else-if="viewMode === 'manual'" class="wf-main">
@@ -2451,278 +2026,7 @@ function stepTimeoutOf(s: EditorStep): number | null {
               :overrides="selectedStep.kind === 'ref' ? ensureOverrides(selectedStep) : null"
               @goto-endpoint="gotoEndpoint(selectedStep)"
             />
-            <div v-show="detailTab === 'control'" class="wf-rules wf-control">
-              <!-- 执行条件 -->
-              <div class="wf-ctrl-block">
-                <div class="wf-ctrl-head">
-                  <span class="wf-ctrl-title">{{ t('integration.condTitle') }}</span>
-                  <button
-                    v-if="!selectedStep.condition"
-                    class="miyo-btn miyo-btn-sm"
-                    type="button"
-                    @click="selectedStep.condition = { source: 'var', name: '', op: 'exists', value: null }"
-                  >
-                    <Icon name="plus" :size="12" /> {{ t('integration.condAdd') }}
-                  </button>
-                  <IconButton
-                    v-else
-                    name="trash"
-                    :size="13"
-                    :title="t('common.delete')"
-                    @click="selectedStep.condition = null"
-                  />
-                </div>
-                <p class="wf-ctrl-hint">{{ t('integration.condHint') }}</p>
-                <div v-if="selectedStep.condition" class="wf-rule-row">
-                  <CustomSelect
-                    class="wf-ctrl-src"
-                    :model-value="String(selectedStep.condition.source ?? 'var')"
-                    :options="[
-                      { value: 'var', label: t('integration.condSourceVar') },
-                      { value: 'prevStatus', label: t('integration.condSourcePrevStatus') },
-                    ]"
-                    size="sm"
-                    :pop-min-width="140"
-                    @update:model-value="(v) => onCondSourceChange(selectedStep!.condition!, String(v ?? 'var'))"
-                  />
-                  <input
-                    v-if="(selectedStep.condition.source ?? 'var') === 'var'"
-                    v-model="selectedStep.condition.name"
-                    class="miyo-input wf-rule-name"
-                    type="text"
-                    spellcheck="false"
-                    :placeholder="t('integration.condNamePh')"
-                  />
-                  <CustomSelect
-                    class="wf-rule-op"
-                    :model-value="String(selectedStep.condition.op ?? 'eq')"
-                    :options="condOpOptions(selectedStep.condition)"
-                    size="sm"
-                    :pop-min-width="130"
-                    @update:model-value="(v) => (selectedStep!.condition!.op = String(v ?? 'eq'))"
-                  />
-                  <input
-                    v-if="condNeedsValue(selectedStep.condition)"
-                    v-model="condValueText"
-                    class="miyo-input wf-rule-expected"
-                    type="text"
-                    spellcheck="false"
-                    :placeholder="t('integration.assertExpectedPh')"
-                  />
-                </div>
-              </div>
-
-              <!-- 循环 -->
-              <div class="wf-ctrl-block">
-                <div class="wf-ctrl-head">
-                  <span class="wf-ctrl-title">{{ t('integration.loopTitle') }}</span>
-                  <button
-                    v-if="!selectedStep.loop"
-                    class="miyo-btn miyo-btn-sm"
-                    type="button"
-                    @click="selectedStep.loop = { mode: 'count', count: 3 }"
-                  >
-                    <Icon name="plus" :size="12" /> {{ t('integration.loopAdd') }}
-                  </button>
-                  <IconButton
-                    v-else
-                    name="trash"
-                    :size="13"
-                    :title="t('common.delete')"
-                    @click="selectedStep.loop = null"
-                  />
-                </div>
-                <p class="wf-ctrl-hint">{{ t('integration.loopHint') }}</p>
-                <template v-if="selectedStep.loop">
-                  <div class="wf-rule-row">
-                    <CustomSelect
-                      class="wf-ctrl-src"
-                      :model-value="String(selectedStep.loop.mode)"
-                      :options="[
-                        { value: 'count', label: t('integration.loopModeCount') },
-                        { value: 'while', label: t('integration.loopModeWhile') },
-                      ]"
-                      size="sm"
-                      :pop-min-width="130"
-                      @update:model-value="(v) => onLoopModeChange(selectedStep!.loop!, String(v ?? 'count'))"
-                    />
-                    <template v-if="selectedStep.loop.mode === 'count'">
-                      <input
-                        v-model="loopCountText"
-                        class="miyo-input wf-ctrl-num"
-                        type="text"
-                        inputmode="numeric"
-                        spellcheck="false"
-                        :placeholder="t('integration.loopCountPh')"
-                      />
-                    </template>
-                    <template v-else>
-                      <input
-                        v-model="loopMaxText"
-                        class="miyo-input wf-ctrl-num"
-                        type="text"
-                        inputmode="numeric"
-                        spellcheck="false"
-                        :placeholder="t('integration.loopMaxPh')"
-                      />
-                    </template>
-                    <input
-                      v-model="loopIntervalText"
-                      class="miyo-input wf-ctrl-num"
-                      type="text"
-                      inputmode="numeric"
-                      spellcheck="false"
-                      :placeholder="t('integration.loopIntervalPh')"
-                    />
-                  </div>
-                  <div v-if="selectedStep.loop.mode === 'while'" class="wf-rule-row wf-loop-cond">
-                    <span class="wf-ctrl-inline-label">{{ t('integration.loopWhileCond') }}</span>
-                    <input
-                      v-model="selectedStep.loop.while_condition!.name"
-                      class="miyo-input wf-rule-name"
-                      type="text"
-                      spellcheck="false"
-                      :placeholder="t('integration.condNamePh')"
-                    />
-                    <CustomSelect
-                      class="wf-rule-op"
-                      :model-value="String(selectedStep.loop.while_condition?.op ?? 'eq')"
-                      :options="condOpOptions(selectedStep.loop.while_condition ?? undefined)"
-                      size="sm"
-                      :pop-min-width="130"
-                      @update:model-value="(v) => { if (selectedStep!.loop!.while_condition) selectedStep!.loop!.while_condition.op = String(v ?? 'eq') }"
-                    />
-                    <input
-                      v-if="condNeedsValue(selectedStep.loop.while_condition ?? undefined)"
-                      v-model="loopCondValueText"
-                      class="miyo-input wf-rule-expected"
-                      type="text"
-                      spellcheck="false"
-                      :placeholder="t('integration.assertExpectedPh')"
-                    />
-                  </div>
-                  <!-- 退出条件：把引擎的终止语义显式写出来，避免用户以为「失败会继续重试」 -->
-                  <div class="wf-loop-exit">
-                    <div class="wf-loop-exit-row">
-                      <span class="wf-loop-exit-badge ok">{{ t('integration.loopExitSuccess') }}</span>
-                      <span class="wf-loop-exit-text">
-                        {{ selectedStep.loop.mode === 'count' ? t('integration.loopExitCount') : t('integration.loopExitWhile') }}
-                      </span>
-                    </div>
-                    <div class="wf-loop-exit-row">
-                      <span class="wf-loop-exit-badge fail">{{ t('integration.loopExitFail') }}</span>
-                      <span class="wf-loop-exit-text">{{ t('integration.loopExitFailText') }}</span>
-                    </div>
-                    <div class="wf-loop-exit-row">
-                      <span class="wf-loop-exit-badge cap">{{ t('integration.loopExitCap') }}</span>
-                      <span class="wf-loop-exit-text">{{ t('integration.loopExitCapText') }}</span>
-                    </div>
-                  </div>
-                </template>
-              </div>
-
-              <!-- 等待与并行 -->
-              <div class="wf-ctrl-block">
-                <div class="wf-ctrl-head">
-                  <span class="wf-ctrl-title">{{ t('integration.waitTitle') }}</span>
-                </div>
-                <div class="wf-rule-row">
-                  <input
-                    v-model="waitMsText"
-                    class="miyo-input wf-ctrl-num"
-                    type="text"
-                    inputmode="numeric"
-                    spellcheck="false"
-                    :placeholder="t('integration.waitPh')"
-                  />
-                  <label class="wf-ctrl-check">
-                    <input v-model="selectedStep.parallel" type="checkbox" />
-                    <span>{{ t('integration.parallelCheck') }}</span>
-                  </label>
-                </div>
-                <p class="wf-ctrl-hint">{{ t('integration.waitHint') }}</p>
-                <p class="wf-ctrl-hint">{{ t('integration.parallelHint') }}</p>
-
-                <!-- 步骤重试策略（显式配置才启用；副作用步骤自动幂等键） -->
-                <div class="wf-ctrl-block">
-                  <div class="wf-ctrl-head">
-                    <span class="wf-ctrl-label">{{ t('integration.retryTitle') }}</span>
-                    <button
-                      v-if="!selectedStep.retry"
-                      class="miyo-btn miyo-btn-sm"
-                      type="button"
-                      @click="selectedStep.retry = { max_attempts: 3, interval_ms: 500, exponential: false, retry_on_status: [502, 503, 504], retry_on_network: true }"
-                    >
-                      <Icon name="plus" :size="12" /> {{ t('integration.retryAdd') }}
-                    </button>
-                    <IconButton
-                      v-else
-                      name="trash"
-                      :size="13"
-                      :title="t('common.delete')"
-                      @click="selectedStep.retry = null"
-                    />
-                  </div>
-                  <p class="wf-ctrl-hint">{{ t('integration.retryHint') }}</p>
-                  <div v-if="selectedStep.retry" class="wf-rule-row wf-retry-grid">
-                    <label class="wf-ctrl-check">
-                      <input
-                        v-model.number="selectedStep.retry.max_attempts"
-                        type="number"
-                        min="1"
-                        max="10"
-                        class="miyo-input"
-                      />
-                      <span>{{ t('integration.retryAttempts') }}</span>
-                    </label>
-                    <label class="wf-ctrl-check">
-                      <input
-                        v-model.number="selectedStep.retry.interval_ms"
-                        type="number"
-                        min="0"
-                        class="miyo-input"
-                      />
-                      <span>{{ t('integration.retryInterval') }}</span>
-                    </label>
-                    <label class="wf-ctrl-check">
-                      <input v-model="selectedStep.retry.exponential" type="checkbox" />
-                      <span>{{ t('integration.retryExponential') }}</span>
-                    </label>
-                    <label class="wf-ctrl-check">
-                      <input v-model="selectedStep.retry.retry_on_network" type="checkbox" />
-                      <span>{{ t('integration.retryNetwork') }}</span>
-                    </label>
-                    <input
-                      v-model="retryStatusText"
-                      class="miyo-input"
-                      type="text"
-                      spellcheck="false"
-                      :placeholder="t('integration.retryStatusPh')"
-                    />
-                  </div>
-                </div>
-
-                <!-- 步骤级超时：内联写 spec.timeout_ms；引用式写 overrides.timeout_ms（不改接口本体）。
-                     留空 = 沿用接口级 → 全局 → 默认 300s 三级兜底 -->
-                <div class="wf-ctrl-block">
-                  <div class="wf-ctrl-head">
-                    <span class="wf-ctrl-label">{{ t('integration.timeoutTitle') }}</span>
-                  </div>
-                  <div class="wf-rule-row">
-                    <input
-                      v-model="stepTimeoutText"
-                      class="miyo-input wf-ctrl-num"
-                      type="text"
-                      inputmode="numeric"
-                      spellcheck="false"
-                      :placeholder="t('integration.timeoutPh')"
-                    />
-                    <span class="wf-ctrl-inline-label">{{ t('integration.timeoutUnit') }}</span>
-                  </div>
-                  <p class="wf-ctrl-hint">{{ stepTimeoutHint }}</p>
-                </div>
-              </div>
-            </div>
+            <WorkflowStepControl v-show="detailTab === 'control'" :step="selectedStep" />
             <ExtractList
               v-show="detailTab === 'extract'"
               :rules="selExtract"
@@ -2743,185 +2047,7 @@ function stepTimeoutOf(s: EditorStep): number | null {
 
             <!-- 生命周期 + 数据集（数据驱动）：setup/teardown JSON 编辑 +
                  数据集结构化编辑（名称 / 源类型 / 行表格），保存走既有链路 -->
-            <div v-if="detailTab === 'lifecycle'" class="wf-lifecycle">
-              <div class="wf-ctrl-head">
-                <CustomSelect
-                  :model-value="lifecycleTab"
-                  :options="[
-                    { value: 'setup', label: t('integration.lifecycleSetup') },
-                    { value: 'teardown', label: t('integration.lifecycleTeardown') },
-                    { value: 'datasets', label: t('integration.lifecycleDatasets') },
-                    { value: 'variables', label: t('integration.lifecycleRunVars') },
-                  ]"
-                  size="sm"
-                  :pop-min-width="130"
-                  @update:model-value="(v) => (lifecycleTab = String(v ?? 'setup') as 'setup' | 'teardown' | 'datasets' | 'variables')"
-                />
-                <label
-                  v-if="lifecycleTab !== 'datasets' && lifecycleTab !== 'variables' && scenario"
-                  class="wf-ctrl-check"
-                >
-                  <input v-model="scenario.teardown_enabled" type="checkbox" />
-                  <span>{{ t('integration.lifecycleAutoClean') }}</span>
-                </label>
-              </div>
-
-              <!-- 数据集结构化编辑 -->
-              <template v-if="lifecycleTab === 'datasets'">
-                <p class="wf-ctrl-hint">{{ t('integration.dsHint') }}</p>
-                <div class="wf-ds-list">
-                  <button
-                    v-for="(ds, i) in scenario?.data_sets ?? []"
-                    :key="ds.id"
-                    type="button"
-                    class="wf-ds-chip"
-                    :class="{ active: i === dsIndex }"
-                    @click="dsIndex = i"
-                  >
-                    {{ ds.name || `#${i + 1}` }}
-                  </button>
-                  <button type="button" class="miyo-btn miyo-btn-sm" @click="addDataSet">
-                    <Icon name="plus" :size="12" /> {{ t('integration.dsAdd') }}
-                  </button>
-                  <IconButton
-                    v-if="scenario?.data_sets?.length"
-                    name="trash"
-                    :size="13"
-                    :title="t('common.delete')"
-                    @click="removeDataSet"
-                  />
-                </div>
-                <template v-if="dsCurrent">
-                  <div class="wf-rule-row mt-3">
-                    <input
-                      v-model="dsName"
-                      class="miyo-input wf-rule-name"
-                      type="text"
-                      :placeholder="t('integration.dsNamePh')"
-                      spellcheck="false"
-                    />
-                    <CustomSelect
-                      class="wf-ctrl-src"
-                      :model-value="dsKind"
-                      :options="dsKindOptions"
-                      size="sm"
-                      :pop-min-width="120"
-                      @update:model-value="setDsKind"
-                    />
-                  </div>
-
-                  <!-- inline：行表格（键值对编辑） -->
-                  <div v-if="dsKind === 'inline'" class="wf-ds-rows">
-                    <div
-                      v-for="(row, ri) in dsRows"
-                      :key="ri"
-                      class="wf-ds-row"
-                    >
-                      <div class="flex flex-col gap-1">
-                        <div
-                          v-for="[k, v] in rowEntries(row)"
-                          :key="k"
-                          class="flex items-center gap-1.5"
-                        >
-                          <input
-                            class="miyo-input wf-ds-key"
-                            :value="k"
-                            type="text"
-                            spellcheck="false"
-                            :placeholder="t('integration.dsKeyPh')"
-                            @change="rowSetKey(row, k, ($event.target as HTMLInputElement).value)"
-                          />
-                          <input
-                            class="miyo-input wf-ds-val"
-                            :value="v"
-                            type="text"
-                            spellcheck="false"
-                            @input="rowSetValue(row, k, ($event.target as HTMLInputElement).value)"
-                          />
-                          <IconButton
-                            name="trash"
-                            :size="12"
-                            :title="t('common.delete')"
-                            @click="rowRemoveKey(row, k)"
-                          />
-                        </div>
-                      </div>
-                      <div class="flex items-center gap-1">
-                        <IconButton name="plus" :size="12" :title="t('integration.dsAddKey')" @click="rowAddKey(row)" />
-                        <IconButton name="trash" :size="12" :title="t('integration.dsRemoveRow')" @click="removeRow(ri)" />
-                      </div>
-                    </div>
-                    <button type="button" class="miyo-btn miyo-btn-sm" @click="addRow">
-                      <Icon name="plus" :size="12" /> {{ t('integration.dsAddRow') }}
-                    </button>
-                  </div>
-
-                  <!-- json / csv：文本域 -->
-                  <textarea
-                    v-else-if="dsKind !== 'environment'"
-                    v-model="dsText"
-                    class="miyo-input wf-lifecycle-json"
-                    rows="8"
-                    spellcheck="false"
-                    :placeholder="dsKind === 'json' ? t('integration.dsJsonPh') : t('integration.dsCsvPh')"
-                  />
-                  <p v-else class="wf-ctrl-hint">{{ t('integration.dsEnvHint') }}</p>
-                </template>
-              </template>
-
-              <template v-else-if="lifecycleTab === 'variables'">
-                <p class="wf-ctrl-hint">{{ t('integration.runVarsHint') }}</p>
-                <div
-                  v-for="(v, i) in scenario?.variables ?? []"
-                  :key="i"
-                  class="wf-rule-row"
-                >
-                  <input
-                    v-model="v.name"
-                    class="miyo-input wf-rule-name"
-                    type="text"
-                    spellcheck="false"
-                    :placeholder="t('integration.runVarsNamePh')"
-                  />
-                  <input
-                    v-model="v.value"
-                    class="miyo-input"
-                    type="text"
-                    spellcheck="false"
-                    :placeholder="t('integration.runVarsValuePh')"
-                  />
-                  <IconButton
-                    name="trash"
-                    :size="13"
-                    :title="t('common.delete')"
-                    @click="removeRunVar(i)"
-                  />
-                </div>
-                <button type="button" class="miyo-btn miyo-btn-sm" @click="addRunVar">
-                  <Icon name="plus" :size="12" /> {{ t('integration.runVarsAdd') }}
-                </button>
-              </template>
-
-              <!-- setup / teardown：JSON 编辑（保存走既有链路） -->
-              <template v-else>
-                <p class="wf-ctrl-hint">{{ t('integration.lifecycleHint') }}</p>
-                <textarea
-                  v-model="lifecycleText"
-                  class="miyo-input wf-lifecycle-json"
-                  rows="12"
-                  spellcheck="false"
-                />
-                <p v-if="lifecycleError" class="wf-lifecycle-error">{{ lifecycleError }}</p>
-                <div class="wf-lifecycle-actions">
-                  <button type="button" class="miyo-btn miyo-btn-sm" @click="lifecycleText = lifecycleJson()">
-                    {{ t('integration.lifecycleReload') }}
-                  </button>
-                  <button type="button" class="miyo-btn miyo-btn-sm" @click="applyLifecycleText()">
-                    {{ t('integration.lifecycleApply') }}
-                  </button>
-                </div>
-              </template>
-            </div>
+            <WorkflowLifecycleEditor v-if="detailTab === 'lifecycle'" :scenario="scenario" />
           </div>
         </template>
         <!-- 未选中步骤：场景概览（结构化指标 / 变量链路速览 / 描述编辑 / 时间戳） -->
@@ -3035,28 +2161,11 @@ function stepTimeoutOf(s: EditorStep): number | null {
 }
 
 /* ---- 脚本视图 ---- */
-.wf-script {
-  flex: 1;
-  min-height: 0;
-  display: flex;
-  flex-direction: column;
-  padding: 10px 12px;
-  gap: 8px;
-}
 
-.wf-script-actions {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-}
 
-.wf-script-editor {
-  flex: 1;
-  min-height: 0;
-  border: 1px solid var(--border-editor, var(--border));
-  border-radius: var(--radius-md);
-  overflow: hidden;
-}
+
+
+
 
 /* ---- 编排视图 ---- */
 .wf-main {
@@ -3455,52 +2564,19 @@ function stepTimeoutOf(s: EditorStep): number | null {
 }
 
 /* ---- 循环退出条件说明 ---- */
-.wf-loop-exit {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-  margin-top: 6px;
-  padding: 6px 8px;
-  border-radius: var(--radius-sm);
-  background: var(--bg-hover);
-}
 
-.wf-loop-exit-row {
-  display: flex;
-  align-items: baseline;
-  gap: 6px;
-  font-size: var(--fs-xxs);
-  color: var(--text-2);
-}
 
-.wf-loop-exit-badge {
-  flex: none;
-  padding: 0 5px;
-  border-radius: var(--radius-sm);
-  font-size: var(--fs-xxs);
-  line-height: 15px;
-}
 
-.wf-loop-exit-badge.ok {
-  background: color-mix(in srgb, var(--success) 18%, transparent);
-  color: var(--success);
-}
 
-.wf-loop-exit-badge.fail {
-  background: color-mix(in srgb, var(--danger) 18%, transparent);
-  color: var(--danger);
-}
 
-.wf-loop-exit-badge.cap {
-  background: color-mix(in srgb, var(--warning) 20%, transparent);
-  color: var(--warning);
-}
 
-.wf-loop-exit-text {
-  flex: 1;
-  min-width: 0;
-  line-height: 1.5;
-}
+
+
+
+
+
+
+
 
 /* ---- 校验面板底部：忽略阻断仍然运行 ---- */
 .wf-validate-foot {
@@ -3731,112 +2807,39 @@ function stepTimeoutOf(s: EditorStep): number | null {
 }
 
 /* 执行控制面板 */
-.wf-control {
-  gap: 14px;
-}
 
-.wf-ctrl-block {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-}
 
-.wf-ctrl-head {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-}
 
-.wf-ctrl-title {
-  flex: 1;
-  font-size: var(--fs-xs);
-  font-weight: 600;
-  color: var(--text-2);
-}
 
-.wf-ds-list {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 6px;
-}
 
-.wf-ds-chip {
-  padding: 3px 10px;
-  border: 1px solid var(--border);
-  border-radius: var(--radius-pill);
-  font-size: var(--fs-xxs);
-  color: var(--text-2);
-  background: var(--bg-hover);
-}
 
-.wf-ds-chip.active {
-  border-color: var(--accent);
-  color: var(--accent);
-  background: var(--accent-tint);
-}
 
-.wf-ds-row {
-  display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: 8px;
-  padding: 6px 8px;
-  border: 1px solid var(--border);
-  border-radius: var(--radius-md, 8px);
-}
 
-.wf-ds-key {
-  width: 120px;
-  font-family: var(--font-mono);
-}
 
-.wf-ds-val {
-  flex: 1;
-}
 
-.wf-retry-grid {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-}
 
-.wf-ctrl-hint {
-  margin: 0;
-  font-size: var(--fs-xxs);
-  color: var(--text-3);
-  line-height: 1.5;
-}
 
-.wf-ctrl-src {
-  flex: none;
-  width: 128px;
-}
 
-.wf-ctrl-num {
-  width: 110px;
-  flex: none;
-}
 
-.wf-ctrl-inline-label {
-  flex: none;
-  font-size: var(--fs-xxs);
-  color: var(--text-3);
-}
 
-.wf-loop-cond {
-  padding-left: 2px;
-}
 
-.wf-ctrl-check {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  font-size: var(--fs-xs);
-  color: var(--text-1);
-  cursor: pointer;
-  margin-left: auto;
-}
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
 
 .wf-step-actions {
   flex: none;
@@ -4129,28 +3132,15 @@ function stepTimeoutOf(s: EditorStep): number | null {
   line-height: 1.5;
 }
 
-.wf-rule-row {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-}
-
-.wf-rule-name {
-  flex: none;
-  width: 110px;
-}
 
 
-.wf-rule-op {
-  flex: none;
-  width: 116px;
-}
 
 
-.wf-rule-expected {
-  flex: 1;
-  min-width: 0;
-}
+
+
+
+
+
 
 /* 确认弹窗 */
 .wf-confirm-body {

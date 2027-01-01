@@ -37,6 +37,20 @@
 - **团队同步** — 项目快照推送到 git 远端，敏感值自动脱敏（S3 / 数据库远端规划中）
 - **导入** — OpenAPI 3 / Swagger 2 / Postman v2.1 / cURL；删除撤销、快捷键帮助、深浅主题
 
+## 界面截图
+
+以下截图均来自当前版本真实界面（真实组件与状态管理，配以样例数据）。
+
+![Miyo 仪表板](docs/imags/home.png)
+
+![API 调试工作区](docs/imags/api-home.png)
+
+![集成测试 — 场景工作流编辑器](docs/imags/integration.png)
+
+![测试套件与批量执行](docs/imags/test-suites.png)
+
+![AI 自动化测试工作区 — 副作用审批](docs/imags/ai-test.png)
+
 ## 为什么选择 Miyo？
 
 ### 🪶 10 MB，零运行时依赖
