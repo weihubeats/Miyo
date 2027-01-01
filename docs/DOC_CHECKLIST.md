@@ -27,8 +27,15 @@
 
 - [ ] 所有相对 Markdown 链接可解析且目标文件存在（含 README ↔ docs ↔ plugins ↔ docs/en 互链）。
 - [ ] 外部下载链接指向真实存在的 Release tag（如 `kafka-v0.1.3`、`xxl-job-v0.0.1`），资产名称与发布产物一致（四平台 `.miyo` + `SHA256SUMS.txt`）。
-- [ ] 截图来自当前实际运行版本；旧版 / 待重录截图已移除引用或明确标注，不用 AI 生成图或旧图冒充当前界面（`home.png` / `api-home.png` 待重录、`demo-debug.gif` 暂停引用）。
+- [ ] 截图来自当前实际运行版本（`docs/imags/` 下的 `home.png`、`api-home.png`、`integration.png`、`test-suites.png`、`ai-test.png`、`realtime.png`、`graphql.png`、`plugins.png` 均由当前前端 E2E 浏览器模式真实渲染后截取，使用固定样例数据）；不用 AI 生成图或旧图冒充当前界面；`demo-debug.gif` 为旧版录制，不再在 README / 官网引用。
 - [ ] 示例数据标注为虚构样例。
+
+## 4.1 官网（website/）
+
+- [ ] `website/index.html` 与 `website/zh/index.html` 的标题、描述、JSON-LD `softwareVersion` / `featureList`、功能卡片、插件介绍与当前版本和 README 一致（当前 0.0.90，MCP 48 个工具，含 XXL-JOB）。
+- [ ] 官网引用的截图已同步复制到 `website/assets/`（`home.png`、`api-home.png`、`integration.png`、`test-suites.png`、`ai-test.png`、`realtime.png`、`plugins.png`）。
+- [ ] 官网到站内文档的锚点与 `node scripts/build_site_docs.mjs` 生成的标题 id 一致（如 `#17-faq`、`#17-常见问题`）；`website/sitemap.xml` 包含生成器注册的全部页面（含 `docs/cli/`）。
+- [ ] 官网文档页由 CI（`.github/workflows/gh-pages.yml`）根据 markdown 生成，`website/docs/` 不入库。
 
 ## 5. 安全与许可
 
