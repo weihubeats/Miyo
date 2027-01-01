@@ -6,6 +6,8 @@ Miyo ships **Java live method debugging** (`com.miyo.java-debug`) as a built-in 
 
 > The screenshots below use fictional sample data to show the real plugin UI layout; cluster names, topics and message payloads are examples only.
 
+![Plugin center · official signed market](../imags/plugins.png)
+
 ## Java Live Method Debugging (Attach 2.0)
 
 **What it does**: discover local JVMs, dynamically inject a debugging Agent, browse loaded classes / Spring Beans / methods and invoke them via controlled reflection — **zero source changes**, no SDK dependency, no `pom.xml` / `build.gradle` edits, no restart.

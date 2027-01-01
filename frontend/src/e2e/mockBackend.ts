@@ -13,6 +13,11 @@ const STORAGE_KEY = 'miyo-e2e-backend-v1'
 const now = () => new Date().toISOString()
 const uid = (p: string) => `${p}_${Math.random().toString(36).slice(2, 10)}`
 
+/** 延迟执行的场景运行：供取消 / 中止测试使用。 */
+const pendingScenarioRuns = new Map<string, { run: Any; timer: ReturnType<typeof setTimeout>; resolve: (v: any) => void }>()
+/** 延迟完成的批次运行：供暂停 / 恢复 / 取消测试使用。 */
+const pendingBatches = new Map<string, { timer: ReturnType<typeof setTimeout>; complete: () => void }>()
+
 interface State {
   projects: Any[]
   teams: Any[]
@@ -31,6 +36,7 @@ interface State {
   testCaseRuns: Any[]
   aiSessions: Any[]
   aiSettings: Any
+  aiDrafts: Any[]
   plugins: Any[]
   mockRules: Any[]
   mockRunning: boolean
@@ -59,6 +65,7 @@ function emptyState(): State {
     testCaseRuns: [],
     aiSessions: [],
     aiSettings: { baseUrl: '', apiKey: '', model: '', temperature: null, maxTokens: null },
+    aiDrafts: [],
     plugins: [
       {
         id: 'com.miyo.java-debug',
@@ -226,7 +233,7 @@ function runScenarioExecution(scenario: Any, environmentId: string | null): Any 
       extracted[target] = `value-for-${target}-${idx + 1}`
       variables[target] = extracted[target]
     }
-    const pass = !scenario.__failStep || scenario.__failStep !== idx
+    const pass = scenario.__failStep === undefined || scenario.__failStep !== idx
     const status = pass ? 200 : 500
     results.push({
       endpoint_id: ep?.id ?? null,
@@ -339,15 +346,43 @@ function handleBatchRun(rawArgs: Any): Any {
       error: fail ? 'assertion failed' : null,
     }
   })
-  batch.items = items
-  batch.passed_count = items.filter((i) => i.status === 'passed').length
-  batch.failed_count = items.filter((i) => i.status === 'failed').length
-  batch.pending_count = 0
-  batch.status = batch.failed_count > 0 ? 'failed' : 'completed'
-  batch.finished_at = now()
-  batch.duration_ms = 100
+  const deferMs = Number(suite?.__delayMs ?? (state as Any).__batchDelayMs ?? 0)
+  const finish = () => {
+    batch.items = items
+    batch.passed_count = items.filter((i) => i.status === 'passed').length
+    batch.failed_count = items.filter((i) => i.status === 'failed').length
+    batch.pending_count = 0
+    batch.status = batch.failed_count > 0 ? 'failed' : 'completed'
+    batch.finished_at = now()
+    batch.duration_ms = 100
+    persist()
+    queueMicrotask(() => {
+      emitSync('miyo:test-batch-progress', {
+        batch_id: batchId,
+        status: batch.status,
+        total: batch.total_count,
+        done: items.length,
+        passed: batch.passed_count,
+        failed: batch.failed_count,
+        skipped: 0,
+        cancelled: 0,
+        running: 0,
+      })
+    })
+  }
+  if (deferMs > 0) {
+    batch.items = items.map((i) => ({ ...i, status: 'pending' }))
+    batch.status = 'running'
+    state.batches.unshift(batch)
+    const timer = setTimeout(() => {
+      pendingBatches.delete(batchId)
+      if (batch.status === 'running') finish()
+    }, deferMs)
+    pendingBatches.set(batchId, { timer, complete: finish })
+    return batch
+  }
+  finish()
   state.batches.unshift(batch)
-  // 模拟实时进度事件；状态以 command 返回值为准。
   queueMicrotask(() => {
     emitSync('miyo:test-batch-progress', {
       batch_id: batchId,
@@ -362,6 +397,45 @@ function handleBatchRun(rawArgs: Any): Any {
     })
   })
   return batch
+}
+
+function mockPluginManifest(id: string, opts: { highRisk?: boolean; unsigned?: boolean } = {}) {
+  const permissions = opts.highRisk ? ['runtime.process.start', 'std.network'] : ['std.network']
+  return {
+    id,
+    name: 'Kafka 调试工作台',
+    description: 'Kafka 调试与消费组观察',
+    version: '0.1.3',
+    permissions,
+    platforms: ['macos-arm64', 'macos-x64', 'linux-x64', 'windows-x64'],
+    authors: ['Miyo'],
+    entry: 'index.html',
+    min_app_version: '0.0.86',
+    sdk_version: 1,
+    kind: 'ui-sidecar',
+    nav: [{ id: 'kafka', label: 'Kafka 调试工作台', route: `/p/com-miyo-kafka` }],
+  }
+}
+
+function mockPluginView(id: string, opts: { highRisk?: boolean; unsigned?: boolean } = {}) {
+  return {
+    id,
+    kind: 'ui-sidecar',
+    version: '0.1.3',
+    state: 'installed',
+    source: 'local',
+    manifest: mockPluginManifest(id, opts),
+    integrity: 'sha256-e2e',
+    signed: !opts.unsigned,
+    granted_permissions: opts.highRisk ? ['runtime.process.start', 'std.network'] : ['std.network'],
+    install_path: '/e2e/plugins/kafka',
+    error: null,
+    installed_at: now(),
+    updated_at: now(),
+    enabled: false,
+    files_verified: true,
+    last_verified_at: now(),
+  }
 }
 
 function handlePluginCommand(cmd: string, args: Any): unknown | undefined {
@@ -381,7 +455,7 @@ function handlePluginCommand(cmd: string, args: Any): unknown | undefined {
           version: '0.1.3',
           description: 'Kafka 调试与消费组观察',
           category: 'middleware',
-          permissions: ['sidecar.spawn', 'std.network'],
+          permissions: ['runtime.process.start', 'std.network'],
           min_app_version: '0.0.86',
           sdk_version: 1,
           changelog: '',
@@ -395,52 +469,30 @@ function handlePluginCommand(cmd: string, args: Any): unknown | undefined {
     }
   }
   if (cmd === 'plugin_inspect_package' || cmd === 'plugin_inspect_from_url') {
+    const src = String(args.path ?? args.url ?? '')
+    const unsigned = src.includes('unsigned')
+    const highRisk = src.includes('high') || (src.includes('kafka') && !unsigned)
     return {
-      id: 'com.miyo.kafka',
-      name: 'Kafka 调试工作台',
-      version: '0.1.3',
-      author: 'Miyo',
-      description: 'Kafka 调试与消费组观察',
-      permissions: ['sidecar.spawn', 'std.network'],
-      signed: true,
-      trust: 'official',
-      valid: true,
-      platform: 'macos-arm64',
-      files: [],
+      manifest: mockPluginManifest('com.miyo.kafka', { highRisk, unsigned }),
+      integrity: 'sha256-e2e',
+      signed: !unsigned,
+      origin: cmd === 'plugin_inspect_from_url' ? 'remote' : 'package',
+      path: src,
     }
   }
   if (cmd === 'plugin_install_from_path' || cmd === 'plugin_install_from_cached' || cmd === 'plugin_update_from_path') {
-    let plugin = state.plugins.find((p) => p.id === 'com.miyo.kafka')
-    if (!plugin) {
-      plugin = {
-        id: 'com.miyo.kafka',
-        kind: 'ui-sidecar',
-        version: '0.1.3',
-        state: 'installed',
-        source: 'local',
-        manifest: {
-          id: 'com.miyo.kafka',
-          name: 'Kafka 调试工作台',
-          description: 'Kafka 调试与消费组观察',
-          version: '0.1.3',
-          permissions: ['sidecar.spawn', 'std.network'],
-          platforms: ['macos-arm64', 'macos-x64', 'linux-x64', 'windows-x64'],
-          authors: ['Miyo'],
-          nav: [{ id: 'kafka', label: 'Kafka 调试工作台', route: '/p/com-miyo-kafka' }],
-        },
-        integrity: 'sha256-e2e',
-        signed: true,
-        granted_permissions: [],
-        install_path: '/e2e/plugins/kafka',
-        error: null,
-        installed_at: now(),
-        updated_at: now(),
-        enabled: false,
-        files_verified: true,
-        last_verified_at: now(),
-      }
-      state.plugins.push(plugin)
+    const src = String(args.path ?? args.url ?? '')
+    const unsigned = src.includes('unsigned')
+    const highRisk = src.includes('high') || (src.includes('kafka') && !unsigned)
+    const id = src.includes('fail') ? 'com.miyo.kafka-fail' : 'com.miyo.kafka'
+    let plugin = state.plugins.find((p) => p.id === id)
+    if (!plugin || cmd === 'plugin_install_from_path') {
+      plugin = mockPluginView(id, { highRisk, unsigned })
+      const idx = state.plugins.findIndex((p) => p.id === id)
+      if (idx >= 0) state.plugins[idx] = plugin
+      else state.plugins.push(plugin)
     }
+    persist()
     return clone(plugin)
   }
   if (cmd === 'plugin_set_enabled') {
@@ -450,10 +502,12 @@ function handlePluginCommand(cmd: string, args: Any): unknown | undefined {
       plugin.state = plugin.enabled ? 'enabled' : 'installed'
       plugin.updated_at = now()
     }
+    persist()
     return clone(plugin)
   }
   if (cmd === 'plugin_uninstall') {
     state.plugins = state.plugins.filter((p) => p.id !== args.id)
+    persist()
     return null
   }
   if (cmd === 'plugin_sidecar_start') {
@@ -471,7 +525,17 @@ function handlePluginCommand(cmd: string, args: Any): unknown | undefined {
   if (cmd === 'plugin_data_get') return null
   if (cmd === 'plugin_data_set') return null
   if (cmd === 'plugin_session_create') return 'e2e-session-token'
-  if (cmd === 'plugin_report_error') return null
+  if (cmd === 'plugin_report_error') {
+    const plugin = state.plugins.find((p) => p.id === args.id)
+    if (plugin) {
+      plugin.enabled = false
+      plugin.state = 'error'
+      plugin.error = String(args.message ?? '')
+      plugin.updated_at = now()
+      persist()
+    }
+    return null
+  }
   if (cmd === 'plugin_rollback') return { version: '0.1.3' }
   return undefined
 }
@@ -701,6 +765,52 @@ export async function invokeMock<T>(cmd: string, args: Any = {}): Promise<T> {
       const scenarioId = args.scenario_id ?? args.scenarioId ?? args.id
       const sc = state.scenarios.find((s) => s.id === scenarioId) ?? state.scenarios[0]
       if (!sc) throw { code: 'NOT_FOUND', message: 'scenario not found' }
+      const delayMs = Number(sc.__runDelayMs ?? 0)
+      if (delayMs > 0) {
+        const runId = args.run_id ?? uid('run')
+        const envId = args.environmentId ?? args.environment_id ?? null
+        const run: Any = {
+          id: runId,
+          scenario_id: sc.id,
+          scenario_name: sc.name,
+          project_id: sc.project_id,
+          environment_id: envId,
+          status: 'running',
+          trigger: 'manual',
+          started_at: now(),
+          finished_at: null,
+          duration_ms: null,
+          total_steps: (sc.steps ?? []).length,
+          ok_count: 0,
+          fail_count: 0,
+          skipped_count: 0,
+          failure_kind: null,
+          failed_step_index: null,
+          failed_step_name: null,
+          recovered: false,
+          variables: {},
+          results: [],
+          cancelled: false,
+          stopped_on_failure: false,
+          vars_snapshots: [],
+          warnings: [],
+        }
+        state.scenarioRuns.unshift(run)
+        persist()
+        return await new Promise<T>((resolve) => {
+          const timer = setTimeout(() => {
+            pendingScenarioRuns.delete(runId)
+            const idx = state.scenarioRuns.indexOf(run)
+            if (idx >= 0) state.scenarioRuns.splice(idx, 1)
+            const done = runScenarioExecution(sc, envId)
+            done.id = runId
+            state.scenarioRuns.unshift(done)
+            persist()
+            resolve(clone(done) as T)
+          }, delayMs)
+          pendingScenarioRuns.set(runId, { run, timer, resolve })
+        })
+      }
       const run = runScenarioExecution(sc, args.environmentId ?? args.environment_id ?? null)
       if (args.run_id) run.id = args.run_id
       persist()
@@ -773,8 +883,32 @@ export async function invokeMock<T>(cmd: string, args: Any = {}): Promise<T> {
       return { total: state.scenarioRuns.length, ok: 0, failed: 0 } as T
     case 'list_recent_scenario_runs':
       return clone(state.scenarioRuns).slice(0, args.limit ?? 20) as T
-    case 'cancel_scenario_run':
+    case 'cancel_scenario_run': {
+      const runId = args.runId ?? args.run_id
+      const pending = pendingScenarioRuns.get(runId) ?? [...pendingScenarioRuns.values()].find((p) => p.run.status === 'running')
+      if (pending) {
+        clearTimeout(pending.timer)
+        pendingScenarioRuns.delete(pending.run.id)
+        pending.run.status = 'cancelled'
+        pending.run.cancelled = true
+        pending.run.finished_at = now()
+        pending.run.duration_ms = 1
+        pending.run.failure_kind = 'cancelled'
+        persist()
+        pending.resolve(clone(pending.run) as T)
+      } else {
+        const running = state.scenarioRuns.find((r) => (r.id === runId || !runId) && r.status === 'running')
+        if (running) {
+          running.status = 'cancelled'
+          running.cancelled = true
+          running.finished_at = now()
+          running.duration_ms = 1
+          running.failure_kind = 'cancelled'
+          persist()
+        }
+      }
       return true as T
+    }
     case 'delete_scenario_run':
       state.scenarioRuns = state.scenarioRuns.filter((r) => r.id !== args.runId)
       persist()
@@ -841,23 +975,71 @@ export async function invokeMock<T>(cmd: string, args: Any = {}): Promise<T> {
         }),
       ) as T
     case 'get_test_batch':
-      return clone(state.batches.find((b) => b.id === args.batchId) ?? null) as T
+      return clone(state.batches.find((b) => b.id === (args.id ?? args.batchId)) ?? null) as T
     case 'cancel_test_batch':
     case 'pause_test_batch':
     case 'resume_test_batch': {
-      const b = state.batches.find((x) => x.id === args.batchId)
+      const batchId = args.id ?? args.batchId
+      const b = state.batches.find((x) => x.id === batchId)
+      const pending = pendingBatches.get(batchId)
+      if (b && bare === 'cancel_test_batch') {
+        if (pending) clearTimeout(pending.timer)
+        pendingBatches.delete(batchId)
+        b.status = 'cancelled'
+        b.finished_at = now()
+        b.cancelled_count = (b.items ?? []).filter((i: Any) => i.status === 'pending').length
+        b.items = (b.items ?? []).map((i: Any) => (i.status === 'pending' ? { ...i, status: 'cancelled' } : i))
+      } else if (b && bare === 'pause_test_batch') {
+        if (pending) clearTimeout(pending.timer)
+        b.status = 'paused'
+      } else if (b && bare === 'resume_test_batch') {
+        if (pending) {
+          pending.timer = setTimeout(() => {
+            pendingBatches.delete(batchId)
+            if (b.status === 'running') pending.complete()
+          }, 400)
+          b.status = 'running'
+        } else {
+          b.status = 'completed'
+        }
+      }
       if (b) {
-        b.status = bare === 'cancel_test_batch' ? 'cancelled' : bare === 'pause_test_batch' ? 'paused' : 'completed'
+        b.updated_at = now()
+        persist()
+        if (bare === 'pause_test_batch' || bare === 'resume_test_batch') {
+          queueMicrotask(() => {
+            emitSync('miyo:test-batch-progress', {
+              batch_id: b.id,
+              status: b.status,
+              total: b.total_count,
+              done: (b.items ?? []).length,
+              passed: b.passed_count ?? 0,
+              failed: b.failed_count ?? 0,
+              skipped: 0,
+              cancelled: 0,
+              running: b.status === 'running' ? 1 : 0,
+            })
+          })
+        }
       }
       persist()
       return clone(b) as T
     }
     case 'delete_test_batch':
-      state.batches = state.batches.filter((b) => b.id !== args.batchId)
+      state.batches = state.batches.filter((b) => b.id !== (args.id ?? args.batchId))
       persist()
       return undefined as T
-    case 'recover_test_batches':
-      return [] as T
+    case 'recover_test_batches': {
+      const recovered = state.batches
+        .filter((b) => b.status === 'running')
+        .map((b) => {
+          b.status = 'interrupted'
+          b.updated_at = now()
+          return b
+        })
+      persist()
+      return clone(recovered) as T
+    }
 
     // ---- 测试用例 ----
     case 'list_test_cases':
@@ -1011,7 +1193,8 @@ export async function invokeMock<T>(cmd: string, args: Any = {}): Promise<T> {
       const sid = session.id
       const pid = session.project_id
       queueMicrotask(() => {
-        if (String(message ?? '').includes('审批')) {
+        const text = String(message ?? '')
+        if (text.includes('审批')) {
           emitSync('miyo:ai-chat', {
             sessionId: sid,
             projectId: pid,
@@ -1040,7 +1223,125 @@ export async function invokeMock<T>(cmd: string, args: Any = {}): Promise<T> {
           })
           return
         }
-        for (const chunk of ['正在分析：', String(message ?? '')]) {
+        const emitArtifact = (artifactType: string, data: Any) => {
+          const session = state.aiSessions.find((s) => s.id === sid)
+          if (session) {
+            session.messages.push({
+              id: uid('msg'),
+              role: 'artifact',
+              content: '',
+              artifact: { type: artifactType, data },
+              created_at: now(),
+            })
+            session.updated_at = now()
+            persist()
+          }
+          emitSync('miyo:ai-chat', { sessionId: sid, projectId: pid, type: 'delta', delta: `已生成${artifactType}` })
+          emitSync('miyo:ai-chat', { sessionId: sid, projectId: pid, type: 'artifact', artifactType, data })
+          emitSync('miyo:ai-chat', { sessionId: sid, projectId: pid, type: 'done' })
+        }
+        if (text.includes('分析场景运行') || text.includes('失败分析')) {
+          emitArtifact('failure_analysis', {
+            ok: false,
+            total_steps: 1,
+            failed: 1,
+            root_cause_summary: '断言失败：响应状态与预期不符',
+            rerun_advice: { should_rerun: true, reason: '修复草稿已生成' },
+            failed_steps: [
+              {
+                index: 0,
+                name: '下单',
+                method: 'POST',
+                error_type: 'assertion',
+                error: 'expected 200, got 500',
+                status: 500,
+                possible_causes: ['服务端异常', '请求参数缺失'],
+                suggestions: ['检查订单接口入参', '确认测试环境可用'],
+                assertion_failures: [],
+                root_cause: true,
+              },
+            ],
+            disclaimer: 'E2E mock analysis',
+          })
+          return
+        }
+        if (text.includes('修复建议') || text.includes('修复')) {
+          const sc = state.scenarios[0]
+          const steps = (sc?.steps ?? []).map((st: Any) => ({ ...st, enabled: true }))
+          if (steps.length > 0) {
+            steps[0] = { ...steps[0], extract: [{ name: 'orderNo', from: 'body', path: '$.orderNo' }] }
+          }
+          emitArtifact('fix_proposal', {
+            run_id: 'run-e2e',
+            scenario_id: sc?.id ?? 'sc-ai',
+            analysis: {
+              ok: false,
+              total_steps: steps.length || 1,
+              failed: 1,
+              root_cause_summary: '断言失败：响应状态与预期不符',
+              rerun_advice: { should_rerun: true, reason: '修复草稿已生成' },
+              failed_steps: [
+                {
+                  index: 0,
+                  name: '下单',
+                  method: 'POST',
+                  error_type: 'assertion',
+                  error: 'expected 200, got 500',
+                  status: 500,
+                  possible_causes: ['服务端异常'],
+                  suggestions: ['补充 extract 以传递链路变量'],
+                  assertion_failures: [],
+                  root_cause: true,
+                },
+              ],
+              disclaimer: 'E2E mock analysis',
+            },
+            changes: [
+              {
+                step_index: 0,
+                step_name: '下单',
+                kind: 'extract',
+                field: 'extract',
+                before: '[]',
+                after: 'orderNo ← $.orderNo',
+                reason: '下一步依赖订单号',
+              },
+            ],
+            draft_steps: steps,
+          })
+          return
+        }
+        if (text.includes('场景草稿') || text.includes('生成场景')) {
+          const eps = state.endpoints.filter((ep) => ep.project_id === pid)
+          const scenarioId = `sc-ai-${uid('x')}`
+          emitArtifact('scenario_draft', {
+            scenario: {
+              id: scenarioId,
+              project_id: pid,
+              name: 'AI 生成下单支付链路',
+              description: '由 AI 测试工作区生成的场景草稿',
+              category: '',
+              folder_id: null,
+              sort_order: state.scenarios.length,
+              __failStep: 0,
+              steps: (eps.length ? eps : [{ id: 'ep-missing' }]).slice(0, 2).map((ep: Any, i: number) => ({
+                endpoint_id: ep.id,
+                name: ep.name ?? `步骤 ${i + 1}`,
+                enabled: true,
+                extract: i === 0 ? [{ name: 'orderId', from: 'body', path: '$.id' }] : [],
+                assertions: [{ type: 'status', op: 'eq', expected: 200 }],
+              })),
+              created_at: now(),
+              updated_at: now(),
+            },
+            adjustments: [],
+            warnings: [],
+            var_dependencies: [],
+            write_operations: [],
+          })
+          return
+        }
+        for (const chunk of ['正在分析：', text]) {
           emitSync('miyo:ai-chat', { sessionId: sid, projectId: pid, type: 'delta', delta: chunk })
         }
         emitSync('miyo:ai-chat', { sessionId: sid, projectId: pid, type: 'done' })
@@ -1080,13 +1381,48 @@ export async function invokeMock<T>(cmd: string, args: Any = {}): Promise<T> {
     case 'ai_generate_test_case_drafts':
     case 'ai_propose_fix':
       return [] as T
-    case 'ai_save_scenario_draft':
-      return uid('draft') as T
-    case 'ai_list_scenario_drafts':
-      return [] as T
-    case 'ai_apply_scenario_draft':
-    case 'ai_revert_scenario_draft':
+    case 'ai_save_scenario_draft': {
+      const draft = {
+        id: uid('draft'),
+        scenario_id: args.scenarioId ?? args.scenario_id ?? null,
+        base: clone(args.base),
+        draft: clone(args.draft),
+        summary: args.summary ?? '',
+        source: args.source ?? 'chat',
+        created_at: now(),
+        applied_at: null,
+      }
+      state.aiDrafts.unshift(draft)
+      persist()
+      return draft.id as T
+    }
+    case 'ai_list_scenario_drafts': {
+      const sid = args.scenarioId ?? args.scenario_id
+      const limit = Number(args.limit ?? 20)
+      return clone(state.aiDrafts.filter((d) => !sid || d.scenario_id === sid).slice(0, limit)) as T
+    }
+    case 'ai_apply_scenario_draft': {
+      const id = args.draftId ?? args.draft_id
+      const draft = state.aiDrafts.find((d) => d.id === id)
+      if (draft) {
+        const idx = state.scenarios.findIndex((s) => s.id === draft.scenario_id)
+        if (idx >= 0) state.scenarios[idx] = { ...state.scenarios[idx], ...draft.draft, steps: clone(draft.draft.steps) }
+        draft.applied_at = now()
+        persist()
+      }
       return undefined as T
+    }
+    case 'ai_revert_scenario_draft': {
+      const id = args.draftId ?? args.draft_id
+      const draft = state.aiDrafts.find((d) => d.id === id)
+      if (draft) {
+        const idx = state.scenarios.findIndex((s) => s.id === draft.scenario_id)
+        if (idx >= 0) state.scenarios[idx] = { ...state.scenarios[idx], ...draft.base, steps: clone(draft.base.steps) }
+        draft.applied_at = null
+        persist()
+      }
+      return undefined as T
+    }
 
     default:
       if (bare.startsWith('list_')) return [] as T
@@ -1101,6 +1437,8 @@ export interface E2EWindowApi {
   seed: (patch: Partial<State>) => void
   emit: (event: string, payload?: unknown) => void
   calls: string[]
+  /** mock 的 @tauri-apps/plugin-dialog open() 返回值（本地包安装等流程用）。 */
+  dialogPick?: string | string[] | null
   makeProject: typeof makeProject
   makeEndpoint: typeof makeEndpoint
   makeEnvironment: typeof makeEnvironment
