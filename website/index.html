@@ -3,171 +3,36 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>Miyo — Lightweight cross-platform API client</title>
-<meta name="description" content="A ~10 MB lightweight cross-platform API debugging client. Requests, mock server, automated testing and load testing in one installer. Local-first — your data stays yours.">
+<title>Miyo — Developer debugging workbench in ~10 MB</title>
+<meta name="description" content="A ~10 MB local-first developer debugging workbench: API debugging, integration test orchestration, test suites and batch runs, WebSocket / SSE / GraphQL / gRPC, Mock Server, AI test automation, MCP / Agent, Java live debugging and signed Kafka / XXL-JOB plugins.">
 <link rel="canonical" href="https://weihubeats.github.io/Miyo/">
 <link rel="alternate" hreflang="en" href="https://weihubeats.github.io/Miyo/">
 <link rel="alternate" hreflang="zh-Hans" href="https://weihubeats.github.io/Miyo/zh/">
 <link rel="alternate" hreflang="x-default" href="https://weihubeats.github.io/Miyo/">
-<meta name="theme-color" content="#0d1117">
+<meta name="theme-color" content="#0b0f16">
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="Miyo">
 <meta property="og:locale" content="en_US">
 <meta property="og:url" content="https://weihubeats.github.io/Miyo/">
-<meta property="og:title" content="Miyo — Lightweight cross-platform API client">
-<meta property="og:description" content="A ~10 MB lightweight cross-platform API debugging client. Requests, mock, testing and load testing in one installer.">
+<meta property="og:title" content="Miyo — Developer debugging workbench in ~10 MB">
+<meta property="og:description" content="API debugging, integration test orchestration, test suites, Mock Server, AI test automation, MCP / Agent, Java live debugging and signed Kafka / XXL-JOB plugins — ~10 MB, local-first.">
 <meta property="og:image" content="https://weihubeats.github.io/Miyo/assets/home.png">
 <meta property="og:image:width" content="2880">
-<meta property="og:image:height" content="1600">
-<meta property="og:image:alt" content="Miyo — lightweight cross-platform API client">
+<meta property="og:image:height" content="1800">
+<meta property="og:image:alt" content="Miyo — developer debugging workbench">
 <meta name="twitter:card" content="summary_large_image">
-<meta name="twitter:title" content="Miyo — Lightweight cross-platform API client">
-<meta name="twitter:description" content="A ~10 MB lightweight cross-platform API client, one installer and ready to run.">
+<meta name="twitter:title" content="Miyo — Developer debugging workbench in ~10 MB">
+<meta name="twitter:description" content="API debugging, integration test orchestration, test suites, Mock Server, AI test automation, MCP / Agent and signed plugins — one local-first installer.">
 <meta name="twitter:image" content="https://weihubeats.github.io/Miyo/assets/home.png">
 <link rel="icon" type="image/png" href="./assets/favicon.png">
 <link rel="manifest" href="./manifest.json">
+<link rel="stylesheet" href="./assets/site.css">
 <script type="application/ld+json">
-{"@context":"https://schema.org","@type":"SoftwareApplication","name":"Miyo","softwareVersion":"0.0.26","applicationCategory":"DeveloperApplication","operatingSystem":"Windows, macOS, Linux","inLanguage":"en","url":"https://weihubeats.github.io/Miyo/","screenshot":"https://weihubeats.github.io/Miyo/assets/home.png","featureList":["~10 MB installer","Requests & mock server","Automated testing & load testing","Realtime WebSocket / SSE debugging","Java live method debugging (Attach 2.0)","Kafka dashboard plugin","Cookie management, undo & shortcuts","Local-first AES-256-GCM encrypted storage","AI Agent / MCP integration"],"offers":{"@type":"Offer","price":"0","priceCurrency":"USD"},"license":"https://github.com/weihubeats/Miyo/blob/main/LICENSE"}
+{"@context":"https://schema.org","@type":"SoftwareApplication","name":"Miyo","softwareVersion":"0.0.90","applicationCategory":"DeveloperApplication","operatingSystem":"Windows, macOS, Linux","inLanguage":"en","url":"https://weihubeats.github.io/Miyo/","screenshot":"https://weihubeats.github.io/Miyo/assets/home.png","featureList":["~10 MB installer","API debugging: HTTP / WebSocket / SSE / GraphQL / gRPC","Integration test flow orchestration","Test suites & batch runs","Mock Server","API test cases, load testing and CI CLI","AI test automation workspace","MCP / Agent integration (48 tools)","Java live method debugging (Attach 2.0)","Kafka debugging plugin","XXL-JOB management plugin","Local-first AES-256-GCM encrypted storage"],"offers":{"@type":"Offer","price":"0","priceCurrency":"USD"},"license":"https://github.com/weihubeats/Miyo/blob/main/LICENSE"}
 </script>
 <script type="application/ld+json">
 {"@context":"https://schema.org","@type":"FAQPage","mainEntity":[{"@type":"Question","name":"macOS says the app is damaged?","acceptedAnswer":{"@type":"Answer","text":"Not damaged — Gatekeeper blocks un-notarized apps. Run xattr -cr /Applications/Miyo.app then right-click → Open."}},{"@type":"Question","name":"Windows SmartScreen warning?","acceptedAnswer":{"@type":"Answer","text":"Click More info → Run anyway. The installer has no code-signing certificate yet — normal for open-source projects."}},{"@type":"Question","name":"Environment variables show garbled text?","acceptedAnswer":{"@type":"Answer","text":"The master.key in the data directory was lost, so values cannot be decrypted. Restore from a backup JSON (Settings → Restore)."}},{"@type":"Question","name":"MCP reports spawn ENOENT?","acceptedAnswer":{"@type":"Answer","text":"The binary is not on PATH. Since v0.0.10 use the absolute path bundled inside the installer (macOS: /Applications/Miyo.app/Contents/MacOS/miyo-mcp)."}},{"@type":"Question","name":"dev build cannot see release data?","acceptedAnswer":{"@type":"Answer","text":"Expected — dev uses the Miyo-dev data directory. Export/import a backup JSON to move data between them."}},{"@type":"Question","name":"How do I report a bug?","acceptedAnswer":{"@type":"Answer","text":"Use the Feedback button in the top bar to generate a local diagnostic report and attach it to a GitHub Issue."}}]}
 </script>
-<style>
-:root {
-  --bg: #0d1117;
-  --bg-soft: #161b22;
-  --border: #30363d;
-  --text: #e6edf3;
-  --muted: #8b949e;
-  --accent: #f78166;
-  --accent-strong: #ff7b29;
-  --green: #3fb950;
-}
-* { margin: 0; padding: 0; box-sizing: border-box; }
-html { scroll-behavior: smooth; }
-body {
-  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
-  background: var(--bg);
-  color: var(--text);
-  line-height: 1.6;
-}
-a { color: var(--accent); text-decoration: none; }
-a:hover { text-decoration: underline; }
-.container { max-width: 1080px; margin: 0 auto; padding: 0 24px; }
-
-nav {
-  position: sticky; top: 0; z-index: 10;
-  background: rgba(13,17,23,.85); backdrop-filter: blur(8px);
-  border-bottom: 1px solid var(--border);
-}
-.nav-inner { display: flex; align-items: center; justify-content: space-between; height: 60px; }
-.brand { display: flex; align-items: center; gap: 8px; font-weight: 700; font-size: 18px; color: var(--text); }
-.brand img { width: 22px; height: 22px; }
-.brand:hover { text-decoration: none; }
-.nav-links { display: flex; gap: 24px; font-size: 14px; }
-.nav-links a { color: var(--muted); }
-.nav-links a:hover { color: var(--text); text-decoration: none; }
-.nav-right { display: flex; align-items: center; gap: 20px; }
-.btn-nav {
-  background: linear-gradient(135deg, var(--accent), var(--accent-strong));
-  color: #fff; padding: 8px 18px; border-radius: 8px;
-  font-size: 14px; font-weight: 600; white-space: nowrap;
-}
-.btn-nav:hover { text-decoration: none; filter: brightness(1.08); }
-
-.hero { padding: 88px 0 56px; text-align: center; }
-.hero h1 { font-size: clamp(32px, 6vw, 52px); line-height: 1.2; letter-spacing: -.5px; }
-.hero h1 .accent { background: linear-gradient(120deg, var(--accent), var(--accent-strong)); -webkit-background-clip: text; background-clip: text; color: transparent; }
-.hero p.sub { max-width: 640px; margin: 20px auto 0; font-size: 18px; color: var(--muted); }
-.hero .cta { margin-top: 36px; display: flex; gap: 16px; justify-content: center; flex-wrap: wrap; }
-.btn {
-  display: inline-block; padding: 12px 28px; border-radius: 8px;
-  font-size: 15px; font-weight: 600; border: 1px solid var(--border);
-  transition: transform .12s ease, box-shadow .12s ease;
-}
-.btn:hover { text-decoration: none; transform: translateY(-2px); }
-.btn-primary { background: linear-gradient(135deg, var(--accent), var(--accent-strong)); color: #fff; border: none; box-shadow: 0 4px 20px rgba(247,129,102,.35); }
-.btn-ghost { color: var(--text); background: var(--bg-soft); }
-.hero .meta { margin-top: 24px; font-size: 13px; color: var(--muted); }
-.hero-shot {
-  margin: 48px auto 0; max-width: 980px;
-  border: 1px solid var(--border); border-radius: 12px; overflow: hidden;
-  box-shadow: 0 24px 80px rgba(0,0,0,.55), 0 0 0 1px rgba(247,129,102,.07), 0 12px 48px rgba(247,129,102,.12);
-}
-.hero-shot img { width: 100%; height: auto; display: block; }
-
-.badges { display: flex; gap: 10px; justify-content: center; flex-wrap: wrap; margin-top: 16px; }
-.badges img { height: 20px; }
-
-section { padding: 64px 0; }
-section + section { border-top: 1px solid var(--border); }
-h2 { font-size: 30px; text-align: center; margin-bottom: 8px; }
-.section-sub { text-align: center; color: var(--muted); max-width: 600px; margin: 0 auto 40px; }
-
-.stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 16px; }
-.stat {
-  background: var(--bg-soft); border: 1px solid var(--border); border-radius: 12px;
-  padding: 24px; text-align: center;
-}
-.stat .num { font-size: 34px; font-weight: 800; color: var(--accent); }
-.stat .label { font-size: 14px; color: var(--muted); margin-top: 4px; }
-
-.table-wrap { overflow-x: auto; border: 1px solid var(--border); border-radius: 12px; }
-table { width: 100%; border-collapse: collapse; font-size: 14px; min-width: 640px; }
-th, td { padding: 14px 18px; text-align: left; border-bottom: 1px solid var(--border); }
-th { background: var(--bg-soft); font-weight: 600; }
-tr:last-child td { border-bottom: none; }
-td.hl { color: var(--green); font-weight: 700; }
-
-.features { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 20px; }
-.feature {
-  background: var(--bg-soft); border: 1px solid var(--border); border-radius: 12px;
-  padding: 26px; transition: border-color .15s ease, transform .15s ease;
-}
-.feature:hover { border-color: var(--accent); transform: translateY(-3px); }
-.feature .icon { font-size: 28px; }
-.feature h3 { font-size: 17px; margin: 12px 0 8px; }
-.feature p { font-size: 14px; color: var(--muted); }
-
-.screenshots { display: grid; grid-template-columns: repeat(auto-fit, minmax(420px, 1fr)); gap: 24px; }
-.screenshots .shot { align-self: start; }
-.shot { border: 1px solid var(--border); border-radius: 12px; overflow: hidden; background: var(--bg-soft); }
-.shot img { width: 100%; height: auto; display: block; }
-.shot figcaption { padding: 12px 18px; font-size: 14px; color: var(--muted); border-top: 1px solid var(--border); }
-
-.download-cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 16px; margin-bottom: 32px; }
-.dl-card {
-  background: var(--bg-soft); border: 1px solid var(--border); border-radius: 12px;
-  padding: 24px; text-align: center; color: var(--text);
-}
-.dl-card:hover { text-decoration: none; border-color: var(--accent); }
-.dl-card .os { font-size: 30px; }
-.dl-card h3 { font-size: 16px; margin: 10px 0 6px; }
-.dl-card p { font-size: 13px; color: var(--muted); }
-.note { font-size: 13px; color: var(--muted); text-align: center; }
-
-footer { border-top: 1px solid var(--border); padding: 32px 0; text-align: center; color: var(--muted); font-size: 14px; }
-footer a { color: var(--muted); }
-footer a:hover { color: var(--text); }
-
-@media (max-width: 720px) {
-  .nav-links { display: none; }
-  .hero { padding: 56px 0 40px; }
-  .mobile-menu { display: block; }
-}
-.mobile-menu { display: none; position: relative; }
-.mobile-menu summary { cursor: pointer; list-style: none; color: var(--muted); font-size: 14px; padding: 8px 12px; border: 1px solid var(--border); border-radius: 8px; background: var(--bg-soft); }
-.mobile-menu summary::-webkit-details-marker { display: none; }
-.mobile-menu .menu { position: absolute; right: 0; top: 44px; min-width: 180px; background: var(--bg-soft); border: 1px solid var(--border); border-radius: 12px; padding: 8px; display: flex; flex-direction: column; }
-.mobile-menu .menu a { color: var(--muted); padding: 10px 12px; border-radius: 8px; font-size: 14px; }
-.mobile-menu .menu a:hover { color: var(--text); background: rgba(255,255,255,.04); text-decoration: none; }
-.faq { display: flex; flex-direction: column; gap: 12px; max-width: 760px; margin: 0 auto; }
-.faq details { background: var(--bg-soft); border: 1px solid var(--border); border-radius: 12px; padding: 16px 20px; }
-.faq summary { cursor: pointer; font-weight: 600; font-size: 15px; }
-.faq details p { margin-top: 10px; font-size: 14px; color: var(--muted); }
-.faq code { background: rgba(255,255,255,.06); padding: 1px 6px; border-radius: 6px; font-size: 13px; }
-.codeblock { background: #0a0d12; border: 1px solid var(--border); border-radius: 12px; padding: 18px 20px; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 13px; overflow-x: auto; max-width: 760px; margin: 24px auto 0; color: #c9d1d9; white-space: pre; }
-</style>
 </head>
 <body>
 
@@ -207,8 +72,9 @@ footer a:hover { color: var(--text); }
 </nav>
 
 <header class="hero container" id="top">
-  <h1>A cross-platform API client<br><span class="accent">in ~10 MB</span></h1>
-  <p class="sub">One installer, ready to run. Requests, mock server, automated testing and load testing built in — no bundled browser engine, no Node sandbox, no JRE.</p>
+  <div class="eyebrow">Local-first · No account · Apache-2.0</div>
+  <h1>A developer debugging workbench<br><span class="accent">in ~10 MB</span></h1>
+  <p class="sub">API debugging, integration test orchestration, test suites and batch runs, WebSocket / SSE / GraphQL / gRPC, Mock Server, AI test automation, MCP / Agent, Java live debugging and signed plugins — one installer, ready to run.</p>
   <div class="badges">
     <img src="https://github.com/weihubeats/Miyo/actions/workflows/ci.yml/badge.svg" alt="CI">
     <img src="https://img.shields.io/github/v/release/weihubeats/Miyo" alt="Release">
@@ -219,11 +85,8 @@ footer a:hover { color: var(--text); }
     <a class="btn btn-ghost" href="https://github.com/weihubeats/Miyo">View source</a>
   </div>
   <p class="meta">Rust + Tauri 2 + system WebView · Windows / macOS / Linux · Apache-2.0</p>
-  <figure class="hero-shot">
-    <picture>
-      <source type="image/webp" srcset="./assets/api-home.webp">
-      <img src="./assets/api-home.png" alt="Miyo workspace — request editor with a mock 200 response" width="2880" height="1600">
-    </picture>
+  <figure class="hero-shot" data-zoom>
+    <img src="./assets/api-home.png" alt="Miyo workspace — API debugging request editor with a 200 response" width="2880" height="1800">
   </figure>
 </header>
 
@@ -242,21 +105,22 @@ footer a:hover { color: var(--text); }
 
 <section id="features">
   <div class="container">
-    <h2>Fast, without cutting features</h2>
-    <p class="section-sub">Rust LTO + a single-process model + zero-copy SQLite storage.</p>
+    <h2>One workbench, the whole debugging loop</h2>
+    <p class="section-sub">Rust LTO + a single-process model + zero-copy SQLite storage. Every capability below is implemented in the current main branch.</p>
     <div class="features">
-      <div class="feature"><div class="icon">🚀</div><h3>Requests & editing</h3><p>8 HTTP methods, 6 body types; paste-to-import cURL; {{name}} variables resolved everywhere; per-tab drafts.</p></div>
-      <div class="feature"><div class="icon">🔐</div><h3>Auth & security</h3><p>API Key / Basic / Bearer / OAuth2 (all four flows); values encrypted with AES-256-GCM; cookie replay + global proxy.</p></div>
-      <div class="feature"><div class="icon">🧪</div><h3>Mock server</h3><p>Local axum mock with port auto-probing, fully offline; rules first, template variables for dynamic responses, hot-reload and fault injection.</p></div>
-      <div class="feature"><div class="icon">✅</div><h3>Testing & load testing</h3><p>JSON test scripts + multi-case drawer: variable injection, extraction, assertions; load tests chart QPS and P50/P90/P99.</p></div>
-      <div class="feature"><div class="icon">🎨</div><h3>Appearance & preferences</h3><p>System / dark / light themes; configurable request timeout; auto-increment sequences; multi-project tabs keep drafts.</p></div>
-      <div class="feature"><div class="icon">📡</div><h3>GraphQL workbench</h3><p>Dedicated debugging view: Query / Variables / OperationName, with data and errors rendered per GraphQL semantics.</p></div>
-      <div class="feature"><div class="icon">⚡</div><h3>Realtime debugging</h3><p>WebSocket send/receive / Ping / auto-reconnect plus SSE subscribe and frame parsing, in a pop-out window.</p></div>
-      <div class="feature"><div class="icon">🔁</div><h3>Environment interop</h3><p>Environment import/export (native / Postman); OpenAPI 3.1 auto-normalized on import; Rust / PHP snippets importable too.</p></div>
+      <div class="feature"><div class="icon">🚀</div><h3>API debugging</h3><p>HTTP, WebSocket, SSE, GraphQL and gRPC; 8 HTTP methods, 6 body types; paste-to-import cURL; {{name}} variables resolved everywhere; multi-tab with per-tab drafts.</p></div>
+      <div class="feature"><div class="icon">🔗</div><h3>Integration testing</h3><p>Orchestrate cross-endpoint business flows: ordered steps, setup / teardown, extracted variables chained with {{var}}, per-step assertions and run history.</p></div>
+      <div class="feature"><div class="icon">🗂️</div><h3>Test suites &amp; batch runs</h3><p>Group scenarios into suites, run serially or in parallel (1–50), pause / resume / cancel, recover after crashes, rerun failed cases and export reports.</p></div>
+      <div class="feature"><div class="icon">🧪</div><h3>Mock Server</h3><p>Local axum mock with port auto-probing, fully offline; rules first, template variables, hot reload and delay / fault injection.</p></div>
+      <div class="feature"><div class="icon">✅</div><h3>API test cases &amp; CI</h3><p>Per-endpoint multi-case management with assertions and extractors; load tests chart QPS and P50/P99; headless <code>miyo-cli</code> with JUnit output.</p></div>
+      <div class="feature"><div class="icon">🤖</div><h3>AI test automation</h3><p>OpenAI-compatible model config, streaming chat with tool calls, side-effect approval cards, and scenario / test-case / fix / coverage / dependency artifact previews.</p></div>
+      <div class="feature"><div class="icon">🔐</div><h3>Auth &amp; security</h3><p>API Key / Basic / Bearer / OAuth2 (all four flows); secrets encrypted at rest with AES-256-GCM; cookie replay, global proxy and configurable timeout.</p></div>
+      <div class="feature"><div class="icon">🔌</div><h3>MCP / Agent integration</h3><p>Loopback Agent control plane + <code>miyo-mcp</code> with 48 tools: save cURLs, author and run scenarios, manage test cases and analyze runs from Claude Code / Cursor.</p></div>
+      <div class="feature"><div class="icon">📡</div><h3>GraphQL &amp; realtime</h3><p>Dedicated GraphQL view (Query / Variables / OperationName, data vs errors) and WebSocket / SSE debugging with Ping, auto-reconnect and pop-out window.</p></div>
       <div class="feature"><div class="icon">🔄</div><h3>Import / export</h3><p>OpenAPI 3.x / Swagger 2.0 / Postman v2.1 interop; Markdown docs; client code in cURL / JavaScript / Java / Go / Rust / Python / PHP with syntax highlighting.</p></div>
-      <div class="feature"><div class="icon">🤖</div><h3>AI Agent integration</h3><p>Built-in MCP server and local HTTP control plane: save a cURL or a Java method as an endpoint with one sentence.</p></div>
       <div class="feature"><div class="icon">☕</div><h3>Java live debugging</h3><p>Attach to a local JVM with zero source changes: discover processes, browse classes / Spring Beans and invoke methods under risk grading.</p></div>
-      <div class="feature"><div class="icon">🛰️</div><h3>Kafka dashboard plugin</h3><p>Signed <code>ui-sidecar</code> plugin with bundled rdkafka: multi-cluster Topics, Brokers, Consumer Groups, Produce / Consume and message search.</p></div>
+      <div class="feature"><div class="icon">🛰️</div><h3>Kafka &amp; XXL-JOB plugins</h3><p>Signed <code>ui-sidecar</code> plugins with their own sidecars: Kafka clusters / Topics / Produce / Consume / Consumer Groups, and XXL-JOB Admin / Jobs / GLUE / Cron / Logs.</p></div>
+      <div class="feature"><div class="icon">🎨</div><h3>Appearance &amp; preferences</h3><p>System / dark / light themes; configurable request timeout; auto-increment sequences; team sync over git with automatic redaction.</p></div>
     </div>
   </div>
 </section>
@@ -275,8 +139,10 @@ footer a:hover { color: var(--text); }
           <tr><td>App shell</td><td class="hl">System WebView</td><td>Chromium + Node.js</td><td>Chromium + Node.js</td><td>Chromium + Node.js</td></tr>
           <tr><td>Account required</td><td class="hl">No — local-first</td><td>Sign-in pushed</td><td>No</td><td>Sign-in pushed</td></tr>
           <tr><td>Built-in mock server</td><td class="hl">Yes (port probing, rules, delays/faults)</td><td>Cloud, limited on free</td><td>—</td><td>Yes</td></tr>
+          <tr><td>Integration tests &amp; suites</td><td class="hl">Yes (flows, batches, reports)</td><td>Limited in free</td><td>—</td><td>—</td></tr>
           <tr><td>GUI tests + CLI in one app</td><td class="hl">Yes (miyo-cli, JUnit)</td><td>Via separate Newman</td><td>Via bruno-cli</td><td>—</td></tr>
           <tr><td>Load testing</td><td class="hl">Built-in (QPS / P50-P99)</td><td>Paid plans</td><td>—</td><td>—</td></tr>
+          <tr><td>AI test automation</td><td class="hl">Built-in (tools + approval)</td><td>Limited</td><td>Via MCP</td><td>—</td></tr>
           <tr><td>License</td><td class="hl">Apache-2.0</td><td>Proprietary</td><td>MIT</td><td>Proprietary</td></tr>
         </tbody>
       </table>
@@ -289,7 +155,7 @@ footer a:hover { color: var(--text); }
     <h2>AI Agent integration</h2>
     <p class="section-sub">The app starts a loopback control plane on launch, with one-click global client setup so agents in any repo can save endpoints or author integration tests. Full guide: <a href="./docs/en/agent/">Agent integration</a>.</p>
     <div class="features">
-      <div class="feature"><div class="icon">🤖</div><h3>MCP server (recommended)</h3><p>One-click setup in Settings → MCP configures global MCP for Cursor, Claude Code &amp; OpenCode plus a cross-repo <code>miyo</code> Skill, unlocking 37 tools for endpoints, test cases, and scenarios.</p></div>
+      <div class="feature"><div class="icon">🤖</div><h3>MCP server (recommended)</h3><p>One-click setup in Settings → MCP configures global MCP for Cursor, Claude Code &amp; OpenCode plus a cross-repo <code>miyo</code> Skill, unlocking 48 tools for endpoints, test cases, scenarios, run analysis and Java debugging — each tool can be switched off individually.</p></div>
       <div class="feature"><div class="icon">🔌</div><h3>Direct HTTP</h3><p>Any HTTP-capable tool can call the <code>127.0.0.1:4110</code> control plane: POST /agent/curl to import, GET /agent/projects, /agent/endpoints, /agent/health to query.</p></div>
       <div class="feature"><div class="icon">🔒</div><h3>Local-first security</h3><p>Loopback-only binding with random UUID token (0600); 5-tier permission matrix enforced server-side, high-risk actions off by default, and sensitive values automatically redacted.</p></div>
     </div>
@@ -304,27 +170,32 @@ footer a:hover { color: var(--text); }
 <section id="plugins">
   <div class="container">
     <h2>Plugins &amp; developer workbenches</h2>
-    <p class="section-sub">Java live debugging built in, Kafka management as an independent signed plugin. Full guide: <a href="./docs/en/plugins/">Plugins &amp; Workbenches</a>.</p>
+    <p class="section-sub">Java live debugging built in; Kafka and XXL-JOB management ship as independent signed plugins from the Ed25519-verified plugin market. Full guide: <a href="./docs/en/plugins/">Plugins &amp; Workbenches</a>.</p>
     <div class="features">
       <div class="feature"><div class="icon">☕</div><h3>Java method debugging 2.0</h3><p>Discover local JVMs, inject a loopback-only debugging Agent after your confirmation, browse loaded classes / Spring Beans / methods and invoke them via controlled reflection. No SDK, no source edits, no restart. Risk-graded calls, plus v1 Runtime SDK compatibility. <a href="https://github.com/weihubeats/Miyo/blob/main/docs/JAVA-DEBUG.md">Architecture docs</a>.</p></div>
-      <div class="feature"><div class="icon">🛰️</div><h3>Kafka dashboard (<code>com.miyo.kafka</code>)</h3><p>Independent <code>ui-sidecar</code> plugin (v0.1.3, Miyo ≥ 0.0.86) with its own <code>rdkafka</code> sidecar — no Java or Kafka CLI needed. Multi-cluster Topics / Brokers / Consumer Groups, Produce &amp; Consume, message search by <code>messageId</code> or <code>Partition + Offset</code>, and Lag history. Debug consumption never commits offsets; credentials are AES-256-GCM encrypted. <a href="https://github.com/weihubeats/Miyo/blob/main/plugins/kafka/README.md">Plugin docs</a>.</p></div>
+      <div class="feature"><div class="icon">🛰️</div><h3>Kafka debugging (<code>com.miyo.kafka</code>)</h3><p>Independent <code>ui-sidecar</code> plugin (v0.1.3, Miyo ≥ 0.0.86) with its own <code>rdkafka</code> sidecar — no Java or Kafka CLI needed. Multi-cluster Topics / Brokers / Consumer Groups, Produce &amp; Consume, message search by <code>messageId</code> or <code>Partition + Offset</code>, and Lag diagnostics. Debug consumption never commits offsets; credentials are AES-256-GCM encrypted. <a href="https://github.com/weihubeats/Miyo/blob/main/plugins/kafka/README.md">Plugin docs</a>.</p></div>
+      <div class="feature"><div class="icon">🗓️</div><h3>XXL-JOB management (<code>com.miyo.xxl-job</code>)</h3><p>Independent <code>ui-sidecar</code> plugin (v0.0.1, Miyo ≥ 0.0.86) driven purely by the XXL-JOB Admin HTTP API: multi-instance admin management, job control and manual triggers, GLUE workbench with diff / history / rollback, Quartz Cron debugging, executors and scheduling logs. <a href="https://github.com/weihubeats/Miyo/blob/main/plugins/xxl-job/README.md">Plugin docs</a>.</p></div>
     </div>
     <div class="screenshots" style="margin-top:24px">
-      <figure class="shot">
-        <img src="./assets/java-debug.png" alt="Miyo Java live debugging workbench" loading="lazy" width="2880" height="1800">
+      <figure class="shot" data-zoom>
+        <div class="shot-media"><img src="./assets/java-debug.png" alt="Miyo Java live debugging workbench" loading="lazy" width="2880" height="1800"></div>
         <figcaption>Java debugging — process discovery, Attach session, business-class browser and method list</figcaption>
       </figure>
-      <figure class="shot">
-        <img src="./assets/kafka-overview.png" alt="Miyo Kafka plugin overview" loading="lazy" width="2880" height="1800">
+      <figure class="shot" data-zoom>
+        <div class="shot-media"><img src="./assets/kafka-overview.png" alt="Miyo Kafka plugin overview" loading="lazy" width="2880" height="1800"></div>
         <figcaption>Kafka overview — cluster health, partition / ISR status and Sidecar runtime</figcaption>
       </figure>
-      <figure class="shot">
-        <img src="./assets/kafka-groups.png" alt="Miyo Kafka Consumer Groups" loading="lazy" width="2880" height="1800">
+      <figure class="shot" data-zoom>
+        <div class="shot-media"><img src="./assets/kafka-groups.png" alt="Miyo Kafka Consumer Groups" loading="lazy" width="2880" height="1800"></div>
         <figcaption>Kafka Consumer Groups — read-only lag diagnostics by Group / Topic / Partition</figcaption>
       </figure>
-      <figure class="shot">
-        <img src="./assets/kafka-produce.png" alt="Miyo Kafka message producer" loading="lazy" width="2880" height="1800">
+      <figure class="shot" data-zoom>
+        <div class="shot-media"><img src="./assets/kafka-produce.png" alt="Miyo Kafka message producer" loading="lazy" width="2880" height="1800"></div>
         <figcaption>Kafka producer — Key / Value / Headers with real delivery report preview</figcaption>
+      </figure>
+      <figure class="shot" data-zoom>
+        <div class="shot-media"><img src="./assets/plugins.png" alt="Miyo plugin center — official signed market" loading="lazy" width="2880" height="1800"></div>
+        <figcaption>Plugin center — Ed25519-verified market, permissions, local install and version rollback</figcaption>
       </figure>
     </div>
     <p class="note">Screenshots show real plugin UIs rendered with fictional sample data.</p>
@@ -334,34 +205,30 @@ footer a:hover { color: var(--text); }
 <section id="screenshots">
   <div class="container">
     <h2>A quick look</h2>
-    <p class="section-sub">Dark / light / follow-system themes.</p>
+    <p class="section-sub">Real current-version UI with sample data · click any image to enlarge · dark / light / follow-system themes.</p>
     <div class="screenshots">
-      <figure class="shot">
-        <picture>
-          <source type="image/webp" srcset="./assets/home.webp">
-          <img src="./assets/home.png" alt="Miyo dashboard" loading="lazy" width="2880" height="1600">
-        </picture>
-        <figcaption>Dashboard — welcome stats, recent activity, project cards, drag-and-drop import</figcaption>
+      <figure class="shot" data-zoom>
+        <div class="shot-media"><img src="./assets/home.png" alt="Miyo dashboard" loading="lazy" width="2880" height="1800"></div>
+        <figcaption>Dashboard — workbench switcher, welcome stats, project cards, team grouping and drag-and-drop import</figcaption>
       </figure>
-      <figure class="shot">
-        <picture>
-          <source type="image/webp" srcset="./assets/api-home.webp">
-          <img src="./assets/api-home.png" alt="Miyo workspace" loading="lazy" width="2880" height="1600">
-        </picture>
-        <figcaption>Workspace — request editing / syntax highlighting / mock / testing / load testing</figcaption>
+      <figure class="shot" data-zoom>
+        <div class="shot-media"><img src="./assets/api-home.png" alt="Miyo API debugging workspace" loading="lazy" width="2880" height="1800"></div>
+        <figcaption>API debugging — request editor with Params / Auth / Headers / Body / Path / Scripts / Examples / Code and a 200 response</figcaption>
       </figure>
-      <figure class="shot">
-        <picture>
-          <source type="image/webp" srcset="./assets/graphql.webp">
-          <img src="./assets/graphql.png" alt="Miyo GraphQL workbench" loading="lazy" width="2880" height="1600">
-        </picture>
-        <figcaption>GraphQL workbench — Query / Variables / OperationName with data vs errors rendered per GraphQL semantics</figcaption>
+      <figure class="shot" data-zoom>
+        <div class="shot-media"><img src="./assets/integration.png" alt="Miyo integration test workflow editor" loading="lazy" width="2880" height="1800"></div>
+        <figcaption>Integration testing — multi-step workflow with chained variables, assertions and scenario overview</figcaption>
       </figure>
-      <figure class="shot">
-        <picture>
-          <source type="image/webp" srcset="./assets/realtime.webp">
-          <img src="./assets/realtime.png" alt="Miyo realtime debugging" loading="lazy" width="2880" height="1600">
-        </picture>
+      <figure class="shot" data-zoom>
+        <div class="shot-media"><img src="./assets/test-suites.png" alt="Miyo test suites" loading="lazy" width="2880" height="1800"></div>
+        <figcaption>Test suites — group scenarios and run batch executions with failure policies and reports</figcaption>
+      </figure>
+      <figure class="shot" data-zoom>
+        <div class="shot-media"><img src="./assets/ai-test.png" alt="Miyo AI test automation workspace" loading="lazy" width="2880" height="1800"></div>
+        <figcaption>AI test automation — tool calls, side-effect approval cards and artifact previews</figcaption>
+      </figure>
+      <figure class="shot" data-zoom>
+        <div class="shot-media"><img src="./assets/realtime.png" alt="Miyo realtime debugging" loading="lazy" width="2880" height="1800"></div>
         <figcaption>Realtime debugging — WebSocket / SSE frame log with Ping, auto-reconnect and pop-out window</figcaption>
       </figure>
     </div>
@@ -371,7 +238,7 @@ footer a:hover { color: var(--text); }
 <section id="faq">
   <div class="container">
     <h2>FAQ</h2>
-    <p class="section-sub">More in the <a href="./docs/en/user-guide/#11-faq">user guide FAQ</a>.</p>
+    <p class="section-sub">More in the <a href="./docs/en/user-guide/#17-faq">user guide FAQ</a>.</p>
     <div class="faq">
       <details open><summary>macOS says the app is "damaged"?</summary><p>It isn't — that's Gatekeeper blocking an un-notarized app. Move it to Applications, run <code>xattr -cr /Applications/Miyo.app</code>, then right-click → Open.</p></details>
       <details><summary>Windows SmartScreen warning?</summary><p>Click "More info → Run anyway". The installer has no code-signing certificate yet — normal for open-source apps.</p></details>
@@ -385,7 +252,7 @@ footer a:hover { color: var(--text); }
 
 <section id="download">
   <div class="container">
-    <h2>Download & install</h2>
+    <h2>Download &amp; install</h2>
     <p class="section-sub">Grab the latest build from GitHub Releases; in-app updates supported.</p>
     <div class="download-cards">
       <a class="dl-card" href="https://github.com/weihubeats/Miyo/releases/latest">
@@ -408,7 +275,7 @@ footer a:hover { color: var(--text); }
     <p class="section-sub">Bilingual docs, versioned with the repository.</p>
     <div class="download-cards">
       <a class="dl-card" href="./docs/en/user-guide/">
-        <div class="os">📖</div><h3>User Guide</h3><p>Install / requests / mock / testing / preferences</p>
+        <div class="os">📖</div><h3>User Guide</h3><p>17 sections: install / API debugging / environments / tests / integration / suites / AI / plugins / sync / FAQ</p>
       </a>
       <a class="dl-card" href="https://github.com/weihubeats/Miyo/blob/main/README.md">
         <div class="os">📘</div><h3>README</h3><p>Features / downloads / building</p>
@@ -423,12 +290,11 @@ footer a:hover { color: var(--text); }
         <div class="os">🚚</div><h3>Migration Guide</h3><p>Move from Apifox / Postman</p>
       </a>
       <a class="dl-card" href="./docs/en/cli/">
-        <h3>CLI test runner</h3>
-        <p>Run API collections headlessly in CI with JUnit reports — fail the pipeline on regressions.</p>
+        <div class="os">💻</div><h3>CLI Test Runner</h3><p>Run API collections headlessly in CI with JUnit reports</p>
       </a>
       <a class="dl-card" href="./docs/en/plugins/">
         <div class="os">🧩</div><h3>Plugins &amp; Workbenches</h3>
-        <p>Java live debugging + Kafka dashboard: screenshots, features and install guides</p>
+        <p>Java live debugging + Kafka + XXL-JOB: screenshots, features and install guides</p>
       </a>
       <a class="dl-card" href="./docs/changelog/">
         <div class="os">📗</div><h3>Changelog</h3><p>What's new in each version</p>
@@ -444,5 +310,6 @@ footer a:hover { color: var(--text); }
   </div>
 </footer>
 
+<script src="./assets/site.js"></script>
 </body>
 </html>
