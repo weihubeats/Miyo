@@ -72,8 +72,10 @@ const connectionTone = computed(() => {
   return 'muted'
 })
 
-function applyHostTheme(mode: 'dark' | 'light'): void {
-  document.documentElement.setAttribute('data-host-theme', mode)
+function applyHostTheme(mode: 'dark' | 'light', style?: 'studio' | 'minimal' | 'soft'): void {
+  const root = document.documentElement
+  root.setAttribute('data-host-theme', mode)
+  if (style) root.setAttribute('data-host-style', style)
 }
 
 async function onHeaderInstanceChange(value: string | number): Promise<void> {
@@ -104,8 +106,14 @@ setSessionExpiredHandler((instanceId) => {
 
 onMounted(() => {
   const injected = document.documentElement.getAttribute('data-host-theme')
+  const injectedStyle = document.documentElement.getAttribute('data-host-style')
   if (injected === 'dark' || injected === 'light') {
-    applyHostTheme(injected)
+    applyHostTheme(
+      injected,
+      injectedStyle === 'studio' || injectedStyle === 'minimal' || injectedStyle === 'soft'
+        ? injectedStyle
+        : undefined,
+    )
   }
   instancesLoading.value = true
   void (async () => {
