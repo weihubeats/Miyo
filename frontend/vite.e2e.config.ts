@@ -23,7 +23,7 @@ export default defineConfig({
       '@tauri-apps/plugin-dialog': fileURLToPath(new URL('./src/e2e/mockDialog.ts', import.meta.url)),
     },
   },
-  server: { port: 5199, strictPort: true },
+  server: { host: '127.0.0.1', port: 5199, strictPort: true },
   base: './',
   clearScreen: false,
   envPrefix: ['VITE_', 'TAURI_ENV_'],
