@@ -84,7 +84,7 @@ function forwardBack(): boolean {
 <template>
   <header class="miyo-topbar">
     <Brand v-if="!hideBrand" :title="title" :subtitle="subtitle" class="miyo-topbar-brand" />
-    <WorkbenchSwitcher v-if="!hideBrand" />
+    <WorkbenchSwitcher v-if="!hideBrand" generic-label />
     <BackButton
       v-if="!hideBack"
       :label="resolvedBackLabel"

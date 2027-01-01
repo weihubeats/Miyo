@@ -10,7 +10,7 @@
   ],
   "icon": "package",
   "kind": "ui",
-  "min_app_version": "0.0.60",
+  "min_app_version": "0.0.86",
   "sdk_version": 1,
   "nav": [
     {

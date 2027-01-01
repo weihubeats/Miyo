@@ -17,7 +17,7 @@ export function javaManifest(overrides?: Partial<PluginManifest>): PluginManifes
     version: '0.1.0',
     authors: ['Miyo'],
     kind: 'ui',
-    min_app_version: '0.0.60',
+    min_app_version: '0.0.86',
     sdk_version: 1,
     nav: [
       { id: 'main', label_key: 'pnav.javaDebug', icon: 'package', route: '/java-debug', order: 40 },

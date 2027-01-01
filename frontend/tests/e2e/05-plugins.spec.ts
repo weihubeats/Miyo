@@ -8,8 +8,9 @@ test.describe('第五组：插件中心', () => {
     await expect(page.getByText('Java 方法调试').first()).toBeVisible()
     await expect(page.getByText('插件中心').first()).toBeVisible()
     await page.getByRole('tab', { name: '市场' }).click()
-    await expect(page.getByText('Kafka 调试工作台').first()).toBeVisible()
-    await expect(page.getByText('官方签名').first()).toBeVisible()
+    await expect(page.getByText('Kafka 调试').first()).toBeVisible()
+    await expect(page.getByText('索引签名已验证').first()).toBeVisible()
+    await expect(page.getByText('XXL-JOB 管理工作台').first()).toBeVisible()
   })
 
   test('启用 / 停用插件更新安装状态', async ({ page }) => {

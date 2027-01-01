@@ -12,6 +12,7 @@ import { useLocaleStore } from '@/stores/locale'
 import { useToast } from '@/composables/useToast'
 import { usePluginManager } from '@/plugins/manager'
 import { javaView } from '@/testUtils/pluginFixture'
+import type { MarketEntryView } from '@/types/generated/MarketEntryView'
 
 const { invokeMock, openMock } = vi.hoisted(() => ({
   invokeMock: vi.fn(),
@@ -156,6 +157,133 @@ describe('PluginsView 本地包安装启用交互', () => {
     expect(warning.message).toContain('文件完整性复核失败')
     expect(warning.action?.label).toBe('启用插件')
     expect(useToast().toasts.value.map((t) => t.title)).not.toContain('已安装并启用「Java 方法调试」')
+    wrapper.unmount()
+  })
+})
+
+
+describe('PluginsView 市场模式', () => {
+  const entries: MarketEntryView[] = [
+    {
+      id: 'com.miyo.java-debug',
+      name: 'Java 方法调试',
+      version: '0.1.0',
+      authors: ['Miyo'],
+      description: 'Java 调试插件',
+      category: 'debuggers',
+      permissions: ['std.storage', 'java.runtime.attach'],
+      min_app_version: '0.0.86',
+      sdk_version: 1,
+      changelog: 'Java Debug 2.0',
+      download_url: '',
+      downloads: null,
+    },
+    {
+      id: 'com.miyo.kafka',
+      name: 'Kafka 调试',
+      version: '0.1.3',
+      authors: ['Miyo'],
+      description: 'Kafka 调试与消费组观察',
+      category: 'messaging',
+      permissions: ['std.storage', 'runtime.process.start'],
+      min_app_version: '0.0.86',
+      sdk_version: 1,
+      changelog: '0.1.3 统一下拉组件',
+      download_url: '',
+      downloads: { 'macos-arm64': 'https://example.test/kafka.miyo' },
+    },
+    {
+      id: 'com.miyo.xxl-job',
+      name: 'XXL-JOB 管理工作台',
+      version: '0.0.1',
+      authors: ['XXL-JOB Team'],
+      description: 'XXL-JOB 调度管理工作台',
+      category: 'scheduling',
+      permissions: ['std.storage'],
+      min_app_version: '0.0.86',
+      sdk_version: 1,
+      changelog: '0.0.1 首个独立发布',
+      download_url: '',
+      downloads: { 'macos-arm64': 'https://example.test/xxl.miyo' },
+    },
+  ]
+
+  async function mountMarket() {
+    const catalog = [
+      {
+        manifest: javaView({ manifest: { min_app_version: '0.0.86' } }).manifest,
+        source: 'builtin',
+        installed: false,
+        installed_version: null,
+        compatible: true,
+      },
+    ]
+    invokeMock.mockImplementation(async (cmd: string) => {
+      if (cmd.endsWith('plugin_list_installed')) return []
+      if (cmd.endsWith('plugin_list_catalog')) return catalog
+      if (cmd.endsWith('plugin_market_index')) {
+        return {
+          schemaVersion: 1,
+          updated_at: '2027-01-01',
+          trust: 'official',
+          platform: 'macos-arm64',
+          plugins: entries,
+        }
+      }
+      throw new Error(`unexpected ${cmd}`)
+    })
+    const wrapper = mount(PluginsView, {
+      attachTo: document.body,
+      global: { plugins: [router] },
+    })
+    await vi.waitFor(() => expect(invokeMock).toHaveBeenCalled())
+    await wrapper.find('button.seg-item[data-value="market"]').trigger('click')
+    await vi.waitFor(() => expect(wrapper.findAll('.pmc')).toHaveLength(3))
+    return wrapper
+  }
+
+  it('市场列表支持名称、ID、作者搜索，分类筛选、无结果与清空恢复', async () => {
+    const wrapper = await mountMarket()
+    const search = wrapper.find('input[placeholder*="搜索插件"]')
+
+    await search.setValue('XXL-JOB')
+    await vi.waitFor(() => expect(wrapper.findAll('.pmc')).toHaveLength(1))
+    expect(wrapper.find('.pmc-name').text()).toBe('XXL-JOB 管理工作台')
+
+    await search.setValue('com.miyo.kafka')
+    await vi.waitFor(() => expect(wrapper.findAll('.pmc')).toHaveLength(1))
+    expect(wrapper.find('.pmc-name').text()).toBe('Kafka 调试')
+
+    await search.setValue('XXL-JOB Team')
+    await vi.waitFor(() => expect(wrapper.findAll('.pmc')).toHaveLength(1))
+    expect(wrapper.find('.pmc-name').text()).toBe('XXL-JOB 管理工作台')
+
+    await search.setValue('no-such-plugin')
+    await vi.waitFor(() => expect(wrapper.find('.es-title').text()).toBe('没有匹配的插件'))
+    await wrapper.find('.es-actions button').trigger('click')
+    await vi.waitFor(() => expect(wrapper.findAll('.pmc')).toHaveLength(3))
+
+    await wrapper.findAll('.pmf-chip').find((el) => el.text() === '消息队列')!.trigger('click')
+    await vi.waitFor(() => expect(wrapper.findAll('.pmc')).toHaveLength(1))
+    expect(wrapper.find('.pmc-name').text()).toBe('Kafka 调试')
+    wrapper.unmount()
+  })
+
+  it('内置/独立类型、权限摘要与市场详情抽屉数据来自 MarketEntryView', async () => {
+    const wrapper = await mountMarket()
+    const cards = wrapper.findAll('.pmc')
+    expect(cards[0]!.find('.pmc-type').text()).toBe('随应用内置')
+    expect(cards[1]!.find('.pmc-type').text()).toBe('独立插件')
+    expect(cards[0]!.find('.pps-summary').text()).toBe('权限 2 项 · 高风险 1 项')
+
+    await cards[1]!.find('.pmc-detail-link').trigger('click')
+    await vi.waitFor(() => expect(document.body.querySelector('.pmd')).toBeTruthy())
+    const drawer = document.body.querySelector('.pmd')!
+    expect(drawer.textContent).toContain('Kafka 调试')
+    expect(drawer.textContent).toContain('com.miyo.kafka')
+    expect(drawer.textContent).toContain('Kafka 调试与消费组观察')
+    expect(drawer.textContent).toContain('0.1.3 统一下拉组件')
+    expect(drawer.textContent).toContain('macos-arm64')
     wrapper.unmount()
   })
 })

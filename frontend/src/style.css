@@ -1229,8 +1229,9 @@ kbd,
   align-self: stretch;
   -webkit-app-region: drag;
 }
-/* Brand 区收窄为内容自适应（工作区顶栏惯例的 flex:1 会把返回钮挤到中段）。 */
-.miyo-topbar-brand {
+/* Brand 区收窄为内容自适应（工作区顶栏惯例的 flex:1 会把返回钮挤到中段）。
+   需要双类选择器压过 Brand.vue scoped 的 `.brand { flex: 1 }`。 */
+.miyo-topbar > .brand.miyo-topbar-brand {
   flex: 0 1 auto;
   min-width: 0;
   max-width: 280px;

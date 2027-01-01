@@ -440,7 +440,41 @@ function mockPluginView(id: string, opts: { highRisk?: boolean; unsigned?: boole
 
 function handlePluginCommand(cmd: string, args: Any): unknown | undefined {
   if (cmd === 'plugin_list_installed') return clone(state.plugins)
-  if (cmd === 'plugin_list_catalog') return []
+  if (cmd === 'plugin_list_catalog') {
+    const java = state.plugins.find((p) => p.id === 'com.miyo.java-debug')
+    return [
+      {
+        manifest: {
+          id: 'com.miyo.java-debug',
+          name: 'Java 方法调试',
+          name_key: 'pnav.javaDebug',
+          description: '发现本机 Java 进程、注入调试 Agent、类 / Bean / 方法浏览与受控调用。',
+          description_key: 'plugins.javaDebugDesc',
+          version: '0.1.0',
+          authors: ['Miyo'],
+          icon: 'package',
+          kind: 'ui',
+          min_app_version: '0.0.86',
+          sdk_version: 1,
+          permissions: [
+            'std.storage',
+            'std.env.read',
+            'std.notify',
+            'std.log',
+            'std.events',
+            'java.process.discover',
+            'java.runtime.attach',
+            'java.class.inspect',
+            'java.method.invoke',
+          ],
+        },
+        source: 'builtin',
+        installed: Boolean(java),
+        installed_version: java ? java.version : null,
+        compatible: true,
+      },
+    ]
+  }
   if (cmd === 'plugin_market_index') {
     return {
       schemaVersion: 1,
@@ -449,21 +483,68 @@ function handlePluginCommand(cmd: string, args: Any): unknown | undefined {
       platform: 'macos-arm64',
       plugins: [
         {
-          id: 'com.miyo.kafka',
-          name: 'Kafka 调试工作台',
+          id: 'com.miyo.java-debug',
+          name: 'Java 方法调试',
           authors: ['Miyo'],
-          version: '0.1.3',
-          description: 'Kafka 调试与消费组观察',
-          category: 'middleware',
-          permissions: ['runtime.process.start', 'std.network'],
+          version: '0.1.0',
+          description: '发现本机 Java 进程、注入调试 Agent、类 / Bean / 方法浏览与受控调用。',
+          category: 'debuggers',
+          permissions: [
+            'std.storage',
+            'std.env.read',
+            'std.notify',
+            'std.log',
+            'std.events',
+            'java.process.discover',
+            'java.runtime.attach',
+            'java.class.inspect',
+            'java.method.invoke',
+          ],
           min_app_version: '0.0.86',
           sdk_version: 1,
-          changelog: '',
-          download_url: 'https://example.test/kafka.miyo',
-          platforms: ['macos-arm64', 'macos-x64', 'linux-x64', 'windows-x64'],
-          downloads: { 'macos-arm64': 'https://example.test/kafka.miyo' },
-          installed: false,
-          installable: true,
+          changelog: '0.1.0 Java Debug 2.0：Attach 链路（launcher sidecar + 注入式 Agent + Spring 捕获）。',
+          download_url: '',
+          downloads: null,
+        },
+        {
+          id: 'com.miyo.kafka',
+          name: 'Kafka 调试',
+          authors: ['Miyo'],
+          version: '0.1.3',
+          description: 'Kafka 集群、Topic、消息生产与消费调试工作台。',
+          category: 'messaging',
+          permissions: ['std.storage', 'std.events', 'runtime.process.start', 'runtime.process.stop'],
+          min_app_version: '0.0.86',
+          sdk_version: 1,
+          changelog: '0.1.3 统一下拉组件；修复 Topic 消费者查询与 Group 保留逻辑。',
+          download_url: '',
+          icon: 'data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCA2NCA2NCI+PHJlY3Qgd2lkdGg9IjY0IiBoZWlnaHQ9IjY0IiByeD0iMTIiIGZpbGw9IiNmZmZmZmYiLz48ZyB0cmFuc2Zvcm09InRyYW5zbGF0ZSgxMiAxMikgc2NhbGUoMS42NjY3KSIgZmlsbD0iIzExMTExMSI+PHBhdGggZD0iTTkuNzEgMi4xMzZhMS40MyAxLjQzIDAgMCAwLTIuMDQ3IDBoLS4wMDdhMS40OCAxLjQ4IDAgMCAwLS40MjEgMS4wNDJjMCAuNDEuMTYxLjc3Ny40MjIgMS4wMzlsLjAwNy4wMDdjLjI1Ny4yNjQuNjE2LjQyNiAxLjAxOS40MjYuNDA0IDAgLjc2Ni0uMTYyIDEuMDI3LS40MjZsLjAwMy0uMDA3Yy4yNjEtLjI2Mi40MjEtLjYyOS40MjEtMS4wMzkgMC0uNDA4LS4xNTktLjc3Ny0uNDIxLTEuMDQySDkuNzF6TTguNjgzIDIyLjI5NWMuNDA0IDAgLjc2Ni0uMTY3IDEuMDI3LS40MjlsLjAwMy0uMDA4Yy4yNjEtLjI2MS40MjEtLjYzMS40MjEtMS4wMzYgMC0uNDEtLjE1OS0uNzc4LS40MjEtMS4wNDRIOS43MWExLjQyIDEuNDIgMCAwIDAtMS4wMjctLjQzMiAxLjQgMS40IDAgMCAwLTEuMDIuNDMyaC0uMDA3Yy0uMjYuMjY2LS40MjIuNjM0LS40MjIgMS4wNDQgMCAuNDA2LjE2MS43NzUuNDIyIDEuMDM2bC4wMDcuMDA4Yy4yNTguMjYyLjYxNy40MjkgMS4wMi40Mjl6bTcuODktNC40NjJjLjM1OS0uMDk2LjY4My0uMzMuODgyLS42ODRsLjAyNy0uMDUyYTEuNDcgMS40NyAwIDAgMCAuMTE0LTEuMDY3IDEuNDU0IDEuNDU0IDAgMCAwLS42NzUtLjg5NmwtLjAyMS0uMDE0YTEuNDI1IDEuNDI1IDAgMCAwLTEuMDc4LS4xMzJjLS4zNi4wOTEtLjY4NC4zMzUtLjg4MS42ODYtLjIuMzQ5LS4yNDEuNzUtLjE0NiAxLjExOS4wOTkuMzYzLjMzLjY5MS42NzUuODk2aC4wMDJjLjM0Ni4yMDMuNzM3LjIzOSAxLjEwMS4xNDR6bS02LjQwNS03LjM0MmEyLjA4MyAyLjA4MyAwIDAgMC0xLjQ4NS0uNjI3Yy0uNTggMC0xLjEwMy4yNDItMS40ODIuNjI3LS4zNzguMzg1LS42MTIuOTE2LS42MTIgMS41MDdzLjIzMyAxLjEyNC42MTIgMS41MTRhMi4wOCAyLjA4IDAgMCAwIDIuOTY3IDBjLjM3OS0uMzkuNjEyLS45MjMuNjEyLTEuNTE0cy0uMjMzLTEuMTIyLS42MTItMS41MDd6bS0uODM1LTIuNTFjLjg0My4xNDEgMS42LjU1MiAyLjE3OCAxLjE0NGguMDA0Yy4wOTIuMDkzLjE4Mi4xOTYuMjY1LjI5OWwxLjQ0Ni0uODUxYTMuMTc2IDMuMTc2IDAgMCAxLS4wNDctMS44MDggMy4xNDkgMy4xNDkgMCAwIDEgMS40NTYtMS45MjZsLjAyNS0uMDE2YTMuMDYyIDMuMDYyIDAgMCAxIDIuMzQ1LS4zMDZjLjc3LjIxIDEuNDY1LjcyMSAxLjg5OCAxLjQ4MnYuMDAyYy40MzEuNzU3LjUxOCAxLjYyNi4zMTMgMi40MDhhMy4xNDUgMy4xNDUgMCAwIDEtMS40NTYgMS45MjhsLS4xOTguMTE4aC0uMDJhMy4wOTUgMy4wOTUgMCAwIDEtMi4xNTQuMjAxIDMuMTI3IDMuMTI3IDAgMCAxLTEuNTE0LS45NDRsLTEuNDQ0Ljg0OGE0LjE2MiA0LjE2MiAwIDAgMSAwIDIuODc5bDEuNDQ0Ljg0NmMuNDEzLS40Ny45MzktLjc4OSAxLjUxNC0uOTQ0YTMuMDQxIDMuMDQxIDAgMCAxIDIuMzcxLjMxOWwuMDQ4LjAyM3YuMDAyYTMuMTcgMy4xNyAwIDAgMSAxLjQwOCAxLjkwNiAzLjIxNSAzLjIxNSAwIDAgMS0uMzEzIDIuNDA1bC0uMDI2LjA1My0uMDAzLS4wMDVhMy4xNDcgMy4xNDcgMCAwIDEtMS44NjcgMS40MzYgMy4wOTYgMy4wOTYgMCAwIDEtMi4zNzEtLjMxOHYtLjAwNmEzLjE1NiAzLjE1NiAwIDAgMS0xLjQ1Ni0xLjkyNyAzLjE3NSAzLjE3NSAwIDAgMSAuMDQ3LTEuODA1bC0xLjQ0Ni0uODQ4YTMuOTA1IDMuOTA1IDAgMCAxLS4yNjUuMjk0bC0uMDA0LjAwNWEzLjkzOCAzLjkzOCAwIDAgMS0yLjE3OCAxLjEzOHYxLjY5OWEzLjA5IDMuMDkgMCAwIDEgMS41Ni44NjJsLjAwMi4wMDRjLjU2NS41NzIuOTE0IDEuMzY4LjkxNCAyLjI0MyAwIC44NzMtLjM1IDEuNjY0LS45MTQgMi4yMzlsLS4wMDIuMDA5YTMuMSAzLjEgMCAwIDEtMi4yMS45MzEgMy4xIDMuMSAwIDAgMS0yLjIwNi0uOTNoLS4wMDJ2LS4wMDlhMy4xODYgMy4xODYgMCAwIDEtLjkxNi0yLjIzOWMwLS44NzUuMzUtMS42NzIuOTE2LTIuMjQzdi0uMDA0aC4wMDJhMy4xIDMuMSAwIDAgMSAxLjU1OC0uODYydi0xLjY5OWEzLjkyNiAzLjkyNiAwIDAgMS0yLjE3Ni0xLjEzOGwtLjAwNi0uMDA1YTQuMDk4IDQuMDk4IDAgMCAxLTEuMTczLTIuODc0YzAtMS4xMjIuNDUyLTIuMTM2IDEuMTczLTIuODcyaC4wMDZhMy45NDcgMy45NDcgMCAwIDEgMi4xNzYtMS4xNDRWNi4yODlhMy4xMzcgMy4xMzcgMCAwIDEtMS41NTgtLjg2NGgtLjAwMnYtLjAwNGEzLjE5MiAzLjE5MiAwIDAgMS0uOTE2LTIuMjQzYzAtLjg3MS4zNS0xLjY2OS45MTYtMi4yNDNsLjAwMi0uMDAyQTMuMDg0IDMuMDg0IDAgMCAxIDguNjgzIDBjLjg2MSAwIDEuNjQxLjM1NSAyLjIxLjkzMnYuMDAyaC4wMDJjLjU2NS41NzQuOTE0IDEuMzcyLjkxNCAyLjI0MyAwIC44NzYtLjM1IDEuNjY3LS45MTQgMi4yNDNsLS4wMDIuMDA1YTMuMTQyIDMuMTQyIDAgMCAxLTEuNTYuODY0djEuNjkyem04LjEyMS0xLjEyOWwtLjAxMi0uMDE5YTEuNDUyIDEuNDUyIDAgMCAwLS44Ny0uNjY4IDEuNDMgMS40MyAwIDAgMC0xLjEwMy4xNDZoLjAwMmMtLjM0Ny4yLS41OC41MjktLjY3Ny44OTYtLjA5NS4zNjUtLjA1NC43NjguMTQ2IDEuMTE5bC4wMDcuMDA5Yy4yLjM0Ny41MTkuNTc5Ljg3NC42NzMuMzU3LjEwMy43NTUuMDU5IDEuMDk4LS4xNDRsLjAxOS0uMDA5YTEuNDcgMS40NyAwIDAgMCAuNjU3LS44ODUgMS40OTMgMS40OTMgMCAwIDAtLjE0MS0xLjExOCIvPjwvZz48L3N2Zz4=',
+          downloads: {
+            'linux-x64': 'https://example.test/com.miyo.kafka-0.1.3-linux-x64.miyo',
+            'macos-arm64': 'https://example.test/com.miyo.kafka-0.1.3-macos-arm64.miyo',
+            'macos-x64': 'https://example.test/com.miyo.kafka-0.1.3-macos-x64.miyo',
+            'windows-x64': 'https://example.test/com.miyo.kafka-0.1.3-windows-x64.miyo',
+          },
+        },
+        {
+          id: 'com.miyo.xxl-job',
+          name: 'XXL-JOB 管理工作台',
+          authors: ['Miyo'],
+          version: '0.0.1',
+          description: 'XXL-JOB 调度管理工作台：多 Admin 实例管理、任务管理与手动触发、GLUE 源码与历史版本、Cron 调试、执行器管理、调度 / 执行日志。',
+          category: 'scheduling',
+          permissions: ['std.storage', 'std.events', 'runtime.process.start', 'runtime.process.stop'],
+          min_app_version: '0.0.86',
+          sdk_version: 1,
+          changelog: '0.0.1 首个独立发布：Admin 实例管理、调度总览、任务管理、GLUE 开发工作台、Cron 调试、执行器管理与调度日志工作台。',
+          download_url: '',
+          icon: 'data:image/webp;base64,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',
+          downloads: {
+            'linux-x64': 'https://example.test/com.miyo.xxl-job-0.0.1-linux-x64.miyo',
+            'macos-arm64': 'https://example.test/com.miyo.xxl-job-0.0.1-macos-arm64.miyo',
+            'macos-x64': 'https://example.test/com.miyo.xxl-job-0.0.1-macos-x64.miyo',
+            'windows-x64': 'https://example.test/com.miyo.xxl-job-0.0.1-windows-x64.miyo',
+          },
         },
       ],
     }
