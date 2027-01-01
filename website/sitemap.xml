@@ -3,7 +3,7 @@
         xmlns:xhtml="http://www.w3.org/1999/xhtml">
   <url>
     <loc>https://weihubeats.github.io/Miyo/</loc>
-    <lastmod>2026-10-13</lastmod>
+    <lastmod>2026-12-31</lastmod>
     <xhtml:link rel="alternate" hreflang="en" href="https://weihubeats.github.io/Miyo/"/>
     <xhtml:link rel="alternate" hreflang="zh-Hans" href="https://weihubeats.github.io/Miyo/zh/"/>
     <xhtml:link rel="alternate" hreflang="x-default" href="https://weihubeats.github.io/Miyo/"/>
@@ -12,7 +12,7 @@
   </url>
   <url>
     <loc>https://weihubeats.github.io/Miyo/zh/</loc>
-    <lastmod>2026-10-13</lastmod>
+    <lastmod>2026-12-31</lastmod>
     <xhtml:link rel="alternate" hreflang="en" href="https://weihubeats.github.io/Miyo/"/>
     <xhtml:link rel="alternate" hreflang="zh-Hans" href="https://weihubeats.github.io/Miyo/zh/"/>
     <xhtml:link rel="alternate" hreflang="x-default" href="https://weihubeats.github.io/Miyo/"/>
@@ -21,7 +21,7 @@
   </url>
   <url>
     <loc>https://weihubeats.github.io/Miyo/docs/user-guide/</loc>
-    <lastmod>2026-10-13</lastmod>
+    <lastmod>2026-12-31</lastmod>
     <xhtml:link rel="alternate" hreflang="zh-Hans" href="https://weihubeats.github.io/Miyo/docs/user-guide/"/>
     <xhtml:link rel="alternate" hreflang="en" href="https://weihubeats.github.io/Miyo/docs/en/user-guide/"/>
     <xhtml:link rel="alternate" hreflang="x-default" href="https://weihubeats.github.io/Miyo/docs/en/user-guide/"/>
@@ -30,7 +30,7 @@
   </url>
   <url>
     <loc>https://weihubeats.github.io/Miyo/docs/en/user-guide/</loc>
-    <lastmod>2026-10-13</lastmod>
+    <lastmod>2026-12-31</lastmod>
     <xhtml:link rel="alternate" hreflang="zh-Hans" href="https://weihubeats.github.io/Miyo/docs/user-guide/"/>
     <xhtml:link rel="alternate" hreflang="en" href="https://weihubeats.github.io/Miyo/docs/en/user-guide/"/>
     <xhtml:link rel="alternate" hreflang="x-default" href="https://weihubeats.github.io/Miyo/docs/en/user-guide/"/>
@@ -39,7 +39,7 @@
   </url>
   <url>
     <loc>https://weihubeats.github.io/Miyo/docs/migration/</loc>
-    <lastmod>2026-10-13</lastmod>
+    <lastmod>2026-12-31</lastmod>
     <xhtml:link rel="alternate" hreflang="zh-Hans" href="https://weihubeats.github.io/Miyo/docs/migration/"/>
     <xhtml:link rel="alternate" hreflang="en" href="https://weihubeats.github.io/Miyo/docs/en/migration/"/>
     <xhtml:link rel="alternate" hreflang="x-default" href="https://weihubeats.github.io/Miyo/docs/en/migration/"/>
@@ -48,7 +48,7 @@
   </url>
   <url>
     <loc>https://weihubeats.github.io/Miyo/docs/en/migration/</loc>
-    <lastmod>2026-10-13</lastmod>
+    <lastmod>2026-12-31</lastmod>
     <xhtml:link rel="alternate" hreflang="zh-Hans" href="https://weihubeats.github.io/Miyo/docs/migration/"/>
     <xhtml:link rel="alternate" hreflang="en" href="https://weihubeats.github.io/Miyo/docs/en/migration/"/>
     <xhtml:link rel="alternate" hreflang="x-default" href="https://weihubeats.github.io/Miyo/docs/en/migration/"/>
@@ -57,7 +57,7 @@
   </url>
   <url>
     <loc>https://weihubeats.github.io/Miyo/docs/agent/</loc>
-    <lastmod>2026-10-13</lastmod>
+    <lastmod>2026-12-31</lastmod>
     <xhtml:link rel="alternate" hreflang="zh-Hans" href="https://weihubeats.github.io/Miyo/docs/agent/"/>
     <xhtml:link rel="alternate" hreflang="en" href="https://weihubeats.github.io/Miyo/docs/en/agent/"/>
     <xhtml:link rel="alternate" hreflang="x-default" href="https://weihubeats.github.io/Miyo/docs/en/agent/"/>
@@ -66,7 +66,7 @@
   </url>
   <url>
     <loc>https://weihubeats.github.io/Miyo/docs/en/agent/</loc>
-    <lastmod>2026-10-13</lastmod>
+    <lastmod>2026-12-31</lastmod>
     <xhtml:link rel="alternate" hreflang="zh-Hans" href="https://weihubeats.github.io/Miyo/docs/agent/"/>
     <xhtml:link rel="alternate" hreflang="en" href="https://weihubeats.github.io/Miyo/docs/en/agent/"/>
     <xhtml:link rel="alternate" hreflang="x-default" href="https://weihubeats.github.io/Miyo/docs/en/agent/"/>
@@ -74,8 +74,26 @@
     <priority>0.7</priority>
   </url>
   <url>
+    <loc>https://weihubeats.github.io/Miyo/docs/cli/</loc>
+    <lastmod>2026-12-31</lastmod>
+    <xhtml:link rel="alternate" hreflang="zh-Hans" href="https://weihubeats.github.io/Miyo/docs/cli/"/>
+    <xhtml:link rel="alternate" hreflang="en" href="https://weihubeats.github.io/Miyo/docs/en/cli/"/>
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://weihubeats.github.io/Miyo/docs/en/cli/"/>
+    <changefreq>weekly</changefreq>
+    <priority>0.7</priority>
+  </url>
+  <url>
+    <loc>https://weihubeats.github.io/Miyo/docs/en/cli/</loc>
+    <lastmod>2026-12-31</lastmod>
+    <xhtml:link rel="alternate" hreflang="zh-Hans" href="https://weihubeats.github.io/Miyo/docs/cli/"/>
+    <xhtml:link rel="alternate" hreflang="en" href="https://weihubeats.github.io/Miyo/docs/en/cli/"/>
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://weihubeats.github.io/Miyo/docs/en/cli/"/>
+    <changefreq>weekly</changefreq>
+    <priority>0.7</priority>
+  </url>
+  <url>
     <loc>https://weihubeats.github.io/Miyo/docs/plugins/</loc>
-    <lastmod>2026-12-25</lastmod>
+    <lastmod>2026-12-31</lastmod>
     <xhtml:link rel="alternate" hreflang="zh-Hans" href="https://weihubeats.github.io/Miyo/docs/plugins/"/>
     <xhtml:link rel="alternate" hreflang="en" href="https://weihubeats.github.io/Miyo/docs/en/plugins/"/>
     <xhtml:link rel="alternate" hreflang="x-default" href="https://weihubeats.github.io/Miyo/docs/en/plugins/"/>
@@ -84,7 +102,7 @@
   </url>
   <url>
     <loc>https://weihubeats.github.io/Miyo/docs/en/plugins/</loc>
-    <lastmod>2026-12-25</lastmod>
+    <lastmod>2026-12-31</lastmod>
     <xhtml:link rel="alternate" hreflang="zh-Hans" href="https://weihubeats.github.io/Miyo/docs/plugins/"/>
     <xhtml:link rel="alternate" hreflang="en" href="https://weihubeats.github.io/Miyo/docs/en/plugins/"/>
     <xhtml:link rel="alternate" hreflang="x-default" href="https://weihubeats.github.io/Miyo/docs/en/plugins/"/>
@@ -93,7 +111,7 @@
   </url>
   <url>
     <loc>https://weihubeats.github.io/Miyo/docs/changelog/</loc>
-    <lastmod>2026-10-13</lastmod>
+    <lastmod>2026-12-31</lastmod>
     <changefreq>weekly</changefreq>
     <priority>0.6</priority>
   </url>
