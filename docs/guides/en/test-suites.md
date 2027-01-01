@@ -10,7 +10,7 @@ Entry: Integration Test → "Test Suites" tab.
 - Batch configuration: serial / parallel (1–50 concurrency), failure policy (continue / stop / retry / skip pending), skip disabled scenarios; execution environment follows the active environment.
 - Batches support **pause / resume / cancel**, retrying failed items and rerunning the batch; reports show per-scenario results, failed step, failure category and duration, exportable as CSV / JSON.
 - After an unexpected app exit, startup marks leftover batches `interrupted`; resume or rerun them from the batch details.
-- See [TEST-SUITES.md](../TEST-SUITES.md) for the data model and state machine.
+- See [TEST-SUITES.md](../../TEST-SUITES.md) for the data model and state machine.
 
 ---
 

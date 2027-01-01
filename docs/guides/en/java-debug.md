@@ -9,7 +9,7 @@
   - browses loaded classes / Spring Beans / methods and invokes them through a risk-graded controlled reflection layer, showing return values, stack traces and timing;
   - keeps the v1 "Runtime SDK" compatibility mode;
   - methods can be saved to the project or as test cases; debug history, integration Java steps and MCP Java tools share one execution pipeline.
-- See [JAVA-DEBUG.md](../JAVA-DEBUG.md) for architecture, protocol, compatibility and limits.
+- See [JAVA-DEBUG.md](../../JAVA-DEBUG.md) for architecture, protocol, compatibility and limits.
 
 ---
 
