@@ -9,7 +9,7 @@
  * - 引用式步骤：只读摘要（方法 / 路径 / 参数计数）+「在调试器中打开」——
  *   配置真源在接口，场景自动跟随接口更新。
  */
-import { computed, ref } from 'vue'
+import { computed, ref, watch } from 'vue'
 import { useLocaleStore } from '@/stores/locale'
 import CustomSelect from '@/components/ui/CustomSelect.vue'
 import Tabs, { type TabItem } from '@/components/ui/Tabs.vue'
@@ -45,7 +45,9 @@ const props = defineProps<{
 
 const emit = defineEmits<{
   (e: 'goto-endpoint'): void
+  (e: 'edit'): void
 }>()
+watch([() => props.inline, () => props.overrides], () => emit('edit'), { deep: true })
 
 const t = useLocaleStore().t
 const workspace = useWorkspaceStore()

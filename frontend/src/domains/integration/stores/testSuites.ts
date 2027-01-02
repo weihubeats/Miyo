@@ -12,7 +12,7 @@
  * 批次之间相互隔离：所有进度事件先按 batch_id 过滤，跨批次事件直接丢弃，
  * 避免上一个批次的迟到事件污染新批次。
  */
-import { computed, ref } from 'vue'
+import { computed, ref, watch } from 'vue'
 import { defineStore } from 'pinia'
 import { useMiyoApi } from '@/composables/useMiyoApi'
 import { useWorkspaceStore } from '@/stores/workspace'
@@ -62,10 +62,19 @@ export const DEFAULT_BATCH_OPTIONS: BatchRunOptions = {
 /** 批次终态（不再变化）。 */
 const TERMINAL: ReadonlyArray<string> = ['completed', 'failed', 'cancelled', 'interrupted']
 
+/** 会话内记录已删除 / 被取代批次的上限，避免集合无限增长。 */
+const MAX_TRACKED_BATCH_IDS = 256
+
 export const useTestSuitesStore = defineStore('testSuites', () => {
   const api = useMiyoApi()
   const workspace = useWorkspaceStore()
   const integration = useIntegrationStore()
+
+  // ---------- 请求序号（防迟到响应覆盖） ----------
+  let suitesLoadSeq = 0
+  let batchesLoadSeq = 0
+  let batchDetailLoadSeq = 0
+  let batchActionSeq = 0
 
   // ---------- 套件 ----------
   const suites = ref<TestSuiteWithItems[]>([])
@@ -79,6 +88,9 @@ export const useTestSuitesStore = defineStore('testSuites', () => {
 
   // ---------- 批次 ----------
   const batches = ref<TestRunBatch[]>([])
+  const batchesLoading = ref(false)
+  /** 当前批次详情的最近一次加载是否在途（旧请求不得清理新请求）。 */
+  const batchDetailLoading = ref(false)
   const activeBatchId = ref<string | null>(null)
   const activeBatch = ref<TestBatchDetail | null>(null)
   const liveProgress = ref<TestBatchProgressEvent | null>(null)
@@ -94,20 +106,72 @@ export const useTestSuitesStore = defineStore('testSuites', () => {
 
   const hasProject = computed(() => !!integration.projectId)
 
+  /** 本会话已删除的批次：迟到事件 / 详情响应不得把历史记录复活。 */
+  const deletedBatchIds = new Set<string>()
+  /** 被新批次取代的旧批次：启动新批次后忽略其未完成的旧进度事件。 */
+  const supersededBatchIds = new Set<string>()
+  /** 当前批次启动动作所属项目；仅用于识别新批次首个进度事件。 */
+  let pendingStartProjectId: string | null = null
+
+  function rememberBatchId(set: Set<string>, id: string): void {
+    set.delete(id)
+    set.add(id)
+    if (set.size > MAX_TRACKED_BATCH_IDS) {
+      const oldest = set.values().next().value
+      if (oldest !== undefined) set.delete(oldest)
+    }
+  }
+
+  /** 项目切换：同步清空所有项目级状态并让在途请求序号失效。 */
+  function resetProjectState(): void {
+    suitesLoadSeq++
+    batchesLoadSeq++
+    batchDetailLoadSeq++
+    batchActionSeq++
+    pendingStartProjectId = null
+    suites.value = []
+    suitesLoading.value = false
+    activeSuiteId.value = null
+    batches.value = []
+    batchesLoading.value = false
+    activeBatchId.value = null
+    activeBatch.value = null
+    batchDetailLoading.value = false
+    liveProgress.value = null
+    liveItems.value = {}
+    panelOpen.value = false
+    starting.value = false
+    runDialogOpen.value = false
+    runPreset.value = null
+    runOptions.value = { ...DEFAULT_BATCH_OPTIONS }
+  }
+
+  watch(
+    () => integration.projectId,
+    () => resetProjectState(),
+    { flush: 'sync' },
+  )
+
   // ---------- 套件 ----------
 
-  /** 拉取当前项目全部套件（含成员）。 */
+  /** 拉取当前项目全部套件（含成员）；迟到响应按序号 + 项目双重校验丢弃。 */
   async function loadSuites(): Promise<void> {
     const projectId = integration.projectId
+    const seq = ++suitesLoadSeq
     if (!projectId) {
       suites.value = []
+      suitesLoading.value = false
       return
     }
     suitesLoading.value = true
     try {
-      suites.value = await api.listTestSuites(projectId)
+      const list = await api.listTestSuites(projectId)
+      if (seq !== suitesLoadSeq || integration.projectId !== projectId) return
+      suites.value = list
     } finally {
-      suitesLoading.value = false
+      if (seq === suitesLoadSeq && integration.projectId === projectId) {
+        suitesLoading.value = false
+      }
     }
   }
 
@@ -159,14 +223,25 @@ export const useTestSuitesStore = defineStore('testSuites', () => {
 
   // ---------- 批次 ----------
 
-  /** 项目最近批次（新→旧）。 */
+  /** 项目最近批次（新→旧）；迟到响应按序号 + 项目双重校验丢弃。 */
   async function refreshBatches(): Promise<void> {
     const projectId = integration.projectId
+    const seq = ++batchesLoadSeq
     if (!projectId) {
       batches.value = []
+      batchesLoading.value = false
       return
     }
-    batches.value = await api.listTestBatches(projectId, 50)
+    batchesLoading.value = true
+    try {
+      const list = await api.listTestBatches(projectId, 50)
+      if (seq !== batchesLoadSeq || integration.projectId !== projectId) return
+      batches.value = list
+    } finally {
+      if (seq === batchesLoadSeq && integration.projectId === projectId) {
+        batchesLoading.value = false
+      }
+    }
   }
 
   /** 打开运行配置（入口：套件全量 / 勾选场景 / 文件夹）。 */
@@ -191,6 +266,8 @@ export const useTestSuitesStore = defineStore('testSuites', () => {
   }
 
   function resetLive(): void {
+    batchDetailLoadSeq++
+    batchDetailLoading.value = false
     activeBatchId.value = null
     activeBatch.value = null
     liveProgress.value = null
@@ -203,16 +280,36 @@ export const useTestSuitesStore = defineStore('testSuites', () => {
     liveItems.value = next
   }
 
+  /**
+   * 拉取批次详情：序号 + 项目 + activeBatchId 三重校验。
+   * applied = false 表示该请求已过期（调用方不得据此清理新批次）。
+   */
+  async function fetchBatchDetail(
+    id: string,
+  ): Promise<{ detail: TestBatchDetail | null; applied: boolean }> {
+    const projectId = integration.projectId
+    const seq = ++batchDetailLoadSeq
+    batchDetailLoading.value = true
+    try {
+      const detail = await api.getTestBatch(id)
+      if (seq !== batchDetailLoadSeq || integration.projectId !== projectId) {
+        return { detail: null, applied: false }
+      }
+      if (activeBatchId.value !== id) return { detail: null, applied: false }
+      if (!detail) return { detail: null, applied: true }
+      if (detail.project_id !== projectId) return { detail: null, applied: true }
+      activeBatch.value = detail
+      mergeItems(detail.items)
+      return { detail, applied: true }
+    } finally {
+      if (seq === batchDetailLoadSeq) batchDetailLoading.value = false
+    }
+  }
+
   /** 加载批次详情（历史查看 / 进度事件带出 batch id 时补全明细）。 */
   async function loadBatch(id: string): Promise<TestBatchDetail | null> {
-    const detail = await api.getTestBatch(id)
-    if (!detail) return null
-    // 迟到结果不覆盖更新的批次（面板已切到别的批次）。
-    if (activeBatchId.value && activeBatchId.value !== id) return null
-    activeBatchId.value = detail.id
-    activeBatch.value = detail
-    mergeItems(detail.items)
-    return detail
+    const result = await fetchBatchDetail(id)
+    return result.detail
   }
 
   /** 打开批次面板并刷新历史（无在途批次时也可回看历史）。 */
@@ -223,10 +320,15 @@ export const useTestSuitesStore = defineStore('testSuites', () => {
 
   /** 打开历史批次报告。 */
   async function openBatch(id: string): Promise<void> {
+    const projectId = integration.projectId
+    if (!projectId) return
+    resetLive()
     activeBatchId.value = id
     panelOpen.value = true
-    const detail = await loadBatch(id)
-    if (!detail) {
+    const result = await fetchBatchDetail(id)
+    if (!result.applied) return
+    if (!result.detail) {
+      if (integration.projectId !== projectId || activeBatchId.value !== id) return
       // 批次不存在（已删除 / 深链失效）：回到执行历史，不留在空详情。
       resetLive()
       await refreshBatches().catch(() => {})
@@ -242,6 +344,9 @@ export const useTestSuitesStore = defineStore('testSuites', () => {
     if (!projectId) return
     runOptions.value = { ...runOptions.value, ...options }
     const opts = runOptions.value
+    const actionSeq = ++batchActionSeq
+    if (activeBatchId.value) rememberBatchId(supersededBatchIds, activeBatchId.value)
+    pendingStartProjectId = projectId
     resetLive()
     panelOpen.value = true
     starting.value = true
@@ -264,55 +369,87 @@ export const useTestSuitesStore = defineStore('testSuites', () => {
     }
     try {
       const detail = await api.runTestBatch(args)
+      if (actionSeq !== batchActionSeq || integration.projectId !== projectId) return
       activeBatchId.value = detail.id
       activeBatch.value = detail
       mergeItems(detail.items)
     } catch (err) {
       // 启动即失败（无可用场景 / 参数错误）：不留下空白面板。
-      if (!activeBatchId.value) panelOpen.value = false
+      if (
+        actionSeq === batchActionSeq &&
+        integration.projectId === projectId &&
+        !activeBatchId.value
+      ) {
+        panelOpen.value = false
+      }
       throw err
     } finally {
-      starting.value = false
-      await refreshBatches().catch(() => {})
+      if (actionSeq === batchActionSeq && integration.projectId === projectId) {
+        pendingStartProjectId = null
+        starting.value = false
+        await refreshBatches().catch(() => {})
+      }
     }
   }
 
   /** 恢复执行（暂停 / 中断 / 未开始的批次）。 */
   async function resumeBatch(id?: string): Promise<void> {
+    const projectId = integration.projectId
+    if (!projectId) return
     const batchId = id ?? activeBatchId.value
     if (!batchId) return
+    const actionSeq = ++batchActionSeq
+    pendingStartProjectId = projectId
     panelOpen.value = true
     starting.value = true
     try {
       const detail = await api.resumeTestBatch(batchId)
+      if (actionSeq !== batchActionSeq || integration.projectId !== projectId) return
       activeBatchId.value = detail.id
       activeBatch.value = detail
       mergeItems(detail.items)
     } finally {
-      starting.value = false
-      await refreshBatches().catch(() => {})
+      if (actionSeq === batchActionSeq && integration.projectId === projectId) {
+        pendingStartProjectId = null
+        starting.value = false
+        await refreshBatches().catch(() => {})
+      }
     }
   }
 
   /** 暂停：只停止调度尚未开始的场景（在途场景跑完当前波次）。 */
   async function pauseBatch(): Promise<boolean> {
+    const projectId = integration.projectId
     const batchId = activeBatchId.value
-    if (!batchId) return false
-    return api.pauseTestBatch(batchId)
+    if (!projectId || !batchId) return false
+    const ok = await api.pauseTestBatch(batchId)
+    if (ok && integration.projectId === projectId && activeBatchId.value === batchId) {
+      await loadBatch(batchId).catch(() => {})
+    }
+    return ok
   }
 
   /** 取消整批（在途协作式取消，未开始项标记 cancelled）。 */
   async function cancelBatch(): Promise<boolean> {
+    const projectId = integration.projectId
     const batchId = activeBatchId.value
-    if (!batchId) return false
+    if (!projectId || !batchId) return false
     const ok = await api.cancelTestBatch(batchId)
-    await loadBatch(batchId).catch(() => {})
-    await refreshBatches().catch(() => {})
+    if (integration.projectId === projectId && activeBatchId.value === batchId) {
+      await loadBatch(batchId).catch(() => {})
+      await refreshBatches().catch(() => {})
+    }
     return ok
   }
 
   async function removeBatch(id: string): Promise<void> {
+    const projectId = integration.projectId
     await api.deleteTestBatch(id)
+    rememberBatchId(deletedBatchIds, id)
+    if (integration.projectId !== projectId) return
+    // 删除会让本轮已发出的列表刷新快照过期（其中仍含已删除批次）。
+    batchesLoadSeq++
+    batchesLoading.value = false
     batches.value = batches.value.filter((b) => b.id !== id)
     if (activeBatchId.value === id) {
       resetLive()
@@ -373,12 +510,39 @@ export const useTestSuitesStore = defineStore('testSuites', () => {
    * 终态事件触发一次详情回读与历史刷新（事件只是增量，报告以 DB 为准）。
    */
   function applyProgress(event: TestBatchProgressEvent): void {
+    if (event.project_id !== integration.projectId) return
+    if (deletedBatchIds.has(event.batch_id)) {
+      if (activeBatchId.value === event.batch_id) {
+        resetLive()
+        panelOpen.value = false
+      }
+      return
+    }
+
     if (!activeBatchId.value) {
+      // 只有当前项目刚发起批次时才接管首个事件，避免切项目后旧批次事件污染。
+      if (supersededBatchIds.has(event.batch_id)) return
+      if (pendingStartProjectId !== integration.projectId) return
+      resetLive()
       activeBatchId.value = event.batch_id
       panelOpen.value = true
-      void loadBatch(event.batch_id).catch(() => {})
+      const projectId = integration.projectId
+      void fetchBatchDetail(event.batch_id)
+        .then((result) => {
+          if (
+            result.applied &&
+            !result.detail &&
+            integration.projectId === projectId &&
+            activeBatchId.value === event.batch_id
+          ) {
+            resetLive()
+            panelOpen.value = false
+          }
+        })
+        .catch(() => {})
     }
     if (event.batch_id !== activeBatchId.value) return
+    if (activeBatch.value && activeBatch.value.project_id !== integration.projectId) return
     liveProgress.value = event
     if (event.item) mergeItems([event.item])
     if (activeBatch.value?.id === event.batch_id && !TERMINAL.includes(event.status)) {
@@ -483,6 +647,8 @@ export const useTestSuitesStore = defineStore('testSuites', () => {
     toggleItem,
     // 批次
     batches,
+    batchesLoading,
+    batchDetailLoading,
     activeBatchId,
     activeBatch,
     activeItems,

@@ -17,6 +17,7 @@ import type {
   TestCaseDraft,
 } from '@/types/miyoApi.d'
 
+const emit = defineEmits<{ close: [] }>()
 const t = useLocaleStore().t
 const ai = useAiTestStore()
 
@@ -41,6 +42,37 @@ function artifactTime(iso: string | null): string {
 const activeSessionLabel = computed(
   () => activeEntry.value?.sessionTitle || activeEntry.value?.sessionId || '',
 )
+const activeStatusLabel = computed(() => {
+  switch (ai.activeArtifactType) {
+    case 'scenario_draft':
+    case 'test_case_drafts':
+      return t('ai.artifactStatusDraft')
+    case 'fix_proposal':
+      return t('ai.artifactStatusActionable')
+    case 'failure_analysis':
+      return t('ai.artifactStatusAnalyzed')
+    default:
+      return t('ai.artifactStatusGenerated')
+  }
+})
+const activeTypeIcon = computed(() => {
+  switch (ai.activeArtifactType) {
+    case 'scenario_draft':
+      return 'beaker'
+    case 'test_case_drafts':
+      return 'list'
+    case 'fix_proposal':
+      return 'shield'
+    case 'failure_analysis':
+      return 'alert-triangle'
+    case 'coverage_report':
+      return 'gauge'
+    case 'dependency_report':
+      return 'network'
+    default:
+      return 'layout-grid'
+  }
+})
 
 const asScenarioDraft = (d: unknown) => d as ScenarioDraftResult
 interface CaseDraftsData {
@@ -125,20 +157,28 @@ function assertionsOf(raw: unknown): AssertionRow[] {
   <aside class="artifact-panel">
     <header class="ap-head">
       <h3 class="ap-title">{{ t('ai.artifacts') }}</h3>
-      <button
-        class="ap-toggle"
-        :title="t('ai.artifacts')"
-        @click="ai.artifactPanelOpen = !ai.artifactPanelOpen"
-      >
-        <Icon
-        name="chevron-right"
-        :size="13"
-        :style="ai.artifactPanelOpen ? '' : 'transform: rotate(180deg)'"
-      />
-      </button>
+      <div class="ap-head-actions">
+        <span v-if="ai.artifacts.length" class="ap-count">{{ ai.artifacts.length }}</span>
+        <button
+          type="button"
+          class="ap-close ap-toggle"
+          :title="t('ai.artifacts')"
+          @click="ai.artifactPanelOpen = !ai.artifactPanelOpen"
+        >
+          <Icon name="chevron-right" :size="13" :style="ai.artifactPanelOpen ? '' : 'transform: rotate(180deg)'" />
+        </button>
+        <button
+          type="button"
+          class="ap-close"
+          :title="t('ai.closeArtifacts')"
+          @click="emit('close')"
+        >
+          <Icon name="panel-right-close" :size="14" />
+        </button>
+      </div>
     </header>
 
-    <template v-if="ai.artifactPanelOpen">
+    <template v-if="ai.artifactPanelOpen !== false">
       <nav v-if="ai.artifacts.length > 0" class="ap-tabs">
         <button
           v-for="a in ai.artifacts"
@@ -158,13 +198,27 @@ function assertionsOf(raw: unknown): AssertionRow[] {
       </div>
 
       <div v-else class="ap-body">
-        <!-- 统一产物元信息栏：类型 / 生成时间 / 所属会话 + 正文收起展开 -->
-        <div class="ap-meta">
-          <div class="ap-meta-main">
-            <span class="ap-meta-type">
+        <!-- 统一产物元信息栏：类型 / 状态 / 生成时间 / 所属会话 + 正文收起展开 -->
+        <div class="ap-meta" :class="`meta-${ai.activeArtifactType}`">
+          <div class="ap-meta-top">
+            <span class="ap-type-badge" :class="`type-${ai.activeArtifactType}`">
+              <Icon :name="activeTypeIcon" :size="12" />
               {{ ai.activeArtifactType ? t(`ai.artifact.${ai.activeArtifactType}`) : '' }}
             </span>
+            <span class="ap-status-chip">{{ activeStatusLabel }}</span>
+            <button
+              type="button"
+              class="ap-content-toggle"
+              :aria-expanded="!sectionCollapsed"
+              @click="sectionCollapsed = !sectionCollapsed"
+            >
+              <Icon :name="sectionCollapsed ? 'chevron-right' : 'chevron-down'" :size="12" />
+              {{ sectionCollapsed ? t('ai.expandArtifact') : t('ai.collapseArtifact') }}
+            </button>
+          </div>
+          <div class="ap-meta-main">
             <span v-if="activeEntry?.createdAt" class="ap-meta-item">
+              <Icon name="clock" :size="10" />
               {{ t('ai.artifactGeneratedAt') }} {{ artifactTime(activeEntry.createdAt) }}
             </span>
             <span
@@ -172,20 +226,12 @@ function assertionsOf(raw: unknown): AssertionRow[] {
               class="ap-meta-item ap-meta-session"
               :title="activeSessionLabel"
             >
-              {{ t('ai.artifactSession') }} {{ activeSessionLabel }}
+              <Icon name="history" :size="10" />
+              {{ activeSessionLabel }}
             </span>
           </div>
-          <button
-            type="button"
-            class="ap-content-toggle"
-            :aria-expanded="!sectionCollapsed"
-            @click="sectionCollapsed = !sectionCollapsed"
-          >
-            <Icon :name="sectionCollapsed ? 'chevron-right' : 'chevron-down'" :size="12" />
-            {{ sectionCollapsed ? t('ai.expandArtifact') : t('ai.collapseArtifact') }}
-          </button>
         </div>
-        <div v-show="!sectionCollapsed" class="ap-content">
+        <div v-show="!sectionCollapsed" class="ap-content" :class="`type-${ai.activeArtifactType}`">
         <!-- ===== 场景草稿 ===== -->
         <template v-if="ai.activeArtifactType === 'scenario_draft'">
           <section
@@ -545,15 +591,34 @@ function assertionsOf(raw: unknown): AssertionRow[] {
   font-weight: 600;
   color: var(--text-1);
 }
-.ap-toggle {
-  border: none;
+.ap-head-actions {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-1);
+}
+.ap-count {
+  min-width: 18px;
+  padding: 0 5px;
+  border-radius: var(--radius-pill);
+  background: var(--bg-hover);
+  color: var(--text-3);
+  font-size: var(--fs-2xxs);
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+.ap-close {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  border: 1px solid transparent;
+  border-radius: var(--radius-sm);
   background: none;
   color: var(--text-3);
   cursor: pointer;
-  padding: 2px;
-  border-radius: var(--radius-sm);
 }
-.ap-toggle:hover {
+.ap-close:hover {
   background: var(--bg-hover);
   color: var(--text-1);
 }
@@ -625,28 +690,63 @@ function assertionsOf(raw: unknown): AssertionRow[] {
 .ap-meta {
   flex: none;
   display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--sp-2);
-  padding-bottom: var(--sp-2);
+  flex-direction: column;
+  gap: 4px;
+  padding: 0 0 var(--sp-2);
   border-bottom: 1px dashed var(--border);
 }
-.ap-meta-main {
-  flex: 1;
+.ap-meta-top {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
   min-width: 0;
+}
+.ap-type-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 8px;
+  border-radius: var(--radius-pill);
+  background: var(--bg-hover);
+  color: var(--text-1);
+  font-size: var(--fs-xxs);
+  font-weight: 600;
+  white-space: nowrap;
+}
+.ap-type-badge.type-scenario_draft,
+.ap-type-badge.type-test_case_drafts {
+  background: var(--accent-tint);
+  color: var(--accent);
+}
+.ap-type-badge.type-fix_proposal {
+  background: var(--info-tint);
+  color: var(--info);
+}
+.ap-type-badge.type-failure_analysis {
+  background: var(--danger-tint);
+  color: var(--danger);
+}
+.ap-status-chip {
+  padding: 1px 6px;
+  border-radius: var(--radius-sm);
+  background: var(--bg-panel);
+  border: 1px solid var(--border);
+  color: var(--text-3);
+  font-size: var(--fs-2xxs);
+  white-space: nowrap;
+}
+.ap-meta-main {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 4px 8px;
+  gap: 4px 10px;
   font-size: var(--fs-2xxs);
   color: var(--text-3);
 }
-.ap-meta-type {
-  color: var(--text-1);
-  font-weight: 600;
-  font-size: var(--fs-xs);
-}
 .ap-meta-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
   white-space: nowrap;
 }
 .ap-meta-session {
@@ -655,6 +755,7 @@ function assertionsOf(raw: unknown): AssertionRow[] {
   text-overflow: ellipsis;
 }
 .ap-content-toggle {
+  margin-left: auto;
   flex: none;
   display: inline-flex;
   align-items: center;

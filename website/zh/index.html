@@ -3,456 +3,398 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>Miyo — 轻量跨平台 API 调试工具</title>
-<meta name="description" content="约 10 MB 的轻量跨平台 API 调试工具。请求、Mock、自动化测试、压测，一个安装包开箱即用。本地优先，数据自己掌握。">
+<title>Miyo — 本地优先的开发者综合调试工作台</title>
+<meta name="description" content="Miyo 是本地优先的开发者综合调试工作台：从 API 调试、自动化测试到业务流程编排、Mock、AI 与跨系统调试。">
 <link rel="canonical" href="https://weihubeats.github.io/Miyo/zh/">
 <link rel="alternate" hreflang="en" href="https://weihubeats.github.io/Miyo/">
 <link rel="alternate" hreflang="zh-Hans" href="https://weihubeats.github.io/Miyo/zh/">
 <link rel="alternate" hreflang="x-default" href="https://weihubeats.github.io/Miyo/">
-<meta name="theme-color" content="#0d1117">
+<meta name="theme-color" content="#0f172a">
+<link rel="icon" type="image/png" href="../assets/favicon.png">
+<link rel="manifest" href="../manifest.json">
+<link rel="stylesheet" href="../assets/site.css">
+<script src="../assets/site.js"></script>
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="Miyo">
 <meta property="og:locale" content="zh_CN">
 <meta property="og:url" content="https://weihubeats.github.io/Miyo/zh/">
-<meta property="og:title" content="Miyo — 轻量跨平台 API 调试工具">
-<meta property="og:description" content="约 10 MB 的轻量跨平台 API 调试工具。请求、Mock、自动化测试、压测，一个安装包开箱即用。">
-<meta property="og:image" content="https://weihubeats.github.io/Miyo/assets/home.png">
+<meta property="og:title" content="Miyo — 本地优先的开发者综合调试工作台">
+<meta property="og:description" content="Miyo 是本地优先的开发者综合调试工作台：从 API 调试、自动化测试到业务流程编排、Mock、AI 与跨系统调试。">
+<meta property="og:image" content="https://weihubeats.github.io/Miyo/assets/home.webp">
 <meta property="og:image:width" content="2880">
-<meta property="og:image:height" content="1600">
-<meta property="og:image:alt" content="Miyo — 轻量跨平台 API 调试工具">
+<meta property="og:image:height" content="1800">
+<meta property="og:image:alt" content="Miyo — 开发者综合调试工作台">
 <meta name="twitter:card" content="summary_large_image">
-<meta name="twitter:title" content="Miyo — 轻量跨平台 API 调试工具">
-<meta name="twitter:description" content="约 10 MB 的轻量跨平台 API 调试工具，一个安装包开箱即用。">
-<meta name="twitter:image" content="https://weihubeats.github.io/Miyo/assets/home.png">
-<link rel="icon" type="image/png" href="../assets/favicon.png">
-<link rel="manifest" href="../manifest.json">
+<meta name="twitter:title" content="Miyo — 本地优先的开发者综合调试工作台">
+<meta name="twitter:description" content="Miyo 是本地优先的开发者综合调试工作台：从 API 调试、自动化测试到业务流程编排、Mock、AI 与跨系统调试。">
+<meta name="twitter:image" content="https://weihubeats.github.io/Miyo/assets/home.webp">
 <script type="application/ld+json">
-{"@context":"https://schema.org","@type":"SoftwareApplication","name":"Miyo","softwareVersion":"0.0.26","applicationCategory":"DeveloperApplication","operatingSystem":"Windows, macOS, Linux","inLanguage":"zh-CN","url":"https://weihubeats.github.io/Miyo/zh/","screenshot":"https://weihubeats.github.io/Miyo/assets/home.png","featureList":["约 10 MB 安装包","请求与 Mock Server","自动化测试与压测","实时调试（WebSocket / SSE）","Java 方法实时调试（Attach 2.0）","Kafka 调试工作台插件","Cookie 管理、删除撤销与快捷键","本地优先 AES-256-GCM 加密存储","AI Agent / MCP 集成"],"offers":{"@type":"Offer","price":"0","priceCurrency":"USD"},"license":"https://github.com/weihubeats/Miyo/blob/main/LICENSE"}
+{"@context":"https://schema.org","@type":"SoftwareApplication","name":"Miyo","softwareVersion":"0.0.90","applicationCategory":"DeveloperApplication","operatingSystem":"Windows, macOS, Linux","inLanguage":"zh-CN","url":"https://weihubeats.github.io/Miyo/zh/","screenshot":"https://weihubeats.github.io/Miyo/assets/home.webp","featureList":["API 调试：HTTP / GraphQL / gRPC / WebSocket / SSE","自动化测试：测试用例、断言、变量提取与压测","业务流程编排与测试套件","本地 Mock Server 与实时调试","AI 测试工作区与 Agent / MCP 集成","Java 实时调试与 Kafka / XXL-JOB 插件工作台","本地优先、无需账号、Apache-2.0"],"offers":{"@type":"Offer","price":"0","priceCurrency":"USD"},"license":"https://github.com/weihubeats/Miyo/blob/main/LICENSE"}
 </script>
 <script type="application/ld+json">
-{"@context":"https://schema.org","@type":"FAQPage","mainEntity":[{"@type":"Question","name":"macOS 提示「已损坏，无法打开」？","acceptedAnswer":{"@type":"Answer","text":"应用本身没有损坏，这是 Gatekeeper 对未公证应用的拦截。拖入「应用程序」后执行 xattr -cr /Applications/Miyo.app，再右键 → 打开。"}},{"@type":"Question","name":"Windows SmartScreen 警告？","acceptedAnswer":{"@type":"Answer","text":"点击「更多信息 → 仍要运行」。安装包暂无代码签名证书，开源项目正常现象。"}},{"@type":"Question","name":"环境变量显示乱码？","acceptedAnswer":{"@type":"Answer","text":"数据目录的 master.key 丢失导致无法解密。用备份 JSON 恢复（设置页 → 恢复）。"}},{"@type":"Question","name":"MCP 报 spawn ENOENT？","acceptedAnswer":{"@type":"Answer","text":"二进制不在 PATH。v0.0.10+ 安装包填写包内绝对路径（macOS 如上 agent 章节），不要写裸 miyo-mcp。"}},{"@type":"Question","name":"dev 构建看不到正式版数据？","acceptedAnswer":{"@type":"Answer","text":"符合预期：dev 使用 Miyo-dev 目录隔离。用备份 JSON 在两侧互导。"}},{"@type":"Question","name":"如何反馈问题？","acceptedAnswer":{"@type":"Answer","text":"顶栏「反馈」按钮生成本机诊断报告，附到 GitHub Issues 即可。"}}]}
+{"@context":"https://schema.org","@type":"FAQPage","mainEntity":[{"@type":"Question","name":"是否需要注册？","acceptedAnswer":{"@type":"Answer","text":"不需要。Miyo 以本地优先为设计原则，安装后即可使用，不要求创建账号。"}},{"@type":"Question","name":"是否必须联网？","acceptedAnswer":{"@type":"Answer","text":"核心调试、Mock 与本地测试不依赖 Miyo 云端；只有访问目标服务、使用外部 AI 模型或在线安装插件时才需要网络。"}},{"@type":"Question","name":"支持哪些系统？","acceptedAnswer":{"@type":"Answer","text":"Windows、macOS 与 Linux，安装包从 GitHub Releases 获取。"}},{"@type":"Question","name":"如何安装？","acceptedAnswer":{"@type":"Answer","text":"在下载区选择对应系统安装包。macOS 未公证构建如提示已损坏，执行 xattr -cr /Applications/Miyo.app 后右键打开。"}},{"@type":"Question","name":"数据存在哪里？","acceptedAnswer":{"@type":"Answer","text":"数据保存在本机 SQLite 数据库（默认 Miyo 数据目录，可用 MIYO_DATA_DIR 配置）；敏感环境变量使用 AES-256-GCM 加密。"}},{"@type":"Question","name":"如何安装插件？","acceptedAnswer":{"@type":"Answer","text":"在 Miyo 插件中心从官方市场安装，或下载对应平台的 .miyo 包后通过「插件 → 安装本地插件」安装。"}}]}
 </script>
-<style>
-:root {
-  --bg: #0d1117;
-  --bg-soft: #161b22;
-  --border: #30363d;
-  --text: #e6edf3;
-  --muted: #8b949e;
-  --accent: #f78166;
-  --accent-strong: #ff7b29;
-  --green: #3fb950;
-}
-* { margin: 0; padding: 0; box-sizing: border-box; }
-html { scroll-behavior: smooth; }
-body {
-  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
-  background: var(--bg);
-  color: var(--text);
-  line-height: 1.6;
-}
-a { color: var(--accent); text-decoration: none; }
-a:hover { text-decoration: underline; }
-.container { max-width: 1080px; margin: 0 auto; padding: 0 24px; }
-
-/* nav */
-nav {
-  position: sticky; top: 0; z-index: 10;
-  background: rgba(13,17,23,.85); backdrop-filter: blur(8px);
-  border-bottom: 1px solid var(--border);
-}
-.nav-inner { display: flex; align-items: center; justify-content: space-between; height: 60px; }
-.brand { display: flex; align-items: center; gap: 8px; font-weight: 700; font-size: 18px; color: var(--text); }
-.brand img { width: 22px; height: 22px; }
-.brand:hover { text-decoration: none; }
-.nav-links { display: flex; gap: 24px; font-size: 14px; }
-.nav-links a { color: var(--muted); }
-.nav-links a:hover { color: var(--text); text-decoration: none; }
-.nav-right { display: flex; align-items: center; gap: 20px; }
-.btn-nav {
-  background: linear-gradient(135deg, var(--accent), var(--accent-strong));
-  color: #fff; padding: 8px 18px; border-radius: 8px;
-  font-size: 14px; font-weight: 600; white-space: nowrap;
-}
-.btn-nav:hover { text-decoration: none; filter: brightness(1.08); }
-
-/* hero */
-.hero { padding: 88px 0 56px; text-align: center; }
-.hero h1 { font-size: clamp(32px, 6vw, 52px); line-height: 1.2; letter-spacing: -.5px; }
-.hero h1 .accent { background: linear-gradient(120deg, var(--accent), var(--accent-strong)); -webkit-background-clip: text; background-clip: text; color: transparent; }
-.hero p.sub { max-width: 640px; margin: 20px auto 0; font-size: 18px; color: var(--muted); }
-.hero .cta { margin-top: 36px; display: flex; gap: 16px; justify-content: center; flex-wrap: wrap; }
-.btn {
-  display: inline-block; padding: 12px 28px; border-radius: 8px;
-  font-size: 15px; font-weight: 600; border: 1px solid var(--border);
-  transition: transform .12s ease, box-shadow .12s ease;
-}
-.btn:hover { text-decoration: none; transform: translateY(-2px); }
-.btn-primary { background: linear-gradient(135deg, var(--accent), var(--accent-strong)); color: #fff; border: none; box-shadow: 0 4px 20px rgba(247,129,102,.35); }
-.btn-ghost { color: var(--text); background: var(--bg-soft); }
-.hero .meta { margin-top: 24px; font-size: 13px; color: var(--muted); }
-.hero-shot {
-  margin: 48px auto 0; max-width: 980px;
-  border: 1px solid var(--border); border-radius: 12px; overflow: hidden;
-  box-shadow: 0 24px 80px rgba(0,0,0,.55), 0 0 0 1px rgba(247,129,102,.07), 0 12px 48px rgba(247,129,102,.12);
-}
-.hero-shot img { width: 100%; height: auto; display: block; }
-
-/* badges */
-.badges { display: flex; gap: 10px; justify-content: center; flex-wrap: wrap; margin-top: 16px; }
-.badges img { height: 20px; }
-
-/* sections */
-section { padding: 64px 0; }
-section + section { border-top: 1px solid var(--border); }
-h2 { font-size: 30px; text-align: center; margin-bottom: 8px; }
-.section-sub { text-align: center; color: var(--muted); max-width: 600px; margin: 0 auto 40px; }
-
-/* stats strip */
-.stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 16px; }
-.stat {
-  background: var(--bg-soft); border: 1px solid var(--border); border-radius: 12px;
-  padding: 24px; text-align: center;
-}
-.stat .num { font-size: 34px; font-weight: 800; color: var(--accent); }
-.stat .label { font-size: 14px; color: var(--muted); margin-top: 4px; }
-
-/* compare table */
-.table-wrap { overflow-x: auto; border: 1px solid var(--border); border-radius: 12px; }
-table { width: 100%; border-collapse: collapse; font-size: 14px; min-width: 640px; }
-th, td { padding: 14px 18px; text-align: left; border-bottom: 1px solid var(--border); }
-th { background: var(--bg-soft); font-weight: 600; }
-tr:last-child td { border-bottom: none; }
-td.hl { color: var(--green); font-weight: 700; }
-
-/* features */
-.features { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 20px; }
-.feature {
-  background: var(--bg-soft); border: 1px solid var(--border); border-radius: 12px;
-  padding: 26px; transition: border-color .15s ease, transform .15s ease;
-}
-.feature:hover { border-color: var(--accent); transform: translateY(-3px); }
-.feature .icon { font-size: 28px; }
-.feature h3 { font-size: 17px; margin: 12px 0 8px; }
-.feature p { font-size: 14px; color: var(--muted); }
-
-/* screenshots */
-.screenshots { display: grid; grid-template-columns: repeat(auto-fit, minmax(420px, 1fr)); gap: 24px; }
-.screenshots .shot { align-self: start; }
-.shot { border: 1px solid var(--border); border-radius: 12px; overflow: hidden; background: var(--bg-soft); }
-.shot img { width: 100%; height: auto; display: block; }
-.shot figcaption { padding: 12px 18px; font-size: 14px; color: var(--muted); border-top: 1px solid var(--border); }
-
-/* download */
-.download-cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 16px; margin-bottom: 32px; }
-.dl-card {
-  background: var(--bg-soft); border: 1px solid var(--border); border-radius: 12px;
-  padding: 24px; text-align: center; color: var(--text);
-}
-.dl-card:hover { text-decoration: none; border-color: var(--accent); }
-.dl-card .os { font-size: 30px; }
-.dl-card h3 { font-size: 16px; margin: 10px 0 6px; }
-.dl-card p { font-size: 13px; color: var(--muted); }
-.note { font-size: 13px; color: var(--muted); text-align: center; }
-
-/* footer */
-footer { border-top: 1px solid var(--border); padding: 32px 0; text-align: center; color: var(--muted); font-size: 14px; }
-footer a { color: var(--muted); }
-footer a:hover { color: var(--text); }
-
-@media (max-width: 720px) {
-  .nav-links { display: none; }
-  .hero { padding: 56px 0 40px; }
-  .mobile-menu { display: block; }
-}
-.mobile-menu { display: none; position: relative; }
-.mobile-menu summary { cursor: pointer; list-style: none; color: var(--muted); font-size: 14px; padding: 8px 12px; border: 1px solid var(--border); border-radius: 8px; background: var(--bg-soft); }
-.mobile-menu summary::-webkit-details-marker { display: none; }
-.mobile-menu .menu { position: absolute; right: 0; top: 44px; min-width: 180px; background: var(--bg-soft); border: 1px solid var(--border); border-radius: 12px; padding: 8px; display: flex; flex-direction: column; }
-.mobile-menu .menu a { color: var(--muted); padding: 10px 12px; border-radius: 8px; font-size: 14px; }
-.mobile-menu .menu a:hover { color: var(--text); background: rgba(255,255,255,.04); text-decoration: none; }
-/* faq */
-.faq { display: flex; flex-direction: column; gap: 12px; max-width: 760px; margin: 0 auto; }
-.faq details { background: var(--bg-soft); border: 1px solid var(--border); border-radius: 12px; padding: 16px 20px; }
-.faq summary { cursor: pointer; font-weight: 600; font-size: 15px; }
-.faq details p { margin-top: 10px; font-size: 14px; color: var(--muted); }
-.faq code { background: rgba(255,255,255,.06); padding: 1px 6px; border-radius: 6px; font-size: 13px; }
-/* code block */
-.codeblock { background: #0a0d12; border: 1px solid var(--border); border-radius: 12px; padding: 18px 20px; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 13px; overflow-x: auto; max-width: 760px; margin: 24px auto 0; color: #c9d1d9; white-space: pre; }
-</style>
 </head>
 <body>
-
-<nav>
-  <div class="container nav-inner">
-    <a class="brand" href="#top"><img src="../assets/logo.png" alt=""> Miyo</a>
-    <div class="nav-right">
-      <div class="nav-links">
-        <a href="#features">功能</a>
-        <a href="#compare">对比</a>
-        <a href="#agent">AI 集成</a>
-        <a href="#plugins">插件</a>
-        <a href="#screenshots">截图</a>
-        <a href="#faq">FAQ</a>
-        <a href="#docs">文档</a>
-        <a href="../index.html">English</a>
-        <a href="https://github.com/weihubeats/Miyo">GitHub</a>
-      </div>
-      <a class="btn-nav" href="#download">下载</a>
-      <details class="mobile-menu">
-        <summary aria-label="打开导航菜单">菜单 ☰</summary>
-        <div class="menu">
-          <a href="#features">功能</a>
-          <a href="#compare">对比</a>
-          <a href="#agent">AI 集成</a>
-          <a href="#plugins">插件</a>
-          <a href="#screenshots">截图</a>
-          <a href="#faq">FAQ</a>
-          <a href="#download">下载</a>
-          <a href="#docs">文档</a>
-          <a href="../index.html">English</a>
-          <a href="https://github.com/weihubeats/Miyo">GitHub</a>
-        </div>
-      </details>
+<a class="skip-link" href="#main">跳转到主要内容</a>
+<header class="site-header">
+  <div class="container header-inner">
+    <a class="site-brand" href="../" aria-label="Miyo 首页">
+      <img src="../assets/logo.png" alt="" width="24" height="24">
+      <span>Miyo</span>
+    </a>
+    <nav class="primary-nav" aria-label="主导航">
+      
+      <a class="nav-link is-active" href="../#features">产品</a>
+      <a class="nav-link" href="../plugins/">插件</a>
+      <a class="nav-link" href="./docs/">文档</a>
+      <a class="nav-link" href="./download/">下载</a>
+      <a class="nav-link" href="https://github.com/weihubeats/Miyo" rel="noopener">GitHub</a>
+    </nav>
+    <div class="header-actions">
+      <button class="theme-toggle" type="button" data-theme-toggle aria-label="切换主题" title="切换主题">
+        <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M12 3v18M12 3a9 9 0 0 0 0 18z" fill="currentColor"/></svg>
+      </button>
+      <a class="lang-switch" href="../" hreflang="en" lang="en">English</a>
+      <button class="menu-toggle" type="button" data-menu-toggle aria-controls="mobile-nav" aria-expanded="false" aria-label="打开导航菜单">
+        <span class="menu-toggle-bars" aria-hidden="true"></span>
+      </button>
     </div>
   </div>
-</nav>
-
-<header class="hero container" id="top">
-  <h1>跨平台 API 调试工具<br><span class="accent">只有约 10 MB</span></h1>
-  <p class="sub">一个安装包，开箱即用。请求、Mock、自动化测试、压测全部内置——不内置浏览器内核，无 Node 沙箱，无 JRE。</p>
-  <div class="badges">
-    <img src="https://github.com/weihubeats/Miyo/actions/workflows/ci.yml/badge.svg" alt="CI">
-    <img src="https://img.shields.io/github/v/release/weihubeats/Miyo" alt="Release">
-    <img src="https://img.shields.io/github/license/weihubeats/Miyo" alt="License">
-  </div>
-  <div class="cta">
-    <a class="btn btn-primary" href="#download">免费下载</a>
-    <a class="btn btn-ghost" href="https://github.com/weihubeats/Miyo">查看源码</a>
-  </div>
-  <p class="meta">Rust + Tauri 2 + 系统 WebView · Windows / macOS / Linux · Apache-2.0</p>
-  <figure class="hero-shot">
-    <picture>
-      <source type="image/webp" srcset="../assets/api-home.webp">
-      <img src="../assets/api-home.png" alt="Miyo 工作区 — 请求编辑与 Mock 200 响应" width="2880" height="1600">
-    </picture>
-  </figure>
+  <div class="mobile-nav" id="mobile-nav" hidden>
+    <nav class="container mobile-nav-inner" aria-label="移动端导航">
+      
+      <a class="nav-link is-active" href="../#features">产品</a>
+      <a class="nav-link" href="../plugins/">插件</a>
+      <a class="nav-link" href="./docs/">文档</a>
+      <a class="nav-link" href="./download/">下载</a>
+      <a class="nav-link" href="https://github.com/weihubeats/Miyo" rel="noopener">GitHub</a>
+      <a class="nav-link lang-link" href="../" hreflang="en" lang="en">English</a>
+    </nav></div>
 </header>
-
-<section id="stats">
-  <div class="container">
-    <h2>为什么选择 Miyo？</h2>
-    <p class="section-sub">同等工作量下，比 Electron 方案轻 20–40 倍。</p>
-    <div class="stats">
-      <div class="stat"><div class="num">~10 MB</div><div class="label">安装包体积</div></div>
-      <div class="stat"><div class="num">&lt; 1s</div><div class="label">首屏启动</div></div>
-      <div class="stat"><div class="num">~40 MB</div><div class="label">运行时内存</div></div>
-      <div class="stat"><div class="num">0</div><div class="label">云端依赖</div></div>
+<main id="main">
+<header class="hero-home" id="top">
+  <div class="container hero-home-inner">
+    <div class="hero-copy">
+      <div class="eyebrow">本地优先 · 无需账号 · Apache-2.0</div>
+      <h1>开发者综合调试工作台</h1>
+      <p class="sub">从 API 调试、自动化测试到业务流程编排与跨系统调试，一个本地优先的开发者工作台。</p>
+      <ul class="hero-values">
+        <li>本地优先</li>
+<li>开发者工作流</li>
+<li>可扩展插件生态</li>
+      </ul>
+      <div class="cta">
+        <a class="btn btn-primary" href="#download">下载 Miyo</a>
+        <a class="btn btn-secondary" href="./docs/">查看使用文档</a>
+        <a class="text-link" href="https://github.com/weihubeats/Miyo" rel="noopener">GitHub 源码</a>
+      </div>
+      <p class="meta">Rust + Tauri 2 · Windows / macOS / Linux · Apache-2.0</p>
     </div>
+    <figure class="hero-media" data-zoom>
+      <img src="../assets/home.webp" alt="Miyo 当前版本工作区首页截图" width="2880" height="1800">
+    </figure>
+  </div>
+</header>
+<section id="workflow">
+  <div class="container">
+    <h2>从单接口调试到业务流程验证</h2>
+    <p class="section-sub">Miyo 把接口、测试资产、业务编排与执行分析串成一条连续的工作流。</p>
+    <ol class="workflow-steps">
+      <li class="workflow-step">
+        <span class="workflow-index" aria-hidden="true">01</span>
+        <div>
+          <h3>API 调试</h3>
+          <p>发送请求、检查响应与错误，覆盖多种协议。</p>
+        </div>
+      </li>
+<li class="workflow-step">
+        <span class="workflow-index" aria-hidden="true">02</span>
+        <div>
+          <h3>环境变量与请求管理</h3>
+          <p>统一管理环境、变量、认证与接口资产。</p>
+        </div>
+      </li>
+<li class="workflow-step">
+        <span class="workflow-index" aria-hidden="true">03</span>
+        <div>
+          <h3>测试用例与断言</h3>
+          <p>把接口行为沉淀为可重复执行的测试用例。</p>
+        </div>
+      </li>
+<li class="workflow-step">
+        <span class="workflow-index" aria-hidden="true">04</span>
+        <div>
+          <h3>多接口业务流程编排</h3>
+          <p>跨接口串联步骤，传递链路变量并逐步断言。</p>
+        </div>
+      </li>
+<li class="workflow-step">
+        <span class="workflow-index" aria-hidden="true">05</span>
+        <div>
+          <h3>测试套件与批量执行</h3>
+          <p>编组场景，串行 / 并发运行并支持失败重跑。</p>
+        </div>
+      </li>
+<li class="workflow-step">
+        <span class="workflow-index" aria-hidden="true">06</span>
+        <div>
+          <h3>失败分析 / CI / AI 辅助</h3>
+          <p>查看报告与失败原因，接入 CI 与 AI / Agent 协助定位。</p>
+        </div>
+      </li>
+    </ol>
   </div>
 </section>
-
 <section id="features">
   <div class="container">
-    <h2>快，但功能不缺</h2>
-    <p class="section-sub">Rust LTO 优化 + 单进程模型 + SQLite 零拷贝本地存储。</p>
-    <div class="features">
-      <div class="feature"><div class="icon">🚀</div><h3>请求与编辑</h3><p>8 种 HTTP 方法、6 种请求体格式；cURL 一键粘贴导入；环境变量 {{name}} 全局自动解析；多标签独立草稿。</p></div>
-      <div class="feature"><div class="icon">🔐</div><h3>认证与安全</h3><p>API Key / Basic / Bearer / OAuth2 四模式；环境变量值 AES-256-GCM 加密存储；Cookie 自动回放 + 全局代理。</p></div>
-      <div class="feature"><div class="icon">🧪</div><h3>Mock Server</h3><p>本地 axum Mock，端口自动探测无需联网；规则匹配优先，模板变量渲染动态响应，支持热重载与故障注入。</p></div>
-      <div class="feature"><div class="icon">✅</div><h3>自动化测试与压测</h3><p>JSON 测试脚本 + 多用例 Drawer：注入变量、提取传递、断言；压测输出 QPS 与 P50/P90/P99 图表。</p></div>
-      <div class="feature"><div class="icon">🎨</div><h3>外观与偏好</h3><p>跟随系统 / 深色 / 浅色三档主题；请求超时可配；自增序列管理；多项目标签切换草稿不丢。</p></div>
-      <div class="feature"><div class="icon">📡</div><h3>GraphQL 工作台</h3><p>独立调试视图：Query / Variables / OperationName，data 与 errors 按语义区分展示。</p></div>
-      <div class="feature"><div class="icon">⚡</div><h3>实时调试</h3><p>WebSocket 收发 / Ping / 自动重连 + SSE 订阅与帧解析，可弹出独立窗口边工作边监控。</p></div>
-      <div class="feature"><div class="icon">🔁</div><h3>环境互通</h3><p>环境导入导出（Miyo 原生 / Postman）；OpenAPI 3.1 自动归一化导入；Rust / PHP 代码片段也能反向导入。</p></div>
-      <div class="feature"><div class="icon">🔄</div><h3>导入导出</h3><p>OpenAPI 3.x / Swagger 2.0 / Postman v2.1 互通；导出 Markdown 文档；生成 cURL / JavaScript / Java / Go / Rust / Python / PHP 客户端代码（带语法高亮）。</p></div>
-      <div class="feature"><div class="icon">🤖</div><h3>AI Agent 集成</h3><p>内置 MCP Server 与本机 HTTP 控制面：一句话把 cURL 或 Java 代码保存为接口，桌面端实时刷新。</p></div>
-      <div class="feature"><div class="icon">👥</div><h3>团队协作同步</h3><p>项目按团队分组；快照经 git 远端推/拉共享（SSH / HTTP(S) 均可）。推送前凭证自动脱敏不出本机，拉取先预览差异、覆盖前自动留档快照，远端新项目一键导入。</p></div>
-      <div class="feature"><div class="icon">☕</div><h3>Java 方法实时调试</h3><p>零源码侵入 Attach 本机 JVM：进程发现、已加载类 / Spring Bean 浏览、方法风险分级与受控反射调用。</p></div>
-      <div class="feature"><div class="icon">🛰️</div><h3>Kafka 调试工作台</h3><p>独立签名 <code>ui-sidecar</code> 插件，自带 rdkafka：多集群 Topics / Brokers / Consumer Groups、消息生产消费与检索。</p></div>
+    <h2>核心能力</h2>
+    <p class="section-sub">六大能力，覆盖从单接口验证到跨系统调试的完整闭环。</p>
+    <div class="capabilities">
+      <article class="capability">
+        <figure class="capability-media" data-zoom>
+          <img src="../assets/api-home.webp" alt="Miyo API 调试工作区截图" loading="lazy" width="2880" height="1800">
+        </figure>
+        <div class="capability-body">
+          <h3>API 调试</h3>
+          <p>调试 HTTP、GraphQL、gRPC、WebSocket 与 SSE 请求，覆盖参数、认证、请求体与实时帧。</p>
+          <a class="text-link" href="../docs/api-debugging/">查看 API 调试文档</a>
+        </div>
+      </article>
+<article class="capability">
+        <figure class="capability-media" data-zoom>
+          <img src="../assets/test-suites.webp" alt="Miyo 测试执行界面截图" loading="lazy" width="2880" height="1800">
+        </figure>
+        <div class="capability-body">
+          <h3>自动化测试</h3>
+          <p>用测试用例、断言、变量提取与压测验证接口行为，并输出可读报告。</p>
+          <a class="text-link" href="../docs/api-automated-testing/">查看自动化测试文档</a>
+        </div>
+      </article>
+<article class="capability">
+        <figure class="capability-media" data-zoom>
+          <img src="../assets/integration.webp" alt="Miyo 集成测试场景编排界面截图" loading="lazy" width="2880" height="1800">
+        </figure>
+        <div class="capability-body">
+          <h3>业务流程测试</h3>
+          <p>通过场景编排、测试套件与批量执行验证跨接口业务流程。</p>
+          <a class="text-link" href="../docs/integration-testing/">查看业务流程测试文档</a>
+        </div>
+      </article>
+<article class="capability">
+        <figure class="capability-media" data-zoom>
+          <img src="../assets/realtime.webp" alt="Miyo 实时调试界面截图" loading="lazy" width="2880" height="1800">
+        </figure>
+        <div class="capability-body">
+          <h3>Mock 与实时调试</h3>
+          <p>本地 Mock Server 与 WebSocket / SSE 调试，前后端解耦，实时消息可追踪。</p>
+          <a class="text-link" href="../docs/mock-realtime/">查看 Mock 与实时调试文档</a>
+        </div>
+      </article>
+<article class="capability">
+        <figure class="capability-media" data-zoom>
+          <img src="../assets/ai-test.webp" alt="Miyo AI 自动化测试工作区截图" loading="lazy" width="2880" height="1800">
+        </figure>
+        <div class="capability-body">
+          <h3>AI 开发者工作流（Beta）</h3>
+          <p>AI 测试工作区、Agent 控制面与 MCP 集成，让 AI 参与用例生成、失败分析与调试。</p>
+          <a class="text-link" href="../docs/ai-test-workspace/">查看 AI 工作流文档</a>
+        </div>
+      </article>
+<article class="capability">
+        <figure class="capability-media" data-zoom>
+          <img src="../assets/java-debug.webp" alt="Miyo Java 实时调试工作台截图" loading="lazy" width="2880" height="1800">
+        </figure>
+        <div class="capability-body">
+          <h3>跨系统调试</h3>
+          <p>内置 Java 实时调试工作台，并通过 Kafka 与 XXL-JOB 插件连接消息和调度系统。</p>
+          <a class="text-link" href="../plugins/">查看插件与工作台</a>
+        </div>
+      </article>
     </div>
   </div>
 </section>
-
-<section id="compare">
+<section id="why" class="section-muted">
   <div class="container">
-    <h2>横向对比</h2>
-    <p class="section-sub">数据来自官方安装包与本机实测，欢迎验证。</p>
-    <div class="table-wrap">
-      <table>
-        <thead><tr><th>维度</th><th>Miyo</th><th>Postman</th><th>Bruno</th><th>Insomnia</th></tr></thead>
-        <tbody>
-          <tr><td>安装包体积</td><td class="hl">~10 MB（系统 WebView）</td><td>~310 MB (Electron)</td><td>~433 MB (Electron)</td><td>~200 MB (Electron)</td></tr>
-          <tr><td>首屏启动</td><td class="hl">&lt; 1 秒</td><td>2–4 秒</td><td>2–5 秒</td><td>2–4 秒</td></tr>
-          <tr><td>运行时内存</td><td class="hl">~40 MB</td><td>500 MB+</td><td>300 MB+</td><td>200 MB+</td></tr>
-          <tr><td>应用壳</td><td class="hl">系统 WebView</td><td>Chromium + Node.js</td><td>Chromium + Node.js</td><td>Chromium + Node.js</td></tr>
-          <tr><td>需要账号</td><td class="hl">否 — 本地优先</td><td>引导登录</td><td>否</td><td>引导登录</td></tr>
-          <tr><td>内置 Mock 服务</td><td class="hl">内置（端口探测 / 规则 / 延迟与故障注入）</td><td>云端，免费档限额</td><td>—</td><td>有</td></tr>
-          <tr><td>GUI 测试 + CLI 一体</td><td class="hl">是（miyo-cli，JUnit 报告）</td><td>需外挂 Newman</td><td>bruno-cli</td><td>—</td></tr>
-          <tr><td>压测</td><td class="hl">内置（QPS / P50-P99）</td><td>付费档</td><td>—</td><td>—</td></tr>
-          <tr><td>开源协议</td><td class="hl">Apache-2.0</td><td>专有</td><td>MIT</td><td>专有</td></tr>
-        </tbody>
-      </table>
+    <h2>为什么选择 Miyo</h2>
+    <p class="section-sub">面向开发者日常工作流的基础选择。</p>
+    <div class="why-grid">
+      <div class="why-item">
+        <h3>本地优先</h3>
+        <p>核心调试、测试与 Mock 都在本机运行，不依赖 Miyo 云端。</p>
+      </div>
+<div class="why-item">
+        <h3>数据由你掌控</h3>
+        <p>项目与接口数据保存在本地 SQLite，敏感值加密存储。</p>
+      </div>
+<div class="why-item">
+        <h3>无需账号</h3>
+        <p>安装后即可使用，不要求注册或登录。</p>
+      </div>
+<div class="why-item">
+        <h3>Rust + Tauri 2</h3>
+        <p>基于系统 WebView 构建，保持轻量安装与快速启动。</p>
+      </div>
+<div class="why-item">
+        <h3>插件系统</h3>
+        <p>通过签名插件扩展 Kafka、XXL-JOB 等跨系统工作台。</p>
+      </div>
+<div class="why-item">
+        <h3>Apache-2.0</h3>
+        <p>开源许可，可审计、可扩展，也可用于内部团队流程。</p>
+      </div>
     </div>
   </div>
 </section>
-
-<section id="agent">
-  <div class="container">
-    <h2>AI Agent 集成</h2>
-    <p class="section-sub">应用启动自动拉起本机控制面，支持设置页一键全局接入，在任意仓库用一句话存接口或建集成测试。完整指南见 <a href="../docs/agent/">Agent 集成手册</a>。</p>
-    <div class="features">
-      <div class="feature"><div class="icon">🤖</div><h3>MCP Server（推荐）</h3><p>在「设置 → MCP 服务」一键配置 Cursor / Claude Code / OpenCode 全局 MCP 与跨目录 <code>miyo</code> Skill，解锁 37 个接口、测试用例与集成场景编排工具。</p></div>
-      <div class="feature"><div class="icon">🔌</div><h3>直接 HTTP</h3><p>任意能发 HTTP 的工具调 <code>127.0.0.1:4110</code> 控制面：POST /agent/curl 导入，GET /agent/projects、/agent/endpoints、/agent/health 查询。</p></div>
-      <div class="feature"><div class="icon">🔒</div><h3>本地安全与分级权限</h3><p>只绑回环地址与随机 UUID 令牌（0600）；五级权限矩阵服务端逐调用校验，高风险操作默认关闭，敏感变量自动脱敏。</p></div>
-    </div>
-    <div class="codeblock">{
-  "mcpServers": {
-    "miyo": { "command": "/Applications/Miyo.app/Contents/MacOS/miyo-mcp" }
-  }
-}</div>
-  </div>
-</section>
-
 <section id="plugins">
   <div class="container">
-    <h2>插件与开发者工作台</h2>
-    <p class="section-sub">Java 实时调试内置，Kafka 工作台以独立签名插件分发。完整图文指南见 <a href="../docs/plugins/">插件与工作台</a>。</p>
-    <div class="features">
-      <div class="feature"><div class="icon">☕</div><h3>Java 方法实时调试 2.0</h3><p>自动发现本机 Java 进程 → 用户确认后注入仅监听回环地址的调试 Agent → 浏览已加载类 / Spring Bean / 方法 → 受控反射调用。不引入 SDK、不改源码、不重启；方法按风险分级，并保留 v1 Runtime SDK 兼容模式。<a href="https://github.com/weihubeats/Miyo/blob/main/docs/JAVA-DEBUG.md">架构文档</a>。</p></div>
-      <div class="feature"><div class="icon">🛰️</div><h3>Kafka 调试工作台（<code>com.miyo.kafka</code>）</h3><p>独立构建发布的 <code>ui-sidecar</code> 插件（v0.1.3，Miyo ≥ 0.0.86），自带 <code>rdkafka</code>，无需另装 Java 或 Kafka CLI。多集群 Topics / Brokers / Consumer Groups、消息生产与调试消费、按 <code>messageId</code> 或 <code>Partition + Offset</code> 检索、Lag 趋势；调试消费不提交 Offset，凭据 AES-256-GCM 加密。<a href="https://github.com/weihubeats/Miyo/blob/main/plugins/kafka/README.md">插件文档</a>。</p></div>
+    <h2>插件生态</h2>
+    <p class="section-sub">Java 调试内置于 Miyo；Kafka 与 XXL-JOB 作为独立插件发布与升级。</p>
+    <div class="plugin-grid">
+      <article class="plugin-card">
+        <div class="plugin-head">
+          <h3>Java 调试</h3>
+          <span class="version-badge">内置工作台</span>
+        </div>
+        <p class="plugin-scenario">无需修改源码，Attach 本机 JVM，浏览类 / Spring Bean 并受控调用方法。</p>
+        <ul class="plugin-abilities">
+          <li>本地进程发现</li>
+<li>类 / Bean / 方法浏览</li>
+<li>风险分级与受控反射调用</li>
+        </ul>
+        <a class="text-link" href="../plugins/java-debug/">查看 Java 调试文档</a>
+      </article>
+<article class="plugin-card">
+        <div class="plugin-head">
+          <h3>Kafka 调试</h3>
+          <span class="version-badge">独立插件</span>
+        </div>
+        <p class="plugin-scenario">在本地调试 Kafka 集群、Topic、消息生产消费与 Consumer Group。</p>
+        <ul class="plugin-abilities">
+          <li>Topic / Brokers / Consumer Groups</li>
+<li>消息生产与调试消费</li>
+<li>按 messageId 或 Partition + Offset 检索</li>
+        </ul>
+        <a class="text-link" href="../plugins/kafka/">查看 Kafka 插件文档</a>
+      </article>
+<article class="plugin-card">
+        <div class="plugin-head">
+          <h3>XXL-JOB 管理</h3>
+          <span class="version-badge">独立插件</span>
+        </div>
+        <p class="plugin-scenario">通过 Admin HTTP API 管理 XXL-JOB 任务、GLUE、Cron 与调度日志。</p>
+        <ul class="plugin-abilities">
+          <li>多 Admin 实例</li>
+<li>GLUE 工作台与 Cron 调试</li>
+<li>执行器与调度日志</li>
+        </ul>
+        <a class="text-link" href="../plugins/xxl-job/">查看 XXL-JOB 文档</a>
+      </article>
     </div>
-    <div class="screenshots" style="margin-top:24px">
-      <figure class="shot">
-        <img src="../assets/java-debug.png" alt="Miyo Java 方法实时调试工作台" loading="lazy" width="2880" height="1800">
-        <figcaption>Java 调试 — 进程发现、Attach 已连接状态、业务类浏览器与方法列表</figcaption>
-      </figure>
-      <figure class="shot">
-        <img src="../assets/kafka-overview.png" alt="Miyo Kafka 插件概览" loading="lazy" width="2880" height="1800">
-        <figcaption>Kafka 概览 — 集群健康、分区 / ISR 状态与 Sidecar 运行情况</figcaption>
-      </figure>
-      <figure class="shot">
-        <img src="../assets/kafka-groups.png" alt="Miyo Kafka Consumer Groups" loading="lazy" width="2880" height="1800">
-        <figcaption>Kafka Consumer Groups — 按 Group / Topic / Partition 只读观察消费积压</figcaption>
-      </figure>
-      <figure class="shot">
-        <img src="../assets/kafka-produce.png" alt="Miyo Kafka 消息生产" loading="lazy" width="2880" height="1800">
-        <figcaption>Kafka 消息生产 — Key / Value / Headers 编辑与真实投递报告预览</figcaption>
-      </figure>
-    </div>
-    <p class="note">以上截图均为真实插件界面，使用虚构样例数据展示布局。</p>
   </div>
 </section>
-
 <section id="screenshots">
   <div class="container">
-    <h2>界面一览</h2>
-    <p class="section-sub">深色 / 浅色 / 跟随系统主题。</p>
+    <h2>产品截图</h2>
+    <p class="section-sub">当前版本真实界面，点击图片可放大查看。</p>
     <div class="screenshots">
-      <figure class="shot">
-        <picture>
-          <source type="image/webp" srcset="../assets/home.webp">
-          <img src="../assets/home.png" alt="Miyo 仪表板" loading="lazy" width="2880" height="1600">
-        </picture>
-        <figcaption>仪表板 — 欢迎统计、最近活动、项目卡片与拖拽导入</figcaption>
+      <figure class="shot" data-zoom>
+        <div class="shot-media"><img src="../assets/home.webp" alt="Miyo 工作区首页" loading="lazy" width="2880" height="1800"></div>
+        <figcaption>工作区首页 — 项目与工作台入口</figcaption>
       </figure>
-      <figure class="shot">
-        <picture>
-          <source type="image/webp" srcset="../assets/api-home.webp">
-          <img src="../assets/api-home.png" alt="Miyo 工作区" loading="lazy" width="2880" height="1600">
-        </picture>
-        <figcaption>工作区 — 请求编辑 / 语法高亮 / Mock / 测试 / 压测</figcaption>
+<figure class="shot" data-zoom>
+        <div class="shot-media"><img src="../assets/integration.webp" alt="Miyo 集成测试场景编辑" loading="lazy" width="2880" height="1800"></div>
+        <figcaption>业务流程 — 多步骤场景与链路变量</figcaption>
       </figure>
-      <figure class="shot">
-        <picture>
-          <source type="image/webp" srcset="../assets/graphql.webp">
-          <img src="../assets/graphql.png" alt="Miyo GraphQL 工作台" loading="lazy" width="2880" height="1600">
-        </picture>
-        <figcaption>GraphQL 工作台 — Query / Variables / OperationName，data 与 errors 按语义区分展示</figcaption>
+<figure class="shot" data-zoom>
+        <div class="shot-media"><img src="../assets/test-suites.webp" alt="Miyo 测试套件与批量执行" loading="lazy" width="2880" height="1800"></div>
+        <figcaption>测试套件 — 批量执行与批次报告</figcaption>
       </figure>
-      <figure class="shot">
-        <picture>
-          <source type="image/webp" srcset="../assets/realtime.webp">
-          <img src="../assets/realtime.png" alt="Miyo 实时调试" loading="lazy" width="2880" height="1600">
-        </picture>
-        <figcaption>实时调试 — WebSocket / SSE 帧日志，支持 Ping、自动重连与独立窗口弹出</figcaption>
+<figure class="shot" data-zoom>
+        <div class="shot-media"><img src="../assets/ai-test.webp" alt="Miyo AI 测试工作区" loading="lazy" width="2880" height="1800"></div>
+        <figcaption>AI 测试工作区 — 工具调用与审批</figcaption>
+      </figure>
+<figure class="shot" data-zoom>
+        <div class="shot-media"><img src="../assets/realtime.webp" alt="Miyo 实时调试" loading="lazy" width="2880" height="1800"></div>
+        <figcaption>实时调试 — WebSocket / SSE 帧日志</figcaption>
+      </figure>
+<figure class="shot" data-zoom>
+        <div class="shot-media"><img src="../assets/kafka-overview.webp" alt="Miyo Kafka 插件概览" loading="lazy" width="2880" height="1800"></div>
+        <figcaption>Kafka 插件 — 集群与 Topic 概览</figcaption>
       </figure>
     </div>
   </div>
 </section>
-
+<section id="download">
+  <div class="container download-section">
+    <h2>下载 Miyo</h2>
+    <p class="section-sub">从 GitHub Releases 获取最新版本，应用内支持检查更新。</p>
+    <div class="download-cta">
+      <a class="btn btn-primary" href="https://github.com/weihubeats/Miyo/releases/latest" rel="noopener">前往 GitHub Releases 下载</a>
+    </div>
+    <div class="download-cards">
+      <a class="dl-card" href="https://github.com/weihubeats/Miyo/releases/latest" rel="noopener">
+        <strong>Windows</strong>
+        <span>x64-setup.exe（NSIS）</span>
+      </a>
+<a class="dl-card" href="https://github.com/weihubeats/Miyo/releases/latest" rel="noopener">
+        <strong>macOS</strong>
+        <span>aarch64 / x64 dmg</span>
+      </a>
+<a class="dl-card" href="https://github.com/weihubeats/Miyo/releases/latest" rel="noopener">
+        <strong>Linux</strong>
+        <span>.deb / .rpm / .AppImage</span>
+      </a>
+    </div>
+    <p class="note">macOS 提示「已损坏」？执行 xattr -cr /Applications/Miyo.app 后右键打开。</p>
+  </div>
+</section>
 <section id="faq">
   <div class="container">
     <h2>常见问题</h2>
-    <p class="section-sub">更多见 <a href="../docs/user-guide/#11-常见问题-faq">用户手册 FAQ</a>。</p>
     <div class="faq">
-      <details open><summary>macOS 提示「已损坏，无法打开」？</summary><p>应用本身没有损坏，这是 Gatekeeper 对未公证应用的拦截。拖入「应用程序」后执行 <code>xattr -cr /Applications/Miyo.app</code>，再右键 → 打开。</p></details>
-      <details><summary>Windows SmartScreen 警告？</summary><p>点击「更多信息 → 仍要运行」。安装包暂无代码签名证书，开源项目正常现象。</p></details>
-      <details><summary>环境变量显示乱码？</summary><p>数据目录的 <code>master.key</code> 丢失导致无法解密。用备份 JSON 恢复（设置页 → 恢复）。</p></details>
-      <details><summary>MCP 报 spawn ENOENT？</summary><p>二进制不在 PATH。v0.0.10+ 安装包填写包内绝对路径（macOS 如上 agent 章节），不要写裸 <code>miyo-mcp</code>。</p></details>
-      <details><summary>dev 构建看不到正式版数据？</summary><p>符合预期：dev 使用 <code>Miyo-dev</code> 目录隔离。用备份 JSON 在两侧互导。</p></details>
-      <details><summary>如何反馈问题？</summary><p>顶栏「反馈」按钮生成本机诊断报告，附到 GitHub Issues 即可。</p></details>
+      <details open>
+        <summary>是否需要注册？</summary>
+        <p>不需要。Miyo 以本地优先为设计原则，安装后即可使用，不要求创建账号。</p>
+      </details>
+<details>
+        <summary>是否必须联网？</summary>
+        <p>核心调试、Mock 与本地测试不依赖 Miyo 云端；只有访问目标服务、使用外部 AI 模型或在线安装插件时才需要网络。</p>
+      </details>
+<details>
+        <summary>支持哪些系统？</summary>
+        <p>Windows、macOS 与 Linux，安装包从 GitHub Releases 获取。</p>
+      </details>
+<details>
+        <summary>如何安装？</summary>
+        <p>在下载区选择对应系统安装包。macOS 未公证构建如提示已损坏，执行 xattr -cr /Applications/Miyo.app 后右键打开。</p>
+      </details>
+<details>
+        <summary>数据存在哪里？</summary>
+        <p>数据保存在本机 SQLite 数据库（默认 Miyo 数据目录，可用 MIYO_DATA_DIR 配置）；敏感环境变量使用 AES-256-GCM 加密。</p>
+      </details>
+<details>
+        <summary>如何安装插件？</summary>
+        <p>在 Miyo 插件中心从官方市场安装，或下载对应平台的 .miyo 包后通过「插件 → 安装本地插件」安装。</p>
+      </details>
     </div>
   </div>
 </section>
-
-<section id="download">
-  <div class="container">
-    <h2>下载与安装</h2>
-    <p class="section-sub">从 GitHub Releases 获取最新版本，应用内支持检查更新。</p>
-    <div class="download-cards">
-      <a class="dl-card" href="https://github.com/weihubeats/Miyo/releases/latest">
-        <div class="os">🪟</div><h3>Windows</h3><p>x64-setup.exe（NSIS）</p>
-      </a>
-      <a class="dl-card" href="https://github.com/weihubeats/Miyo/releases/latest">
-        <div class="os">🍎</div><h3>macOS</h3><p>aarch64 / x64 dmg</p>
-      </a>
-      <a class="dl-card" href="https://github.com/weihubeats/Miyo/releases/latest">
-        <div class="os">🐧</div><h3>Linux</h3><p>.deb / .rpm / .AppImage</p>
-      </a>
+</main>
+<footer class="site-footer">
+  <div class="container footer-inner">
+    <div class="footer-brand">
+      <p class="footer-name">Miyo</p>
+      <p class="footer-intro">本地优先的开发者调试工作台：API 调试、自动化测试、Mock、AI 与插件。</p>
     </div>
-    <p class="note">macOS 提示「已损坏」？执行 <code>xattr -cr /Applications/Miyo.app</code> 后右键打开。详见<a href="../docs/user-guide/#1-2-macos">使用手册</a>。</p>
-  </div>
-</section>
-
-<section id="docs">
-  <div class="container">
-    <h2>文档</h2>
-    <p class="section-sub">中英双语，仓库内随版本同步更新。</p>
-    <div class="download-cards">
-      <a class="dl-card" href="../docs/user-guide/">
-        <div class="os">📖</div><h3>用户手册（中文）</h3><p>安装 / 请求 / Mock / 测试 / 偏好</p>
-      </a>
-      <a class="dl-card" href="../docs/en/user-guide/">
-        <div class="os">📘</div><h3>User Guide (English)</h3><p>Install / requests / mock / testing</p>
-      </a>
-      <a class="dl-card" href="../docs/agent/">
-        <div class="os">🤖</div><h3>Agent 集成</h3><p>MCP / HTTP 控制面</p>
-      </a>
-      <a class="dl-card" href="../docs/migration/">
-        <div class="os">🚚</div><h3>迁移手册</h3><p>从 Apifox / Postman 搬家</p>
-      </a>
-      <a class="dl-card" href="../docs/cli/">
-        <h3>CLI 测试运行器</h3>
-        <p>在终端 / CI 无头运行测试集合，输出 JUnit 报告——接口回归，流水线直接红。</p>
-      </a>
-      <a class="dl-card" href="../docs/plugins/">
-        <div class="os">🧩</div><h3>插件与工作台</h3>
-        <p>Java 实时调试 + Kafka 调试工作台：功能、截图与安装指南</p>
-      </a>
-      <a class="dl-card" href="../docs/changelog/">
-        <div class="os">📗</div><h3>更新日志</h3><p>各版本变化速览</p>
-      </a>
-    </div>
-  </div>
-</section>
-
-<footer>
-  <div class="container">
-    <p><a href="https://github.com/weihubeats/Miyo">GitHub</a> · <a href="https://github.com/weihubeats/Miyo/releases">Releases</a> · <a href="../docs/user-guide/">用户手册</a> · <a href="../docs/migration/">迁移手册</a> · <a href="../docs/agent/">Agent 集成</a> · <a href="../docs/plugins/">插件与工作台</a> · <a href="../docs/changelog/">更新日志</a> · <a href="https://github.com/weihubeats/Miyo/blob/main/LICENSE">Apache-2.0 License</a></p>
-    <p>用 🦊 与 Rust 打造</p>
+    <nav class="footer-links" aria-label="页脚导航">
+      <a href="https://github.com/weihubeats/Miyo" rel="noopener">GitHub</a>
+      <a href="https://github.com/weihubeats/Miyo/releases" rel="noopener">Releases</a>
+      <a href="./docs/">文档</a>
+      <a href="https://github.com/weihubeats/Miyo/blob/main/LICENSE" rel="noopener">Apache-2.0 License</a>
+      <a href="../" hreflang="en" lang="en">English</a>
+    </nav>
   </div>
 </footer>
-
 </body>
 </html>

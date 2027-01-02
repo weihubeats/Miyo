@@ -16,6 +16,7 @@ permissions = [
     "allow-list-project-stats",
     "allow-list-project-quality",
     "allow-list-endpoints",
+    "allow-list-endpoint-summaries",
     "allow-get-endpoint",
     "allow-save-endpoint",
     "allow-delete-endpoint",
@@ -294,4 +295,5 @@ permissions = [
     "allow-delete-saved-java-method",
     "allow-list-saved-java-method-history",
     "allow-run-saved-java-method",
+    "allow-ai-get-session-page",
 ]

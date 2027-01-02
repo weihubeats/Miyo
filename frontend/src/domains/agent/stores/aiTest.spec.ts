@@ -16,8 +16,16 @@ vi.mock('@tauri-apps/api/event', () => ({
 }))
 
 /** 稳定的 mock 实例（每次 useMiyoApi() 返回同一组 vi.fn，供断言取用）。 */
+type MockPage = {
+  messages: unknown[]
+  hasMore: boolean
+  nextCursor: number | null
+  previousCursor: number | null
+}
+const emptyPage: MockPage = { messages: [], hasMore: false, nextCursor: null, previousCursor: null }
 const apiFns = {
   aiGetSession: vi.fn(async (_sessionId: string) => [] as unknown[]),
+  aiGetSessionPage: vi.fn(async (_args?: unknown): Promise<MockPage> => ({ ...emptyPage })),
   aiListSessions: vi.fn(async (_projectId: string) => [] as unknown[]),
   aiChatSend: vi.fn(async (_args?: unknown) => {}),
   aiChatApprove: vi.fn(async (_sessionId?: string, _callId?: string, _approved?: boolean) => {}),
@@ -68,6 +76,28 @@ function sessionView(id: string, projectId: string): Record<string, unknown> {
   return { id, project_id: projectId, title: id, created_at: '', updated_at: '' }
 }
 
+function messageView(seq: number, role = 'user', content = `消息 ${seq}`): Record<string, unknown> {
+  return {
+    id: `m-${seq}`,
+    seq,
+    role,
+    content,
+    tool_calls: null,
+    tool_call_id: null,
+    artifact: null,
+    created_at: '2026-01-01T00:00:00.000Z',
+  }
+}
+
+function pageOf(
+  messages: Record<string, unknown>[],
+  hasMore = false,
+  previousCursor: number | null = (messages[0]?.seq as number) ?? null,
+  nextCursor: number | null = (messages[messages.length - 1]?.seq as number) ?? null,
+): MockPage {
+  return { messages, hasMore, previousCursor, nextCursor }
+}
+
 function scenarioView(id: string, projectId: string): Record<string, unknown> {
   return {
     id,
@@ -83,7 +113,7 @@ function scenarioView(id: string, projectId: string): Record<string, unknown> {
 }
 
 function resetApi(): void {
-  apiFns.aiGetSession.mockReset().mockImplementation(async () => [])
+  apiFns.aiGetSessionPage.mockReset().mockImplementation(async () => ({ ...emptyPage }))
   apiFns.aiListSessions.mockReset().mockImplementation(async () => [])
   apiFns.aiChatSend.mockReset().mockImplementation(async () => {})
   apiFns.aiChatApprove.mockReset().mockImplementation(async () => {})
@@ -149,8 +179,10 @@ describe('aiTest store', () => {
     expect(store.streamContent).toBe('')
     expect(store.toolCards).toHaveLength(0)
     expect(store.streaming).toBe(false)
-    // done 触发 reload → aiGetSession 被调用。
-    expect(apiFns.aiGetSession).toHaveBeenCalledWith(sid)
+    // 新会话没有已加载游标：done 回退到最新一页兜底回填。
+    expect(apiFns.aiGetSessionPage).toHaveBeenCalledWith(
+      expect.objectContaining({ sessionId: sid, limit: 50 }),
+    )
   })
 
   it('pending 事件 → 待确认卡；approve 调后端并清空', async () => {
@@ -412,7 +444,7 @@ describe('aiTest store', () => {
     emit({ sessionId: sidB, type: 'delta', delta: 'B 的流式输出' })
     expect(store.activeStreamSessionId).toBe(sidB)
 
-    const getCallsBefore = apiFns.aiGetSession.mock.calls.length
+    const getCallsBefore = apiFns.aiGetSessionPage.mock.calls.length
     emit({ sessionId: sidA, type: 'done', stopReason: 'completed' })
 
     // A 被清理；B 仍在运行（且是当前会话）。
@@ -421,7 +453,7 @@ describe('aiTest store', () => {
     expect(store.streaming).toBe(true)
     expect(store.streamContent).toBe('B 的流式输出')
     // 非当前会话的 done 不触发消息重载。
-    expect(apiFns.aiGetSession.mock.calls.length).toBe(getCallsBefore)
+    expect(apiFns.aiGetSessionPage.mock.calls.length).toBe(getCallsBefore)
 
     await store.selectSession(sidA)
     expect(store.streaming).toBe(false)
@@ -449,7 +481,7 @@ describe('aiTest store', () => {
     await flushPromises()
     expect(store.sessions.map((s) => s.id)).toEqual(['s-b'])
 
-    const getCallsBefore = apiFns.aiGetSession.mock.calls.length
+    const getCallsBefore = apiFns.aiGetSessionPage.mock.calls.length
     emit({ sessionId: sidA, type: 'delta', delta: '旧项目的迟到事件' })
     emit({
       sessionId: sidA,
@@ -465,7 +497,7 @@ describe('aiTest store', () => {
     expect(store.pendingApproval).toBeNull()
     expect(store.messages).toEqual([])
     expect(store.activeStreamSessionId).toBeNull()
-    expect(apiFns.aiGetSession.mock.calls.length).toBe(getCallsBefore)
+    expect(apiFns.aiGetSessionPage.mock.calls.length).toBe(getCallsBefore)
   })
 
   it('工具调用耗时：记录本地估算或后端返回的 durationMs', async () => {
@@ -529,7 +561,7 @@ describe('aiTest store', () => {
     expect(store.activeStreamSessionId).toBeNull()
     expect(store.messages).toEqual([])
 
-    const getCallsBefore = apiFns.aiGetSession.mock.calls.length
+    const getCallsBefore = apiFns.aiGetSessionPage.mock.calls.length
     emit({ sessionId: sidA, type: 'delta', delta: '迟到的 delta' })
     emit({ sessionId: sidA, type: 'artifact', artifactType: 'coverage_report', data: {} })
     emit({ sessionId: sidA, type: 'pending', callId: 'c1', name: 'run_scenario', args: {}, risk: 'write' })
@@ -538,7 +570,7 @@ describe('aiTest store', () => {
     expect(store.artifacts).toEqual([])
     expect(store.pendingApproval).toBeNull()
     expect(store.messages).toEqual([])
-    expect(apiFns.aiGetSession.mock.calls.length).toBe(getCallsBefore)
+    expect(apiFns.aiGetSessionPage.mock.calls.length).toBe(getCallsBefore)
 
     // 删除后仍可正常新建会话并运行。
     await store.newSession()
@@ -546,5 +578,206 @@ describe('aiTest store', () => {
     expect(store.streaming).toBe(true)
     emit({ sessionId: store.activeSessionId, type: 'done' })
     expect(store.streaming).toBe(false)
+  })
+
+  it('1000 条消息首次打开：只加载最近 50 条并保留历史游标', async () => {
+    apiFns.aiListSessions.mockImplementation(async () => [sessionView('s-big', 'p-a')])
+    apiFns.aiGetSessionPage.mockImplementation(async () =>
+      pageOf(
+        Array.from({ length: 50 }, (_, i) => messageView(951 + i)),
+        true,
+        951,
+        1000,
+      ),
+    )
+    const store = useAiTestStore()
+    setProject('p-a')
+    await flushPromises()
+    await store.selectSession('s-big')
+    await flushPromises()
+
+    expect(apiFns.aiGetSessionPage).toHaveBeenCalledWith(
+      expect.objectContaining({ projectId: 'p-a', sessionId: 's-big', limit: 50 }),
+    )
+    expect(store.messages).toHaveLength(50)
+    expect(store.messages[0]!.seq).toBe(951)
+    expect(store.messages[49]!.seq).toBe(1000)
+    expect(store.hasOlderMessages).toBe(true)
+  })
+
+  it('5000 条消息：连续上滑加载历史、去重并保持 seq 升序', async () => {
+    apiFns.aiListSessions.mockImplementation(async () => [sessionView('s-5000', 'p-a')])
+    apiFns.aiGetSessionPage.mockImplementation(async (args: unknown) => {
+      const a = args as { beforeSeq?: number }
+      if (a.beforeSeq === undefined) {
+        return pageOf(Array.from({ length: 50 }, (_, i) => messageView(4951 + i)), true, 4951, 5000)
+      }
+      if (a.beforeSeq === 4951) {
+        return pageOf(
+          [
+            // 故意返回一条与当前窗口重叠的消息，验证按 id 去重。
+            messageView(4951),
+            ...Array.from({ length: 50 }, (_, i) => messageView(4901 + i)),
+          ],
+          true,
+          4901,
+          4950,
+        )
+      }
+      return pageOf(Array.from({ length: 50 }, (_, i) => messageView(4851 + i)), false, 4851, 4900)
+    })
+    const store = useAiTestStore()
+    setProject('p-a')
+    await flushPromises()
+    await store.selectSession('s-5000')
+    await flushPromises()
+
+    await store.loadOlderMessages()
+    await store.loadOlderMessages()
+    expect(store.messages).toHaveLength(150)
+    expect(new Set(store.messages.map((m) => m.id)).size).toBe(150)
+    expect(store.messages[0]!.seq).toBe(4851)
+    expect(store.messages[149]!.seq).toBe(5000)
+    expect(store.messages.every((m, i, arr) => i === 0 || arr[i - 1]!.seq < m.seq)).toBe(true)
+    expect(store.hasOlderMessages).toBe(false)
+  })
+
+  it('重复触发加载历史只发一次请求', async () => {
+    apiFns.aiListSessions.mockImplementation(async () => [sessionView('s-1', 'p-a')])
+    apiFns.aiGetSessionPage.mockImplementationOnce(async () =>
+      pageOf(Array.from({ length: 50 }, (_, i) => messageView(51 + i)), true, 51, 100),
+    )
+    let resolveOlder!: (v: MockPage) => void
+    const olderPromise = new Promise<MockPage>((r) => {
+      resolveOlder = r
+    })
+    apiFns.aiGetSessionPage.mockImplementationOnce(() => olderPromise)
+    const store = useAiTestStore()
+    setProject('p-a')
+    await flushPromises()
+    await store.selectSession('s-1')
+    await flushPromises()
+
+    const first = store.loadOlderMessages()
+    const second = store.loadOlderMessages()
+    expect(apiFns.aiGetSessionPage).toHaveBeenCalledTimes(2)
+    resolveOlder(pageOf(Array.from({ length: 50 }, (_, i) => messageView(1 + i)), false, 1, 50))
+    await Promise.all([first, second])
+    expect(store.messages).toHaveLength(100)
+  })
+
+  it('加载旧消息期间流式输出不受影响', async () => {
+    apiFns.aiListSessions.mockImplementation(async () => [sessionView('s-1', 'p-a')])
+    apiFns.aiGetSessionPage.mockImplementationOnce(async () =>
+      pageOf(Array.from({ length: 50 }, (_, i) => messageView(51 + i)), true, 51, 100),
+    )
+    apiFns.aiGetSessionPage.mockImplementationOnce(async () =>
+      pageOf(Array.from({ length: 50 }, (_, i) => messageView(1 + i)), false, 1, 50),
+    )
+    const store = useAiTestStore()
+    await store.bindEvents()
+    setProject('p-a')
+    await flushPromises()
+    await store.selectSession('s-1')
+    await flushPromises()
+    await store.send('继续')
+    emit({ sessionId: 's-1', type: 'delta', delta: '正在生成' })
+
+    await store.loadOlderMessages()
+    expect(store.streaming).toBe(true)
+    expect(store.streamContent).toBe('正在生成')
+    expect(store.messages).toHaveLength(101)
+    expect(store.messages[0]!.seq).toBe(1)
+  })
+
+  it('切换会话后旧会话的分页请求迟到不会污染当前列表', async () => {
+    apiFns.aiListSessions.mockImplementation(async () => [
+      sessionView('s-a', 'p-a'),
+      sessionView('s-b', 'p-a'),
+    ])
+    let resolveA!: (v: MockPage) => void
+    const slowA = new Promise<MockPage>((r) => {
+      resolveA = r
+    })
+    apiFns.aiGetSessionPage.mockImplementation((args: unknown) => {
+      const a = args as { sessionId: string }
+      if (a.sessionId === 's-a') return slowA
+      return Promise.resolve(pageOf([messageView(7, 'user', 'B 的消息')], false, 7, 7))
+    })
+    const store = useAiTestStore()
+    setProject('p-a')
+    await flushPromises()
+    const pendingA = store.selectSession('s-a')
+    await store.selectSession('s-b')
+    await flushPromises()
+    expect(store.messages.map((m) => m.content)).toEqual(['B 的消息'])
+
+    resolveA(pageOf([messageView(1, 'user', 'A 的迟到消息')], false, 1, 1))
+    await pendingA
+    await flushPromises()
+    expect(store.activeSessionId).toBe('s-b')
+    expect(store.messages.map((m) => m.content)).toEqual(['B 的消息'])
+  })
+
+  it('项目切换清除旧消息与分页状态', async () => {
+    apiFns.aiListSessions.mockImplementation(async (pid: string) =>
+      pid === 'p-a' ? [sessionView('s-a', 'p-a')] : [],
+    )
+    apiFns.aiGetSessionPage.mockImplementation(async () =>
+      pageOf([messageView(1), messageView(2)], true, 1, 2),
+    )
+    const store = useAiTestStore()
+    setProject('p-a')
+    await flushPromises()
+    await store.selectSession('s-a')
+    await flushPromises()
+    expect(store.messages).toHaveLength(2)
+
+    setProject('p-b')
+    expect(store.messages).toEqual([])
+    expect(store.hasOlderMessages).toBe(false)
+    expect(store.messagesLoadingOlder).toBe(false)
+  })
+
+  it('生成完成后按 afterSeq 增量回填，保持顺序并替换本地临时消息', async () => {
+    apiFns.aiListSessions.mockImplementation(async () => [sessionView('s-1', 'p-a')])
+    apiFns.aiGetSessionPage.mockImplementationOnce(async () =>
+      pageOf([messageView(1), messageView(2, 'assistant', '旧回复')], false, 1, 2),
+    )
+    let resolveSend!: () => void
+    apiFns.aiChatSend.mockImplementation(
+      () =>
+        new Promise<void>((r) => {
+          resolveSend = r
+        }),
+    )
+    const store = useAiTestStore()
+    await store.bindEvents()
+    setProject('p-a')
+    await flushPromises()
+    await store.selectSession('s-1')
+    await flushPromises()
+
+    const sendPromise = store.send('新问题')
+    expect(store.messages.some((m) => m.id.startsWith('local-'))).toBe(true)
+    apiFns.aiGetSessionPage.mockImplementationOnce(async () =>
+      pageOf(
+        [messageView(4, 'assistant', '新回复'), messageView(3, 'user', '新问题')],
+        false,
+        3,
+        4,
+      ),
+    )
+    emit({ sessionId: 's-1', type: 'done' })
+    await flushPromises()
+    resolveSend()
+    await sendPromise
+    await flushPromises()
+
+    expect(apiFns.aiGetSessionPage).toHaveBeenLastCalledWith(
+      expect.objectContaining({ sessionId: 's-1', afterSeq: 2 }),
+    )
+    expect(store.messages.map((m) => m.seq)).toEqual([1, 2, 3, 4])
+    expect(store.messages.some((m) => m.id.startsWith('local-'))).toBe(false)
   })
 })

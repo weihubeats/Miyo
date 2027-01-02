@@ -1,43 +1,37 @@
-# Miyo Documentation (English)
+# Miyo Documentation Index
 
-> Source of truth: `SPEC.md` is the frozen M0–M16 historical spec; post-migration
-> architecture lives in [ARCHITECTURE.md](ARCHITECTURE.md); version history is in the
-> repo root [CHANGELOG.md](../../CHANGELOG.md) (Chinese).
+> Online docs center: [English docs](https://weihubeats.github.io/Miyo/docs/) · [中文文档中心](https://weihubeats.github.io/Miyo/zh/docs/).
+> Chinese index: [../README.md](../README.md).
+> Source of truth: `SPEC.md` is the frozen M0–M16 historical spec; current architecture lives in `ARCHITECTURE.md`; version history is in the repo root `CHANGELOG.md`.
+> Plugin versions and minimum Miyo versions are authoritative in `plugins/*/manifest.json` and `docs/market/index.json`, not duplicated in docs.
 
-## For users
+## User guides
 
-| Document | Description |
-| --- | --- |
-| [USER_GUIDE.md](USER_GUIDE.md) | End-user manual (17 sections: first launch / projects / API debugging / environments / API tests / integration tests / suites / Mock / realtime / AI workspace / Java debugging / plugins / Kafka / XXL-JOB / Agent / backup & sync / FAQ) |
-| [AGENT.md](AGENT.md) | AI Agent integration (MCP / HTTP control plane) |
-| [PLUGINS.md](PLUGINS.md) | Plugins & developer workbenches: Java live debugging + Kafka + XXL-JOB (with screenshots and market notes) |
-| [../JAVA-DEBUG.md](../JAVA-DEBUG.md) | Java live debugging 2.0 architecture & verification (Chinese) |
-| [../../plugins/kafka/README.md](../../plugins/kafka/README.md) | Kafka dashboard plugin overview & docs index |
-| [../../plugins/xxl-job/README.md](../../plugins/xxl-job/README.md) | XXL-JOB management plugin overview & docs index |
-| [../plugin/MARKETPLACE.md](../plugin/MARKETPLACE.md) | Plugin market index, signing and official entries (Chinese) |
-| [MIGRATION.md](MIGRATION.md) | Move from Apifox / Postman |
-| [../../CHANGELOG.md](../../CHANGELOG.md) | Version highlights (Chinese) |
+- [USER_GUIDE.md](USER_GUIDE.md): user guide hub (English)
+- [guides/](../guides/en/): topic guides (getting started, project management, API debugging, environments & auth, automated testing, integration testing, test suites, Mock & realtime, AI workspace, Java debug, plugin management, Kafka, XXL-JOB, backup & sync, troubleshooting)
+- [AGENT.md](AGENT.md): AI Agent / MCP integration
+- [PLUGINS.md](PLUGINS.md): plugins & workbenches overview
+- [MIGRATION.md](MIGRATION.md): move from Apifox / Postman
+- [CLI.md](CLI.md): `miyo-cli` headless test runner
 
-## For developers & operators
+## Plugin documentation
 
-| Document | Description |
-| --- | --- |
-| [ARCHITECTURE.md](ARCHITECTURE.md) | Architecture overview (Tauri 2 + Vue 3, with diagrams) |
-| [../PLUGIN-SYSTEM.md](../PLUGIN-SYSTEM.md) | Plugin system: manifest / SDK / permissions / sandbox (Chinese) |
-| [../NAVIGATION.md](../NAVIGATION.md) | Workbench switcher & navigation spec (Chinese) |
-| [../DEPLOY.md](../DEPLOY.md) | Packaging & deployment (Chinese) |
-| [../RELEASE.md](../RELEASE.md) | Release flow (Chinese) |
-| [../UPDATER.md](../UPDATER.md) | Auto-update setup (Chinese) |
-| [../SMOKE_TEST.md](../SMOKE_TEST.md) | Manual acceptance checklist (Chinese) |
-| [../SPEC.md](../SPEC.md) | Historical spec, frozen (Chinese) |
-| [../TAURI_MIGRATION.md](../TAURI_MIGRATION.md) | Dioxus → Tauri migration record (Chinese) |
-| [../MILESTONES.md](../MILESTONES.md) / [../PROGRESS.md](../PROGRESS.md) | Milestones / progress log (Chinese) |
-| [../DOC_CHECKLIST.md](../DOC_CHECKLIST.md) | Documentation quality checklist (Chinese) |
-| [../MIRROR_CN.md](../MIRROR_CN.md) | Mainland-China crate mirrors (Chinese) |
+- [../plugin/MARKETPLACE.md](../plugin/MARKETPLACE.md): plugin market index, signing and official entries (Chinese)
+- [../../plugins/kafka/README.md](../../plugins/kafka/README.md): Kafka plugin (Chinese)
+- [../../plugins/xxl-job/README.md](../../plugins/xxl-job/README.md): XXL-JOB workbench plugin (Chinese)
 
-Docs index (Chinese): [../README.md](../README.md)
+## Developer documentation
 
-## Website
+- [ARCHITECTURE.md](ARCHITECTURE.md): architecture overview
+- [../PLUGIN-SYSTEM.md](../PLUGIN-SYSTEM.md): plugin system (Chinese)
+- [../plugin/MANIFEST.md](../plugin/MANIFEST.md), [../plugin/SDK.md](../plugin/SDK.md), [../plugin/LIFECYCLE.md](../plugin/LIFECYCLE.md), [../plugin/PERMISSIONS.md](../plugin/PERMISSIONS.md), [../plugin/SIDECAR.md](../plugin/SIDECAR.md), [../plugin/TESTING.md](../plugin/TESTING.md), [../plugin/RELEASE.md](../plugin/RELEASE.md) (Chinese)
+- [../MCP-INTEGRATION.md](../MCP-INTEGRATION.md): MCP tool registry and permission matrix (Chinese)
+- [../JAVA-DEBUG.md](../JAVA-DEBUG.md): Java live debugging architecture (Chinese)
+- [../DEPLOY.md](../DEPLOY.md), [../RELEASE.md](../RELEASE.md), [../UPDATER.md](../UPDATER.md): build, release and update (Chinese)
+- [../SMOKE_TEST.md](../SMOKE_TEST.md), [../E2E_TESTING.md](../E2E_TESTING.md), [../developers/en/TEST-STRATEGY.md](../developers/en/TEST-STRATEGY.md): testing
+- [../DOC_CHECKLIST.md](../DOC_CHECKLIST.md): documentation quality checklist (Chinese)
+- [../MIRROR_CN.md](../MIRROR_CN.md): mainland-China crate mirrors (Chinese)
 
-- `website/index.html` (English, default) / `website/zh/index.html` (Chinese):
-  static landing pages, versioned with the repository; deployed via GitHub Pages.
+## Historical archive
+
+`SPEC.md`, `TAURI_MIGRATION.md`, `MILESTONES.md`, `PROGRESS.md`, `docs/arch/`, `docs/plugin/{AUDIT,OPTIMIZATION,ROADMAP}.md`, `docs/xxl-job/{ANALYSIS,IMPLEMENTATION-PLAN}.md` and similar material are archived for reference only and do not describe current behavior.

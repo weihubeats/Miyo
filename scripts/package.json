@@ -10,6 +10,15 @@
   "homepage": "https://weihubeats.github.io/Miyo/",
   "type": "module",
   "dependencies": {
-    "marked": "^18.4.2"
+    "marked": "^18.4.4"
+  },
+  "scripts": {
+    "build:pages": "node build_site_pages.mjs",
+    "build:docs": "node build_site_docs.mjs",
+    "build:site": "node build_site_pages.mjs && node build_site_plugins.mjs && node build_site_docs.mjs",
+    "preview": "node preview_site.mjs",
+    "build:plugins": "node build_site_plugins.mjs",
+    "check:releases": "node check_plugin_releases.mjs",
+    "check:site": "node check_site.mjs"
   }
 }

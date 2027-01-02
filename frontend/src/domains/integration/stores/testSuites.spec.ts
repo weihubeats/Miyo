@@ -43,9 +43,13 @@ vi.mock('@/composables/useMiyoApi.ts', () => ({
 
 import { useIntegrationStore } from '@/domains/integration/stores/integration'
 import { useWorkspaceStore } from '@/stores/workspace'
-import { useTestSuitesStore } from '@/domains/integration/stores/testSuites'
+import {
+  DEFAULT_BATCH_OPTIONS,
+  useTestSuitesStore,
+} from '@/domains/integration/stores/testSuites'
 import type {
   TestBatchDetail,
+  TestBatchProgressEvent,
   TestRunBatchItem,
   TestSuiteItem,
   TestSuiteWithItems,
@@ -125,6 +129,35 @@ function suiteItem(id: string, scenarioId: string, order: number, enabled = true
   return { id, suite_id: 'su1', scenario_id: scenarioId, sort_order: order, enabled }
 }
 
+function deferred<T>() {
+  let resolve!: (value: T | PromiseLike<T>) => void
+  const promise = new Promise<T>((res) => {
+    resolve = res
+  })
+  return { promise, resolve }
+}
+
+function progressEvent(
+  batchId: string,
+  overrides: Partial<TestBatchProgressEvent> = {},
+): TestBatchProgressEvent {
+  return {
+    project_id: 'p1',
+    batch_id: batchId,
+    status: 'running',
+    total: 1,
+    done: 0,
+    passed: 0,
+    failed: 0,
+    skipped: 0,
+    cancelled: 0,
+    running: 1,
+    current: null,
+    item: null,
+    ...overrides,
+  }
+}
+
 function setup(): ReturnType<typeof useTestSuitesStore> {
   setActivePinia(createPinia())
   const integration = useIntegrationStore()
@@ -176,8 +209,11 @@ describe('testSuites store', () => {
     const store = setup()
     const d = detail('b1', [batchItem('i1', 'passed', 0)])
     getTestBatch.mockResolvedValue(d)
+    store.activeBatchId = 'b1'
+    store.activeBatch = detail('b1', [])
 
     store.applyProgress({
+      project_id: 'p1',
       batch_id: 'b1',
       status: 'running',
       total: 2,
@@ -195,6 +231,7 @@ describe('testSuites store', () => {
 
     // 另一个批次的迟到事件不得污染当前批次。
     store.applyProgress({
+      project_id: 'p1',
       batch_id: 'b2',
       status: 'running',
       total: 9,
@@ -210,6 +247,7 @@ describe('testSuites store', () => {
     expect(store.progress.total).toBe(2)
 
     store.applyProgress({
+      project_id: 'p1',
       batch_id: 'b1',
       status: 'completed',
       total: 2,
@@ -313,5 +351,276 @@ describe('testSuites store', () => {
     setTestSuiteItemEnabled.mockResolvedValue(undefined)
     await store.toggleItem('su1', 'i1', false)
     expect(store.suites[0].items.find((i) => i.id === 'i1')?.enabled).toBe(false)
+  })
+
+  it('A 项目套件请求延迟返回时，切换 B 项目后不得覆盖 B 套件', async () => {
+    const store = setup()
+    const integration = useIntegrationStore()
+    const delayedA = deferred<TestSuiteWithItems[]>()
+    const delayedB = deferred<TestSuiteWithItems[]>()
+    listTestSuites.mockReturnValueOnce(delayedA.promise).mockReturnValueOnce(delayedB.promise)
+
+    const loadA = store.loadSuites()
+    integration.setProject('p2')
+    const loadB = store.loadSuites()
+    delayedB.resolve([suite('suite-b')])
+    await loadB
+    expect(store.suites.map((s) => s.id)).toEqual(['suite-b'])
+
+    delayedA.resolve([suite('suite-a')])
+    await loadA
+    await flushPromises()
+    expect(store.suites.map((s) => s.id)).toEqual(['suite-b'])
+    expect(store.suitesLoading).toBe(false)
+  })
+
+  it('两次 loadSuites 并发时旧请求不得覆盖新请求', async () => {
+    const store = setup()
+    const first = deferred<TestSuiteWithItems[]>()
+    const second = deferred<TestSuiteWithItems[]>()
+    listTestSuites.mockReturnValueOnce(first.promise).mockReturnValueOnce(second.promise)
+
+    const loadFirst = store.loadSuites()
+    const loadSecond = store.loadSuites()
+    second.resolve([suite('new-suite')])
+    await loadSecond
+    first.resolve([suite('old-suite')])
+    await loadFirst
+
+    expect(store.suites.map((s) => s.id)).toEqual(['new-suite'])
+  })
+
+  it('refreshBatches 迟到响应不能更新当前项目批次列表', async () => {
+    const store = setup()
+    const integration = useIntegrationStore()
+    const delayedA = deferred<TestBatchDetail[]>()
+    const delayedB = deferred<TestBatchDetail[]>()
+    listTestBatches.mockReturnValueOnce(delayedA.promise).mockReturnValueOnce(delayedB.promise)
+
+    const refreshA = store.refreshBatches()
+    integration.setProject('p2')
+    const refreshB = store.refreshBatches()
+    delayedB.resolve([detail('batch-b', [], { project_id: 'p2' })])
+    await refreshB
+    expect(store.batches.map((b) => b.id)).toEqual(['batch-b'])
+
+    delayedA.resolve([detail('batch-a', [], { project_id: 'p1' })])
+    await refreshA
+    await flushPromises()
+    expect(store.batches.map((b) => b.id)).toEqual(['batch-b'])
+  })
+
+  it('连续打开两个批次时，旧详情不能覆盖新详情', async () => {
+    const store = setup()
+    const pendingOld = deferred<TestBatchDetail | null>()
+    const pendingNew = deferred<TestBatchDetail | null>()
+    getTestBatch
+      .mockReturnValueOnce(pendingOld.promise)
+      .mockReturnValueOnce(pendingNew.promise)
+
+    const openOld = store.openBatch('batch-old')
+    const openNew = store.openBatch('batch-new')
+    expect(store.activeBatchId).toBe('batch-new')
+
+    pendingNew.resolve(detail('batch-new', [batchItem('new-item', 'passed', 0)]))
+    await openNew
+    expect(store.activeBatchId).toBe('batch-new')
+    expect(store.activeBatch?.id).toBe('batch-new')
+    expect(store.activeItems.map((item) => item.id)).toEqual(['new-item'])
+
+    // 旧批次的迟到终态事件不得为当前新批次触发详情回读。
+    store.applyProgress(
+      progressEvent('batch-old', { status: 'completed', done: 1, passed: 1, running: 0 }),
+    )
+    await flushPromises()
+    expect(getTestBatch).toHaveBeenCalledTimes(2)
+
+    pendingOld.resolve(detail('batch-old', [batchItem('old-item', 'passed', 0)]))
+    await openOld
+    expect(store.activeBatchId).toBe('batch-new')
+    expect(store.activeBatch?.id).toBe('batch-new')
+    expect(store.activeItems.map((item) => item.id)).toEqual(['new-item'])
+    expect(store.batchDetailLoading).toBe(false)
+  })
+
+  it('删除批次后，迟到的详情响应不能把批次恢复出来', async () => {
+    const store = setup()
+    const pending = deferred<TestBatchDetail | null>()
+    getTestBatch.mockReturnValueOnce(pending.promise)
+    deleteTestBatch.mockResolvedValue(undefined)
+    store.batches = [detail('batch-to-delete', [])]
+
+    const open = store.openBatch('batch-to-delete')
+    expect(store.activeBatchId).toBe('batch-to-delete')
+    await store.removeBatch('batch-to-delete')
+    expect(store.activeBatchId).toBeNull()
+    expect(store.batches).toHaveLength(0)
+
+    pending.resolve(detail('batch-to-delete', [batchItem('i1', 'passed', 0)]))
+    await open
+    await flushPromises()
+    expect(store.activeBatchId).toBeNull()
+    expect(store.activeBatch).toBeNull()
+    expect(store.panelOpen).toBe(false)
+  })
+
+  it('旧请求 finally 不能清除新请求 loading', async () => {
+    const store = setup()
+    const first = deferred<TestSuiteWithItems[]>()
+    const second = deferred<TestSuiteWithItems[]>()
+    listTestSuites.mockReturnValueOnce(first.promise).mockReturnValueOnce(second.promise)
+
+    const loadFirst = store.loadSuites()
+    const loadSecond = store.loadSuites()
+    expect(store.suitesLoading).toBe(true)
+
+    first.resolve([suite('old')])
+    await loadFirst
+    expect(store.suitesLoading).toBe(true)
+
+    second.resolve([suite('new')])
+    await loadSecond
+    expect(store.suitesLoading).toBe(false)
+    expect(store.suites.map((s) => s.id)).toEqual(['new'])
+  })
+
+  it('切换项目后清空套件、当前选择、批次和依赖项目上下文的运行配置', async () => {
+    const store = setup()
+    const integration = useIntegrationStore()
+    store.suites = [suite('su1')]
+    store.setActiveSuite('su1')
+    store.batches = [detail('b1', [])]
+    store.activeBatchId = 'b1'
+    store.activeBatch = detail('b1', [batchItem('i1', 'passed', 0)])
+    store.liveProgress = progressEvent('b1')
+    store.panelOpen = true
+    store.runPreset = { suite_id: 'su1' }
+    store.runOptions = { ...DEFAULT_BATCH_OPTIONS, mode: 'parallel', concurrency: 4 }
+    store.runDialogOpen = true
+
+    integration.setProject('p2')
+    await flushPromises()
+
+    expect(store.suites).toEqual([])
+    expect(store.activeSuiteId).toBeNull()
+    expect(store.batches).toEqual([])
+    expect(store.activeBatchId).toBeNull()
+    expect(store.activeBatch).toBeNull()
+    expect(store.liveProgress).toBeNull()
+    expect(store.activeItems).toEqual([])
+    expect(store.panelOpen).toBe(false)
+    expect(store.runPreset).toBeNull()
+    expect(store.runOptions).toEqual(DEFAULT_BATCH_OPTIONS)
+    expect(store.runDialogOpen).toBe(false)
+  })
+
+  it('批次进度事件不能跨项目更新', async () => {
+    const store = setup()
+    const integration = useIntegrationStore()
+    store.activeBatchId = 'b1'
+    store.activeBatch = detail('b1', [batchItem('i1', 'passed', 0)])
+    store.panelOpen = true
+    store.liveProgress = progressEvent('b1', { total: 1, done: 1, passed: 1, running: 0 })
+
+    integration.setProject('p2')
+    await flushPromises()
+    store.applyProgress(progressEvent('b1', { total: 9, done: 9, passed: 9, running: 0 }))
+    await flushPromises()
+
+    expect(store.activeBatchId).toBeNull()
+    expect(store.activeBatch).toBeNull()
+    expect(store.liveProgress).toBeNull()
+    expect(getTestBatch).not.toHaveBeenCalled()
+  })
+
+  it('批次启动期间切换项目，迟到结果不得写入新项目', async () => {
+    const store = setup()
+    const integration = useIntegrationStore()
+    const pending = deferred<TestBatchDetail>()
+    runTestBatch.mockReturnValueOnce(pending.promise)
+
+    const start = store.startBatch({ suite_id: 'su1' })
+    expect(store.starting).toBe(true)
+    integration.setProject('p2')
+    await flushPromises()
+    expect(store.starting).toBe(false)
+
+    pending.resolve(detail('old-batch', [batchItem('i1', 'passed', 0)]))
+    await start
+    await flushPromises()
+    expect(store.activeBatchId).toBeNull()
+    expect(store.activeBatch).toBeNull()
+  })
+
+  it('当前项目启动批次后，首个进度事件仍可正常接管批次', async () => {
+    const store = setup()
+    const pending = deferred<TestBatchDetail>()
+    runTestBatch.mockReturnValueOnce(pending.promise)
+    getTestBatch.mockResolvedValue(detail('b1', [batchItem('i1', 'passed', 0)]))
+
+    const start = store.startBatch({ suite_id: 'su1' })
+    store.applyProgress(
+      progressEvent('b1', {
+        status: 'completed',
+        total: 1,
+        done: 1,
+        passed: 1,
+        running: 0,
+      }),
+    )
+    await flushPromises()
+    expect(store.activeBatchId).toBe('b1')
+    expect(store.progress.done).toBe(1)
+
+    pending.resolve(detail('b1', [batchItem('i1', 'passed', 0)]))
+    await start
+  })
+
+  it('快速开始新批次后，旧批次进度事件不得接管新批次', async () => {
+    const store = setup()
+    const pending = deferred<TestBatchDetail>()
+    runTestBatch.mockReturnValueOnce(pending.promise)
+    store.activeBatchId = 'old-batch'
+    store.activeBatch = detail('old-batch', [batchItem('old-item', 'passed', 0)])
+
+    const start = store.startBatch({ suite_id: 'su1' })
+    store.applyProgress(progressEvent('old-batch', { total: 9, done: 9, passed: 9, running: 0 }))
+    await flushPromises()
+    expect(store.activeBatchId).toBeNull()
+    expect(store.liveProgress).toBeNull()
+
+    pending.resolve(detail('new-batch', [batchItem('new-item', 'passed', 0)]))
+    await start
+    expect(store.activeBatchId).toBe('new-batch')
+  })
+
+  it('新项目启动批次期间，旧项目进度事件仍按 project_id 丢弃', async () => {
+    const store = setup()
+    const integration = useIntegrationStore()
+    const pending = deferred<TestBatchDetail>()
+    runTestBatch.mockReturnValueOnce(pending.promise)
+
+    store.activeBatchId = 'old-batch'
+    store.activeBatch = detail('old-batch', [], { project_id: 'p1' })
+    integration.setProject('p2')
+    const start = store.startBatch({ suite_id: 'su1' })
+
+    store.applyProgress(
+      progressEvent('old-batch', {
+        project_id: 'p1',
+        total: 9,
+        done: 9,
+        passed: 9,
+        running: 0,
+      }),
+    )
+    await flushPromises()
+    expect(store.activeBatchId).toBeNull()
+    expect(store.liveProgress).toBeNull()
+
+    pending.resolve(detail('new-batch', [batchItem('new-item', 'passed', 0)], { project_id: 'p2' }))
+    await start
+    expect(store.activeBatchId).toBe('new-batch')
+    expect(store.activeBatch?.project_id).toBe('p2')
   })
 })

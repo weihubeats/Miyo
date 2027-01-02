@@ -5,7 +5,11 @@ import type { TestRunBatchItem } from "./TestRunBatchItem";
 /**
  * 进度事件（item 有值 = 某项状态变化；否则为批次汇总）。
  */
-export type TestBatchProgressEvent = { batch_id: string, status: string, total: number, done: number, passed: number, failed: number, skipped: number, cancelled: number, running: number, 
+export type TestBatchProgressEvent = { 
+/**
+ * 批次所属项目：前端据此丢弃切换项目后的迟到事件。
+ */
+project_id: string, batch_id: string, status: string, total: number, done: number, passed: number, failed: number, skipped: number, cancelled: number, running: number, 
 /**
  * 当前正在执行的场景（并行时只带首个，逐项事件带 item）。
  */

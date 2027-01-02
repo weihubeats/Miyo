@@ -16,7 +16,7 @@
 import type { InjectionKey, Ref } from 'vue'
 import type { useWorkspaceStore } from '@/stores/workspace'
 import type { useToast } from '@/composables/useToast'
-import type { Endpoint, Folder } from '@/types/miyoApi.d'
+import type { EndpointSummary, Folder } from '@/types/miyoApi.d'
 import { errorText } from '@/utils/errorText'
 
 /** 递归树行内编辑状态（注入共享，见文件头注释）。 */
@@ -124,7 +124,7 @@ export function useTreeOperations(options: UseTreeOperationsOptions) {
     }
   }
 
-  async function removeEndpoint(e: Endpoint): Promise<void> {
+  async function removeEndpoint(e: EndpointSummary): Promise<void> {
     try {
       await store.deleteEndpoint(e.id)
     } catch (err) {
@@ -135,7 +135,7 @@ export function useTreeOperations(options: UseTreeOperationsOptions) {
     }
   }
 
-  async function duplicate(e: Endpoint): Promise<void> {
+  async function duplicate(e: EndpointSummary): Promise<void> {
     try {
       await store.duplicateEndpoint(e.id)
     } catch (err) {

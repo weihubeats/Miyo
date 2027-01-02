@@ -353,12 +353,16 @@ onMounted(async () => {
   await syncRoute()
 })
 
-// 项目切换（含首次解析完成）→ 刷新场景库 + 业务目录；跨路由返回时已加载则静默刷新。
+// 项目切换（含首次解析完成）→ 刷新场景库 + 业务目录 + 套件/批次；跨路由返回时已加载则静默刷新。
 watch(
   () => store.projectId,
   () => {
+    batchOriginId.value = null
+    batchOriginLabel.value = ''
     void store.loadLibrary(!store.libraryLoaded)
     void store.loadFolders(true)
+    void suites.loadSuites().catch(() => {})
+    void suites.refreshBatches().catch(() => {})
   },
 )
 </script>

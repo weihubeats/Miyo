@@ -6,16 +6,18 @@ on:
       - main
     paths:
       - "website/**"
-      - "docs/USER_GUIDE.md"
-      - "docs/en/USER_GUIDE.md"
-      - "docs/MIGRATION.md"
-      - "docs/en/MIGRATION.md"
-      - "docs/AGENT.md"
-      - "docs/en/AGENT.md"
+      - "docs/**"
+      - "plugins/**/manifest.json"
+      - "plugins/**/README.md"
+      - "plugins/**/docs/**"
+      - "scripts/**"
+      - "README.md"
+      - "README.zh-CN.md"
       - "CHANGELOG.md"
-      - "scripts/build_site_docs.mjs"
-      - "scripts/package.json"
-      - "scripts/package-lock.json"
+      - "LICENSE"
+      - "frontend/src-tauri/tauri.conf.json"
+      - "frontend/src-tauri/Cargo.toml"
+      - "frontend/package.json"
       - ".github/workflows/gh-pages.yml"
   workflow_dispatch:
 
@@ -42,10 +44,19 @@ jobs:
           node-version: 22
           cache: npm
           cache-dependency-path: scripts/package-lock.json
-      - name: Install doc generator deps
+      - name: Install site generator deps
         run: npm ci --prefix scripts
+      - name: Generate homepages
+        run: node scripts/build_site_pages.mjs
+      - name: Check plugin release links (non-blocking)
+        continue-on-error: true
+        run: node scripts/check_plugin_releases.mjs
+      - name: Generate plugin center
+        run: node scripts/build_site_plugins.mjs
       - name: Generate docs pages
         run: node scripts/build_site_docs.mjs
+      - name: Check generated site
+        run: node scripts/check_site.mjs
       - uses: actions/configure-pages@v6
       - uses: actions/upload-pages-artifact@v5
         with:

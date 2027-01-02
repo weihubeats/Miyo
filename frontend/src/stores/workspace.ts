@@ -17,6 +17,7 @@ import { useToast } from '@/composables/useToast'
 import { useLocaleStore } from '@/stores/locale'
 import { planCrossGroupMove, planSameGroupMove, wouldCreateCycle } from '@/stores/treeOps'
 import { deepClone } from '@/utils/clone'
+import { recordPerf } from '@/utils/perfMetrics'
 import { splitUrl } from '@/utils/url'
 import {
   BUILTIN_VARIABLES,
@@ -34,6 +35,7 @@ import type {
   AuthSpec,
   CurlParsed,
   Endpoint,
+  EndpointSummary,
   Environment,
   EnvironmentVariable,
   ExecuteResponse,
@@ -157,8 +159,91 @@ export const useWorkspaceStore = defineStore('workspace', () => {
 
   const project = ref<Project | null>(null)
   const folders = ref<NonNullable<Awaited<ReturnType<typeof api.listFolders>>>[number][]>([])
-  const endpoints = ref<Endpoint[]>([])
+  /** 树 / 搜索 / 标签使用的轻量摘要；完整 RequestSpec 只在打开接口时按需拉取。 */
+  const endpoints = ref<EndpointSummary[]>([])
+  /** 已加载的完整接口详情缓存：按 endpointId 命中，保存 / 删除 / 切项目时失效。 */
+  const endpointDetails = ref<Map<string, Endpoint>>(new Map())
+  const detailLoads = new Map<string, Promise<Endpoint | null>>()
+  let detailEpoch = 0
   const loadError = ref<string | null>(null)
+
+  function isFullEndpoint(e: EndpointSummary | Endpoint): e is Endpoint {
+    return typeof (e as Endpoint).request === 'object' && (e as Endpoint).request !== null
+  }
+  function toEndpointSummary(e: EndpointSummary | Endpoint): EndpointSummary {
+    return {
+      id: e.id,
+      project_id: e.project_id,
+      folder_id: e.folder_id,
+      name: e.name,
+      method: e.method,
+      path: e.path,
+      description: e.description,
+      status: e.status,
+      sort_order: e.sort_order,
+    }
+  }
+  function rememberEndpointDetail(full: Endpoint): void {
+    endpointDetails.value.set(full.id, full)
+  }
+  function upsertEndpointSummary(full: Endpoint): void {
+    const summary = toEndpointSummary(full)
+    const idx = endpoints.value.findIndex((e) => e.id === full.id)
+    if (idx === -1) endpoints.value.push(summary)
+    else endpoints.value[idx] = summary
+  }
+  async function loadEndpointForMutation(id: string): Promise<Endpoint | null> {
+    const detail = await loadEndpointDetail(id)
+    if (detail) return detail
+    const draft = drafts.value.get(id)
+    return draft ?? null
+  }
+  /** 读取已缓存的完整详情；未命中返回 null（调用方按需 ensure）。 */
+  function endpointDetail(id: string): Endpoint | null {
+    return endpointDetails.value.get(id) ?? null
+  }
+  /** 为引用接口的场景步骤按需补齐详情；已缓存 / 正在请求的不重复发 IPC。 */
+  async function ensureEndpointDetails(ids: string[]): Promise<Endpoint[]> {
+    const unique = [...new Set(ids.filter(Boolean))]
+    const list = await Promise.all(unique.map((id) => loadEndpointDetail(id)))
+    return list.filter((x): x is Endpoint => x !== null)
+  }
+  async function loadEndpointDetail(id: string): Promise<Endpoint | null> {
+    const cached = endpointDetails.value.get(id)
+    if (cached) return cached
+    const pending = detailLoads.get(id)
+    if (pending) return pending
+    if (typeof api.getEndpoint !== 'function') return null
+    const epoch = detailEpoch
+    const task = api
+      .getEndpoint(id)
+      .then((detail) => {
+        if (detail && epoch === detailEpoch) {
+          endpointDetails.value.set(id, detail)
+        }
+        return detail ?? null
+      })
+      .catch((err) => {
+        console.error('[workspace.loadEndpointDetail]', err)
+        return null
+      })
+      .finally(() => {
+        if (epoch === detailEpoch) detailLoads.delete(id)
+      })
+    detailLoads.set(id, task)
+    return task
+  }
+  async function fetchEndpointSummaries(projectId: string): Promise<EndpointSummary[]> {
+    const list = api.listEndpointSummaries
+      ? await api.listEndpointSummaries(projectId)
+      : await api.listEndpoints(projectId)
+    const summaries: EndpointSummary[] = []
+    for (const item of list) {
+      if (isFullEndpoint(item)) rememberEndpointDetail(item)
+      summaries.push(toEndpointSummary(item))
+    }
+    return summaries
+  }
 
   const openTabs = ref<string[]>([])
   const activeTabId = ref<string | null>(null)
@@ -416,13 +501,13 @@ export const useWorkspaceStore = defineStore('workspace', () => {
    * 保存态索引：isDirty / titleOf 原来每次调用都 `endpoints.find`
    *（O(标签数 × 接口数)），此处随列表刷新重建一次，查询 O(1)。
    */
-  const savedIndex = computed(() => new Map<string, Endpoint>(endpoints.value.map((e) => [e.id, e] as const)))
+  const savedIndex = computed(() => new Map<string, EndpointSummary>(endpoints.value.map((e) => [e.id, e] as const)))
 
   const isDirty = (id: string): boolean => {
     void dirtyTick.value // 建立响应式依赖：定版推进后调用方重新求值
     const draft = drafts.value.get(id)
     if (!draft) return false
-    const saved = savedIndex.value.get(id)
+    const saved = endpointDetails.value.get(id)
     // 无保存态的新建接口与创建快照比（无快照的野草稿保守按脏）
     const baseline = saved ?? pristineBaselines.get(id)
     if (!baseline) return true
@@ -463,7 +548,7 @@ export const useWorkspaceStore = defineStore('workspace', () => {
       const [p, f, e] = await Promise.all([
         knownProject ? Promise.resolve(knownProject) : api.getActiveProject(),
         api.listFolders(projectId),
-        api.listEndpoints(projectId),
+        fetchEndpointSummaries(projectId),
       ])
       project.value = p
       folders.value = f
@@ -476,6 +561,7 @@ export const useWorkspaceStore = defineStore('workspace', () => {
 
   /** 初始化：取激活项目（无则返回 null，调用方负责跳回项目列表）；同时恢复标签栏。 */
   async function init(): Promise<Project | null> {
+    const perfInitStart = performance.now()
     // 标签栏恢复与激活项目查询互不依赖，并行一轮往返；
     // 项目内数据（folders/endpoints）与环境/全局变量也无依赖，同样并行。
     const [, p] = await Promise.all([ensureOpenProjectsRestored(), api.getActiveProject()])
@@ -486,6 +572,15 @@ export const useWorkspaceStore = defineStore('workspace', () => {
     restoreTabsState(p.id)
     restoreSessionBaseUrl()
     await Promise.all([load(p.id, p), loadEnvironments()])
+    const tabIds = openTabs.value.filter((id) => !isCreateTab(id))
+    if (tabIds.length) await ensureEndpointDetails(tabIds)
+    if (firstProjectLoadPending) {
+      firstProjectLoadPending = false
+      recordPerf('workspace.first_load', performance.now() - perfInitStart, {
+        count: 1,
+        rows: endpoints.value.length,
+      })
+    }
     return p
   }
 
@@ -494,10 +589,14 @@ export const useWorkspaceStore = defineStore('workspace', () => {
     if (!project.value) return
     const [f, e] = await Promise.all([
       api.listFolders(project.value.id),
-      api.listEndpoints(project.value.id),
+      fetchEndpointSummaries(project.value.id),
     ])
     folders.value = f
     endpoints.value = e
+    const valid = new Set(e.map((x) => x.id))
+    for (const id of [...endpointDetails.value.keys()]) {
+      if (!valid.has(id)) endpointDetails.value.delete(id)
+    }
   }
 
   /**
@@ -511,7 +610,7 @@ export const useWorkspaceStore = defineStore('workspace', () => {
     const [p, f, e] = await Promise.all([
       api.getActiveProject(),
       api.listFolders(pid),
-      api.listEndpoints(pid),
+      fetchEndpointSummaries(pid),
     ])
     project.value = p
     folders.value = f
@@ -553,19 +652,39 @@ export const useWorkspaceStore = defineStore('workspace', () => {
 
   /** 切换到另一项目：当前项目 UI 态入快照，目标项目恢复快照或全新加载。
    *  草稿 / 打开的标签页 / 环境选择等在项目间来回切换均不丢失。 */
+  let firstProjectLoadPending = true
   async function switchProject(projectId: string): Promise<void> {
     if (project.value?.id === projectId) return
+    const perfStart = performance.now()
     // 应用可能从项目列表页直接进入：确保持久化的标签已恢复再操作
     await ensureOpenProjectsRestored()
-    if (project.value) putSnapshot(project.value.id, snapshotCurrent())
+    if (project.value) {
+      // 切走前同步落盘当前项目页签与草稿，避免预算淘汰 / 防抖未触发时丢失脏编辑。
+      persistTabsState()
+      putSnapshot(project.value.id, snapshotCurrent())
+    }
     const p = await api.setActiveProject(projectId)
     if (!p) {
       // 目标项目已不存在（他处删除）：移除标签后抛错
       snapshots.delete(projectId)
+      snapshotBytes.delete(projectId)
+      preservedDrafts.delete(projectId)
       removeOpenTab(projectId)
       throw new Error(t('ws.projectMissing'))
     }
     await activateProject(p)
+    const elapsed = performance.now() - perfStart
+    recordPerf('workspace.project_switch', elapsed, {
+      count: 1,
+      rows: endpoints.value.length,
+    })
+    if (firstProjectLoadPending) {
+      firstProjectLoadPending = false
+      recordPerf('workspace.first_load', elapsed, {
+        count: 1,
+        rows: endpoints.value.length,
+      })
+    }
   }
 
   // ---------- 多项目标签：快照切换 ----------
@@ -578,7 +697,8 @@ export const useWorkspaceStore = defineStore('workspace', () => {
   interface ProjectSnapshot {
     project: Project
     folders: Folder[]
-    endpoints: Endpoint[]
+    endpoints: EndpointSummary[]
+    endpointDetails: Map<string, Endpoint>
     environments: Environment[]
     activeEnvId: string | null
     sessionBaseUrl: string
@@ -597,41 +717,115 @@ export const useWorkspaceStore = defineStore('workspace', () => {
   }
   /** 快照无需响应式：仅在切换瞬间读写。 */
   const snapshots = new Map<string, ProjectSnapshot>()
-  /** 快照含 folders/endpoints/drafts 等整份项目态，多项目来回切会线性堆积：
-   *  按「最近使用」留最近 3 个（够覆盖常见来回切），超出的丢最旧一份——
-   *  被丢的项目下次切回走全新 load()，代价与首次打开一致，只是丢 UI 态。 */
-  const SNAPSHOT_LIMIT = 3
+  /** 快照总内存预算：按粗略序列化体积估算，超限时先淘汰可重新加载的数据。 */
+  const SNAPSHOT_BUDGET_BYTES = 64 * 1024 * 1024
+  const SNAPSHOT_LIMIT = 8
+  const HISTORY_SNAPSHOT_LIMIT = 100
+  interface PreservedDrafts {
+    openTabs: string[]
+    pinned: string[]
+    drafts: Map<string, Endpoint>
+    activeTabId: string | null
+    activeView: 'debug' | 'design' | 'docs' | 'cases' | 'mock'
+  }
+  /** 快照因内存预算被淘汰时，仅保留不可重新生成的未保存草稿与标签现场。 */
+  const preservedDrafts = new Map<string, PreservedDrafts>()
+  const snapshotBytes = new Map<string, number>()
+
+  function estimateSnapshotBytes(snap: ProjectSnapshot): number {
+    let bytes = 0
+    const add = (v: unknown): void => {
+      try {
+        bytes += JSON.stringify(v)?.length ?? 0
+      } catch {
+        bytes += 1024
+      }
+    }
+    add(snap.folders)
+    add(snap.endpoints)
+    add(snap.endpointDetails)
+    add(snap.environments)
+    add(snap.drafts)
+    add(snap.histories)
+    add(snap.examples)
+    add(snap.requestExamples)
+    add(snap.testCases)
+    // UTF-16 字符串粗略按 2 字节估算；对象键值另有 JSON 标点开销。
+    return bytes * 2
+  }
+
+  function preserveDrafts(projectId: string, snap: ProjectSnapshot): void {
+    if (!snap.drafts.size && !snap.openTabs.length) return
+    preservedDrafts.set(projectId, {
+      openTabs: snap.openTabs,
+      pinned: snap.pinned,
+      drafts: snap.drafts,
+      activeTabId: snap.activeTabId,
+      activeView: snap.activeView,
+    })
+  }
+
+  /** 调试 / 性能测试：当前快照缓存数量与估算字节数（不暴露快照内容）。 */
+  function snapshotStats(): { count: number; bytes: number; preservedDrafts: number } {
+    return {
+      count: snapshots.size,
+      bytes: [...snapshotBytes.values()].reduce((a, b) => a + b, 0),
+      preservedDrafts: preservedDrafts.size,
+    }
+  }
 
   function putSnapshot(projectId: string, snap: ProjectSnapshot): void {
     snapshots.delete(projectId) // 重置插入序：Map 迭代序即「最旧在前」
+    snapshotBytes.delete(projectId)
     snapshots.set(projectId, snap)
-    while (snapshots.size > SNAPSHOT_LIMIT) {
+    snapshotBytes.set(projectId, estimateSnapshotBytes(snap))
+    let total = [...snapshotBytes.values()].reduce((a, b) => a + b, 0)
+    while (
+      snapshots.size > 1 &&
+      (snapshots.size > SNAPSHOT_LIMIT || total > SNAPSHOT_BUDGET_BYTES)
+    ) {
       const oldest = snapshots.keys().next().value
       if (oldest === undefined) break
+      const oldSnap = snapshots.get(oldest)
+      if (oldSnap) preserveDrafts(oldest, oldSnap)
+      total -= snapshotBytes.get(oldest) ?? 0
       snapshots.delete(oldest)
+      snapshotBytes.delete(oldest)
     }
   }
 
   function snapshotCurrent(): ProjectSnapshot {
+    const tabs = openTabs.value.filter((id) => !isCreateTab(id))
+    const openSet = new Set(tabs)
+    const pickOpen = <T>(source: Map<string, T>): Map<string, T> => {
+      const out = new Map<string, T>()
+      for (const id of openSet) {
+        const value = source.get(id)
+        if (value !== undefined) out.set(id, value)
+      }
+      return out
+    }
     return {
       project: project.value!,
       folders: folders.value,
       endpoints: endpoints.value,
+      endpointDetails: new Map(endpointDetails.value),
       environments: environments.value,
       activeEnvId: activeEnvId.value,
       sessionBaseUrl: sessionBaseUrl.value,
       // 「新建」伪页签是临时 UI 态，不入快照（切项目回来不复活）
-      openTabs: openTabs.value.filter((id) => !isCreateTab(id)),
+      openTabs: tabs,
       pinned: pinnedTabs.value.filter((id) => !isCreateTab(id)),
-      drafts: drafts.value,
+      drafts: new Map(drafts.value),
       activeTabId:
         activeTabId.value && !isCreateTab(activeTabId.value) ? activeTabId.value : null,
       activeView: activeView.value,
-      examples: examples.value,
-      exampleEdits: exampleEdits.value,
-      requestExamples: requestExamples.value,
-      testCases: testCases.value,
-      histories: histories.value,
+      examples: pickOpen(examples.value),
+      exampleEdits: pickOpen(exampleEdits.value),
+      requestExamples: pickOpen(requestExamples.value),
+      testCases: pickOpen(testCases.value),
+      // 历史记录可重新分页加载：快照只保留最近窗口，避免大响应正文常驻内存。
+      histories: histories.value.slice(0, HISTORY_SNAPSHOT_LIMIT),
       historyOnlyCurrent: historyOnlyCurrent.value,
     }
   }
@@ -667,12 +861,16 @@ export const useWorkspaceStore = defineStore('workspace', () => {
 
   /** 激活目标项目：有快照则恢复（数据不重新拉取），否则全新加载。 */
   async function activateProject(p: Project): Promise<void> {
+    detailEpoch += 1
+    detailLoads.clear()
     const snap = snapshots.get(p.id)
     if (snap) {
       snapshots.delete(p.id)
+      snapshotBytes.delete(p.id)
       project.value = snap.project
       folders.value = snap.folders
       endpoints.value = snap.endpoints
+      endpointDetails.value = snap.endpointDetails
       environments.value = snap.environments
       activeEnvId.value = snap.activeEnvId
       sessionBaseUrl.value = snap.sessionBaseUrl
@@ -692,8 +890,17 @@ export const useWorkspaceStore = defineStore('workspace', () => {
       loadError.value = null
     } else {
       project.value = p
-      // 快照未命中（冷启动 / LRU 淘汰）：尝试从 localStorage 恢复页签现场。
-      if (!restoreTabsState(p.id)) {
+      endpointDetails.value = new Map()
+      const kept = preservedDrafts.get(p.id)
+      preservedDrafts.delete(p.id)
+      if (kept) {
+        openTabs.value = kept.openTabs
+        pinnedTabs.value = kept.pinned
+        drafts.value = kept.drafts
+        activeTabId.value = kept.activeTabId
+        activeView.value = kept.activeView
+      } else if (!restoreTabsState(p.id)) {
+        // 快照未命中（冷启动 / 内存预算淘汰）：无草稿现场时回到空标签。
         openTabs.value = []
         pinnedTabs.value = []
         drafts.value = new Map()
@@ -709,6 +916,8 @@ export const useWorkspaceStore = defineStore('workspace', () => {
       historyOnlyCurrent.value = false
       loadError.value = null
       await Promise.all([load(p.id, p), loadEnvironments()])
+      const tabIds = openTabs.value.filter((id) => !isCreateTab(id))
+      if (tabIds.length) await ensureEndpointDetails(tabIds)
     }
     upsertOpenTab(p.id, p.name)
   }
@@ -716,6 +925,8 @@ export const useWorkspaceStore = defineStore('workspace', () => {
   /** 关闭项目标签：丢弃快照；若是当前项目则切到相邻标签，一个不剩时清空（视图负责跳转）。 */
   function closeProjectTab(id: string): void {
     snapshots.delete(id)
+    snapshotBytes.delete(id)
+    preservedDrafts.delete(id)
     const idx = openProjects.value.findIndex((t) => t.id === id)
     if (idx !== -1) openProjects.value.splice(idx, 1)
     persistOpenProjects()
@@ -895,18 +1106,49 @@ export const useWorkspaceStore = defineStore('workspace', () => {
     return openTabs.value.some((id) => isDirty(id))
   }
 
-  /** 打开接口为标签页；已打开则仅切换。草稿懒克隆自保存态。 */
-  function openEndpoint(endpoint: Endpoint): void {
+  /** 打开接口为标签页；已打开则仅切换。完整详情按需拉取并缓存，草稿懒克隆自详情。 */
+  function openEndpoint(endpoint: EndpointSummary | Endpoint): void {
+    const id = endpoint.id
+    if (openTabs.value.includes(id)) {
+      activeTabId.value = id
+      recordRecentEndpoint(id)
+      loadTabCaches(id)
+      return
+    }
+    const full = isFullEndpoint(endpoint) ? endpoint : endpointDetails.value.get(id)
+    if (full) {
+      activateOpenedEndpoint(full)
+      return
+    }
+    void loadEndpointDetail(id).then((detail) => {
+      if (!detail) return
+      if (project.value?.id && detail.project_id !== project.value.id) return
+      if (openTabs.value.includes(id)) {
+        activeTabId.value = id
+        recordRecentEndpoint(id)
+        loadTabCaches(id)
+        return
+      }
+      activateOpenedEndpoint(detail)
+    })
+  }
+
+  function loadTabCaches(id: string): void {
+    // 缓存命中跳过：切 Tab 原来无条件触发三 IPC（示例/用例/测试用例各一次）。
+    if (!examples.value.has(id)) void loadExamples(id)
+    if (!requestExamples.value.has(id)) void loadRequestExamples(id)
+    if (!testCases.value.has(id)) void loadTestCases(id)
+  }
+
+  function activateOpenedEndpoint(endpoint: Endpoint): void {
+    rememberEndpointDetail(endpoint)
     if (!openTabs.value.includes(endpoint.id)) {
       openTabs.value.push(endpoint.id)
       drafts.value.set(endpoint.id, { ...endpoint, request: deepClone(endpoint.request) })
     }
     activeTabId.value = endpoint.id
     recordRecentEndpoint(endpoint.id)
-    // 缓存命中跳过：切 Tab 原来无条件触发三 IPC（示例/用例/测试用例各一次）。
-    if (!examples.value.has(endpoint.id)) void loadExamples(endpoint.id)
-    if (!requestExamples.value.has(endpoint.id)) void loadRequestExamples(endpoint.id)
-    if (!testCases.value.has(endpoint.id)) void loadTestCases(endpoint.id)
+    loadTabCaches(endpoint.id)
   }
 
   /** 加载接口的响应示例（懒加载 + 缓存）。 */
@@ -1352,7 +1594,7 @@ export const useWorkspaceStore = defineStore('workspace', () => {
   ): Promise<EndpointResult | null> {
     try {
       const { url, spec } = buildCaseRequest(testCase)
-      const endpoint = savedIndex.value.get(endpointId) ?? drafts.value.get(endpointId)
+      const endpoint = endpointDetails.value.get(endpointId) ?? drafts.value.get(endpointId)
       const result = await api.testEndpoint({
         endpoint: {
           ...(endpoint ?? {
@@ -1467,7 +1709,7 @@ export const useWorkspaceStore = defineStore('workspace', () => {
         ? all.filter((c) => c.folder === opts.folder)
         : all
     if (cases.length === 0) return { total: 0, success: 0, cancelled: false }
-    const endpoint = savedIndex.value.get(endpointId) ?? drafts.value.get(endpointId)
+    const endpoint = endpointDetails.value.get(endpointId) ?? drafts.value.get(endpointId)
     const runId = opts?.runId ?? crypto.randomUUID()
     const result = await api.testCollection({
       items: cases.map((c) => {
@@ -1611,6 +1853,7 @@ export const useWorkspaceStore = defineStore('workspace', () => {
     drafts.value.delete(id)
     pristineBaselines.delete(id)
     dirtyCache.delete(id)
+    // 详情缓存保留供立即重开命中；切项目 / 删除 / 保存时再统一失效。
     // 示例缓存随标签释放（每条含完整响应 body），重开标签时懒加载重建。
     examples.value.delete(id)
     dropEndpointExampleEdits(id)
@@ -1722,12 +1965,14 @@ export const useWorkspaceStore = defineStore('workspace', () => {
     try {
       const saved = await api.saveEndpoint(draft)
       const savedClone = deepClone(saved)
+      const summary = toEndpointSummary(saved)
       const idx = endpoints.value.findIndex((e) => e.id === saved.id)
       if (idx === -1) {
-        endpoints.value.push(savedClone)
+        endpoints.value.push(summary)
       } else {
-        endpoints.value[idx] = savedClone
+        endpoints.value[idx] = summary
       }
+      rememberEndpointDetail(savedClone)
       drafts.value.set(saved.id, {
         ...saved,
         request: deepClone(saved.request),
@@ -1781,7 +2026,7 @@ export const useWorkspaceStore = defineStore('workspace', () => {
     }
   }
 
-  function collectSubtree(folderId: string): { folders: Folder[]; endpoints: Endpoint[] } {
+  function collectSubtree(folderId: string): { folders: Folder[]; endpoints: EndpointSummary[] } {
     // 单遍建索引（按 id / 父子 / 直属文件夹分桶）：原来每往下一层都对全量
     // folders、endpoints 各 find/filter 一遍，深树下是 O(节点 × 全量)。
     const folderById = new Map<string, Folder>()
@@ -1793,7 +2038,7 @@ export const useWorkspaceStore = defineStore('workspace', () => {
       if (bucket) bucket.push(f)
       else childrenOf.set(key, [f])
     }
-    const epsOf = new Map<string, Endpoint[]>()
+    const epsOf = new Map<string, EndpointSummary[]>()
     for (const e of endpoints.value) {
       const key = e.folder_id ?? ''
       const bucket = epsOf.get(key)
@@ -1801,7 +2046,7 @@ export const useWorkspaceStore = defineStore('workspace', () => {
       else epsOf.set(key, [e])
     }
     const outFolders: Folder[] = []
-    const outEndpoints: Endpoint[] = []
+    const outEndpoints: EndpointSummary[] = []
     const walk = (fid: string): void => {
       const f = folderById.get(fid)
       if (f) outFolders.push({ ...f })
@@ -1813,18 +2058,19 @@ export const useWorkspaceStore = defineStore('workspace', () => {
   }
 
   async function deleteEndpoint(endpointId: string): Promise<void> {
-    const snapshot = endpoints.value.find((e) => e.id === endpointId)
+    const summary = endpoints.value.find((e) => e.id === endpointId)
+    const snapshot = summary ? await loadEndpointDetail(endpointId) : null
     await api.deleteEndpoint(endpointId)
     closeTab(endpointId)
     await refresh()
-    if (snapshot) {
+    if (summary && snapshot) {
       lastDeleted.value = {
         kind: 'endpoint',
-        label: snapshot.name || snapshot.path,
+        label: summary.name || summary.path,
         folders: [],
         endpoints: [{ ...snapshot }],
       }
-      toast.info(t('ws.endpointDeleted', { name: snapshot.name || snapshot.path }), {
+      toast.info(t('ws.endpointDeleted', { name: summary.name || summary.path }), {
         duration: 8000,
         action: { label: t('ws.undo'), run: () => void undoDelete() },
       })
@@ -1965,7 +2211,7 @@ export const useWorkspaceStore = defineStore('workspace', () => {
     const baseSort = endpoints.value.length
     const baseFolderSort = folders.value.length
     // 冲突索引：同 method + path 视为同一接口（导入比对口径，方法统一大写）。
-    const existingByKey = new Map<string, Endpoint>(
+    const existingByKey = new Map<string, EndpointSummary>(
       endpoints.value.map((e) => [`${e.method.toUpperCase()} ${e.path}`, e] as const),
     )
     let skipped = 0
@@ -2034,6 +2280,7 @@ export const useWorkspaceStore = defineStore('workspace', () => {
       }
       const overwriting = existing != null && conflict === 'overwrite'
       if (overwriting) overwritten++
+      const existingFull = overwriting ? await loadEndpointDetail(existing!.id) : null
       const folderId = await resolveFolderPath(item.folder_path)
       const endpoint = await api.saveEndpoint({
         id: overwriting ? existing!.id : crypto.randomUUID(),
@@ -2047,7 +2294,7 @@ export const useWorkspaceStore = defineStore('workspace', () => {
         request: item.request,
         sort_order: overwriting ? existing!.sort_order : baseSort + index,
         status: overwriting ? existing!.status : 'designing',
-        created_at: existing?.created_at ?? now,
+        created_at: existingFull?.created_at ?? now,
         updated_at: now,
       })
       if (!overwriting) {
@@ -2253,9 +2500,11 @@ export const useWorkspaceStore = defineStore('workspace', () => {
   async function renameEndpoint(endpointId: string, name: string): Promise<void> {
     const e = endpoints.value.find((x) => x.id === endpointId)
     if (!e) return
-    const saved = await api.saveEndpoint({ ...e, name, updated_at: new Date().toISOString() })
-    const idx = endpoints.value.findIndex((x) => x.id === endpointId)
-    if (idx !== -1) endpoints.value[idx] = saved
+    const full = await loadEndpointForMutation(endpointId)
+    if (!full) return
+    const saved = await api.saveEndpoint({ ...full, name, updated_at: new Date().toISOString() })
+    upsertEndpointSummary(saved)
+    rememberEndpointDetail(saved)
     const draft = drafts.value.get(endpointId)
     if (draft) drafts.value.set(endpointId, { ...draft, name })
   }
@@ -2325,11 +2574,17 @@ export const useWorkspaceStore = defineStore('workspace', () => {
       if (id === endpointId) draft.folder_id = moved.folder_id
     }
     await Promise.all(
-      [...changed.keys()].map((id) => {
-        const e = endpoints.value.find((x) => x.id === id)
-        if (!e) return Promise.resolve()
-        if (id === endpointId) return api.saveEndpoint({ ...e })
-        return api.saveEndpoint({ ...e, sort_order: changed.get(id)! })
+      [...changed.keys()].map(async (id) => {
+        const summary = endpoints.value.find((x) => x.id === id)
+        if (!summary) return
+        const full = await loadEndpointForMutation(id)
+        if (!full) return
+        const saved = await api.saveEndpoint({
+          ...full,
+          folder_id: summary.folder_id,
+          sort_order: changed.get(id)!,
+        })
+        rememberEndpointDetail(saved)
       }),
     )
     await refresh()
@@ -2363,9 +2618,13 @@ export const useWorkspaceStore = defineStore('workspace', () => {
     }
     try {
       await Promise.all(
-        changed.map(({ id }) => {
-          const e = endpoints.value.find((x) => x.id === id)
-          return e ? api.saveEndpoint({ ...e }) : Promise.resolve()
+        changed.map(async ({ id, sort_order }) => {
+          const summary = endpoints.value.find((x) => x.id === id)
+          if (!summary) return
+          const full = await loadEndpointForMutation(id)
+          if (!full) return
+          const saved = await api.saveEndpoint({ ...full, sort_order })
+          rememberEndpointDetail(saved)
         }),
       )
     } finally {
@@ -2424,6 +2683,10 @@ export const useWorkspaceStore = defineStore('workspace', () => {
         return e ? [{ ...e }] : []
       }),
     ]
+    // 撤销需完整 Endpoint：删除前按需取详情（已打开标签 / 缓存命中则不发请求）。
+    const snapFullEndpoints = (
+      await Promise.all(snapEndpoints.map((e) => loadEndpointDetail(e.id)))
+    ).filter((e): e is Endpoint => e !== null)
     // 要关标签的接口就是子树覆盖集（coveredEps 单遍已算出）：原来是
     // 「每个选中文件夹 × 全量接口 × 祖先链」再走一遍的 O(文件夹 × 接口 × 深度)。
     for (const id of coveredEps) closeTab(id)
@@ -2438,7 +2701,7 @@ export const useWorkspaceStore = defineStore('workspace', () => {
       kind: topFolders.length ? 'folder' : 'endpoint',
       label: t('jsonTree.itemCount', { n: total }),
       folders: snapFolders,
-      endpoints: snapEndpoints,
+      endpoints: snapFullEndpoints,
     }
     toast.info(t('ws.deletedCount', { n: total }), {
       duration: 8000,
@@ -2453,7 +2716,12 @@ export const useWorkspaceStore = defineStore('workspace', () => {
     const siblings = endpoints.value.filter((e) => e.folder_id === folderId)
     let order = siblings.reduce((m, e) => Math.max(m, e.sort_order), -1) + 1
     await Promise.all(
-      list.map((e) => api.saveEndpoint({ ...e, folder_id: folderId, sort_order: order++ })),
+      list.map(async (e) => {
+        const full = await loadEndpointForMutation(e.id)
+        if (!full) return
+        const saved = await api.saveEndpoint({ ...full, folder_id: folderId, sort_order: order++ })
+        rememberEndpointDetail(saved)
+      }),
     )
     await refresh()
     toast.success(t('ws.movedCount', { n: list.length }))
@@ -2462,6 +2730,9 @@ export const useWorkspaceStore = defineStore('workspace', () => {
   async function deleteFolder(folderId: string): Promise<void> {
     const folder = folders.value.find((f) => f.id === folderId)
     const snap = collectSubtree(folderId)
+    const snapFullEndpoints = (
+      await Promise.all(snap.endpoints.map((e) => loadEndpointDetail(e.id)))
+    ).filter((e): e is Endpoint => e !== null)
     for (const e of snap.endpoints) closeTab(e.id)
     await api.deleteFolder(folderId)
     await refresh()
@@ -2470,7 +2741,7 @@ export const useWorkspaceStore = defineStore('workspace', () => {
         kind: 'folder',
         label: folder.name,
         folders: snap.folders,
-        endpoints: snap.endpoints,
+        endpoints: snapFullEndpoints,
       }
       toast.info(t('ws.folderDeleted', { name: folder.name, n: snap.endpoints.length }), {
         duration: 8000,
@@ -2782,6 +3053,10 @@ export const useWorkspaceStore = defineStore('workspace', () => {
     project,
     folders,
     endpoints,
+    endpointDetails,
+    endpointDetail,
+    ensureEndpointDetails,
+    loadEndpointDetail,
     environments,
     activeEnvId,
     globalVariables,
@@ -2809,6 +3084,7 @@ export const useWorkspaceStore = defineStore('workspace', () => {
     refresh,
     reloadAfterOverwrite,
     switchProject,
+    snapshotStats,
     openProjects,
     closeProjectTab,
     openEndpoint,

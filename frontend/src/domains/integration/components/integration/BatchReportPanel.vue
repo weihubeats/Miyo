@@ -483,7 +483,7 @@ function close(): void {
 
 .brp-summary-count,
 .brp-summary-time {
-  font-size: 12px;
+  font-size: var(--fs-xs);
   color: var(--text-3);
 }
 
@@ -493,7 +493,7 @@ function close(): void {
 
 .brp-bar {
   height: 6px;
-  border-radius: 999px;
+  border-radius: var(--radius-pill);
   background: var(--bg-hover);
   overflow: hidden;
 }
@@ -513,7 +513,7 @@ function close(): void {
   display: flex;
   flex-wrap: wrap;
   gap: 12px;
-  font-size: 12px;
+  font-size: var(--fs-xs);
   color: var(--text-3);
 }
 
@@ -531,7 +531,7 @@ function close(): void {
 
 .brp-current {
   margin: 0;
-  font-size: 12px;
+  font-size: var(--fs-xs);
   color: var(--text-1);
 }
 
@@ -570,7 +570,7 @@ function close(): void {
 }
 
 .brp-item-name {
-  font-size: 12px;
+  font-size: var(--fs-xs);
   color: var(--text-1);
   overflow: hidden;
   text-overflow: ellipsis;
@@ -579,13 +579,13 @@ function close(): void {
 
 .brp-item-meta {
   flex: none;
-  font-size: 11px;
+  font-size: var(--fs-xxs);
   color: var(--text-3);
 }
 
 .brp-item-error {
   min-width: 0;
-  font-size: 11px;
+  font-size: var(--fs-xxs);
   color: var(--danger);
   overflow: hidden;
   text-overflow: ellipsis;
@@ -606,7 +606,7 @@ function close(): void {
 
 .brp-history-title {
   margin: 0 0 2px;
-  font-size: 12px;
+  font-size: var(--fs-xs);
   font-weight: 600;
   color: var(--text-3);
 }
@@ -628,13 +628,13 @@ function close(): void {
 }
 
 .brp-history-time {
-  font-size: 11px;
+  font-size: var(--fs-xxs);
   color: var(--text-3);
 }
 
 .brp-history-counts {
   margin-left: auto;
-  font-size: 11px;
+  font-size: var(--fs-xxs);
   color: var(--text-3);
 }
 
@@ -642,7 +642,7 @@ function close(): void {
   margin: 0;
   padding: 16px 0;
   text-align: center;
-  font-size: 12px;
+  font-size: var(--fs-xs);
   color: var(--text-3);
 }
 </style>

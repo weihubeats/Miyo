@@ -358,6 +358,7 @@ function handleBatchRun(rawArgs: Any): Any {
     persist()
     queueMicrotask(() => {
       emitSync('miyo:test-batch-progress', {
+        project_id: batch.project_id,
         batch_id: batchId,
         status: batch.status,
         total: batch.total_count,
@@ -385,6 +386,7 @@ function handleBatchRun(rawArgs: Any): Any {
   state.batches.unshift(batch)
   queueMicrotask(() => {
     emitSync('miyo:test-batch-progress', {
+      project_id: batch.project_id,
       batch_id: batchId,
       status: batch.status,
       total: batch.total_count,
@@ -682,6 +684,22 @@ export async function invokeMock<T>(cmd: string, args: Any = {}): Promise<T> {
     // ---- 接口 / 文件夹 ----
     case 'list_endpoints':
       return listResponse(state.endpoints.filter((e) => e.project_id === (args.projectId ?? state.activeProjectId))) as T
+    case 'list_endpoint_summaries':
+      return listResponse(
+        state.endpoints
+          .filter((e) => e.project_id === (args.projectId ?? state.activeProjectId))
+          .map((e) => ({
+            id: e.id,
+            project_id: e.project_id,
+            folder_id: e.folder_id,
+            name: e.name,
+            method: e.method,
+            path: e.path,
+            description: e.description,
+            status: e.status,
+            sort_order: e.sort_order,
+          })),
+      ) as T
     case 'get_endpoint':
       return clone(state.endpoints.find((e) => e.id === args.endpointId) ?? null) as T
     case 'save_endpoint': {
@@ -1090,6 +1108,7 @@ export async function invokeMock<T>(cmd: string, args: Any = {}): Promise<T> {
         if (bare === 'pause_test_batch' || bare === 'resume_test_batch') {
           queueMicrotask(() => {
             emitSync('miyo:test-batch-progress', {
+              project_id: b.project_id,
               batch_id: b.id,
               status: b.status,
               total: b.total_count,
@@ -1243,6 +1262,18 @@ export async function invokeMock<T>(cmd: string, args: Any = {}): Promise<T> {
     case 'ai_get_session': {
       const s = state.aiSessions.find((x) => x.id === args.sessionId)
       return clone(s?.messages ?? []) as T
+    }
+    case 'ai_get_session_page': {
+      const s = state.aiSessions.find((x) => x.id === args.sessionId)
+      const all = (s?.messages ?? []) as Any[]
+      const limit = Number(args.limit ?? 50)
+      const page = all.slice(-limit)
+      return clone({
+        messages: page,
+        hasMore: all.length > page.length,
+        nextCursor: page.length ? page[page.length - 1].seq ?? null : null,
+        previousCursor: page.length ? page[0].seq ?? null : null,
+      }) as T
     }
     case 'ai_delete_session':
       state.aiSessions = state.aiSessions.filter((s) => s.id !== args.sessionId)

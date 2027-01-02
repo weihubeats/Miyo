@@ -1,0 +1,13 @@
+# Automatically generated - DO NOT EDIT!
+
+"$schema" = "../../schemas/schema.json"
+
+[[permission]]
+identifier = "allow-list-endpoint-summaries"
+description = "Enables the list_endpoint_summaries command without any pre-configured scope."
+commands.allow = ["list_endpoint_summaries"]
+
+[[permission]]
+identifier = "deny-list-endpoint-summaries"
+description = "Denies the list_endpoint_summaries command without any pre-configured scope."
+commands.deny = ["list_endpoint_summaries"]

@@ -275,6 +275,8 @@ impl TestBatchDetail {
 #[derive(Debug, Clone, Serialize)]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub struct TestBatchProgressEvent {
+    /// 批次所属项目：前端据此丢弃切换项目后的迟到事件。
+    pub project_id: String,
     pub batch_id: String,
     pub status: String,
     pub total: usize,
@@ -687,6 +689,7 @@ async fn run_batch_engine(
 
     let db = state.db.clone();
     let batch_ref = batch.clone();
+    let batch_project_id = batch.project_id.to_string();
     // 恢复执行时已完成明细不在本轮 outcomes 里：进度条按「已完成 + 本轮」叠加，
     // 总数用批次总数（含套件里被跳过的禁用项），避免续跑后总数缩水。
     let base_total = batch.total_count as usize;
@@ -748,6 +751,7 @@ async fn run_batch_engine(
             let _ = app.emit(
                 TEST_BATCH_PROGRESS_EVENT,
                 TestBatchProgressEvent {
+                    project_id: batch_project_id.clone(),
                     batch_id: batch_id.to_string(),
                     status: "running".into(),
                     total: base_total,
@@ -770,6 +774,7 @@ async fn run_batch_engine(
             let _ = app.emit(
                 TEST_BATCH_PROGRESS_EVENT,
                 TestBatchProgressEvent {
+                    project_id: batch_project_id.clone(),
                     batch_id: batch_id.to_string(),
                     status: "running".into(),
                     total: base_total,
@@ -812,6 +817,7 @@ async fn run_batch_engine(
     let _ = app.emit(
         TEST_BATCH_PROGRESS_EVENT,
         TestBatchProgressEvent {
+            project_id: detail.batch.project_id.to_string(),
             batch_id: batch_id.to_string(),
             status: detail.batch.status.as_str().into(),
             total: detail.batch.total_count as usize,
@@ -898,6 +904,7 @@ async fn execute_batch_item(
     let _ = app.emit(
         TEST_BATCH_PROGRESS_EVENT,
         TestBatchProgressEvent {
+            project_id: batch.project_id.to_string(),
             batch_id: batch.id.to_string(),
             status: "running".into(),
             total: batch.total_count as usize,
@@ -965,6 +972,7 @@ async fn execute_batch_item(
     let _ = app.emit(
         TEST_BATCH_PROGRESS_EVENT,
         TestBatchProgressEvent {
+            project_id: batch.project_id.to_string(),
             batch_id: batch.id.to_string(),
             status: "running".into(),
             total: batch.total_count as usize,

@@ -605,6 +605,31 @@
   --projcard-hover-shadow: none;
 }
 
+[data-style='soft'] {
+  --radius-shift: 2px;
+  --card-bg: color-mix(in srgb, var(--bg-card) 94%, var(--accent));
+  --card-border: color-mix(in srgb, var(--border) 60%, transparent);
+  --card-shadow: var(--shadow);
+  --btn-bg: var(--bg-elevated);
+  --btn-bg-hover: color-mix(in srgb, var(--text-1) 6%, var(--bg-panel));
+  --btn-border: transparent;
+  --btn-border-hover: transparent;
+  --input-bg: color-mix(in srgb, var(--bg-card) 94%, var(--accent));
+  --input-border: var(--border);
+  --input-border-hover: var(--border-strong);
+  --menu-border: color-mix(in srgb, var(--border) 70%, transparent);
+  --menu-shadow: var(--shadow-lg);
+  --dialog-shadow: var(--shadow-lg);
+  --toolbar-border: color-mix(in srgb, var(--border) 70%, transparent);
+  --modal-border: color-mix(in srgb, var(--border) 60%, transparent);
+  --projcard-bg: var(--card-bg);
+  --projcard-border: var(--card-border);
+  --projcard-shadow: var(--card-shadow);
+  --projcard-hover-bg: var(--card-bg);
+  --projcard-hover-shadow: var(--shadow-lg);
+}
+
+
 html[data-style='minimal'] .miyo-card,
 html[data-style='minimal'] .doc-card,
 html[data-style='minimal'] .miyo-panel {

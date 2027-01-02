@@ -50,19 +50,38 @@ export function collectSubtreeIds(
   return seen
 }
 
+/** 预计算目录索引：id → 直属节点、完整路径、合法 id 集合（避免逐条递归重建 Map）。 */
+export interface FolderPathIndex {
+  byId: Map<string, ScenarioFolder>
+  pathById: Map<string, string>
+  ids: Set<string>
+}
+
+export function buildFolderPathIndex(folders: ScenarioFolder[]): FolderPathIndex {
+  const byId = new Map<string, ScenarioFolder>()
+  for (const f of folders) byId.set(f.id, f)
+  const pathById = new Map<string, string>()
+  const resolving = new Set<string>()
+  const resolve = (id: string): string => {
+    const cached = pathById.get(id)
+    if (cached !== undefined) return cached
+    const node = byId.get(id)
+    if (!node || resolving.has(id)) return ''
+    resolving.add(id)
+    const parent = node.parent_id ? resolve(node.parent_id) : ''
+    resolving.delete(id)
+    const full = parent ? `${parent} / ${node.name}` : node.name
+    pathById.set(id, full)
+    return full
+  }
+  for (const f of folders) resolve(f.id)
+  return { byId, pathById, ids: new Set(byId.keys()) }
+}
+
 /** 目录路径（根 → 叶，用 `/` 连接）；找不到 / 孤儿时返回空串。 */
 export function folderPath(folders: ScenarioFolder[], folderId: string | null): string {
   if (!folderId) return ''
-  const byId = new Map(folders.map((f) => [f.id, f]))
-  const parts: string[] = []
-  const seen = new Set<string>()
-  let current = byId.get(folderId)
-  while (current && !seen.has(current.id)) {
-    seen.add(current.id)
-    parts.unshift(current.name)
-    current = current.parent_id ? byId.get(current.parent_id) : undefined
-  }
-  return parts.join(' / ')
+  return buildFolderPathIndex(folders).pathById.get(folderId) ?? ''
 }
 
 /** 把目录 id 移动到 parentId 是否合法（不能移到自己 / 自己的后代）。 */

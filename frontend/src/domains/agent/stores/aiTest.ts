@@ -18,6 +18,7 @@ import { useToast } from '@/composables/useToast'
 import { useMiyoApi } from '@/composables/useMiyoApi'
 import { useWorkspaceStore } from '@/stores/workspace'
 import { errorText } from '@/utils/errorText'
+import { recordPerf } from '@/utils/perfMetrics'
 import type {
   AiArtifact,
   AiChatEvent,
@@ -80,11 +81,23 @@ export const useAiTestStore = defineStore('aiTest', () => {
   // ---------- 上下文 ----------
   /** 项目选择器数据（进视图加载一次）。 */
   const projects = ref<import('@/types/miyoApi.d').Project[]>([])
+  const modelName = ref<string | null>(null)
   const projectId = computed(() => workspace.project?.id ?? null)
   const endpoints = computed(() => workspace.endpoints)
 
   /** 初始化：项目清单 + 默认选中（跟随工作区激活项目，无则选第一个）。 */
+  async function loadModelName(): Promise<void> {
+    try {
+      if (typeof api.getAiSettings === 'function') {
+        modelName.value = (await api.getAiSettings()).model || null
+      }
+    } catch {
+      modelName.value = null
+    }
+  }
+
   async function initContext(): Promise<void> {
+    void loadModelName()
     try {
       projects.value = await api.getProjects()
     } catch {
@@ -103,6 +116,33 @@ export const useAiTestStore = defineStore('aiTest', () => {
   const activeSessionProjectId = ref<string | null>(null)
   const messages = ref<AiMessageView[]>([])
   const sessionsLoading = ref(false)
+  /** 历史消息分页状态（只作用于 UI 消息窗口，不影响 LLM 全量上下文）。 */
+  const messagesLoadingOlder = ref(false)
+  const hasOlderMessages = ref(false)
+  const oldestLoadedSeq = ref<number | null>(null)
+  const newestLoadedSeq = ref<number | null>(null)
+  const MESSAGE_PAGE_SIZE = 50
+  let messagesReqSeq = 0
+
+  function sortMessages(list: AiMessageView[]): AiMessageView[] {
+    return [...list].sort((a, b) => a.seq - b.seq || (a.created_at ?? '').localeCompare(b.created_at ?? ''))
+  }
+
+  function mergeMessages(existing: AiMessageView[], incoming: AiMessageView[]): AiMessageView[] {
+    const byId = new Map<string, AiMessageView>()
+    for (const m of existing) byId.set(m.id, m)
+    for (const m of incoming) byId.set(m.id, m)
+    return sortMessages([...byId.values()])
+  }
+
+  function resetMessagePaging(clearMessages = true): void {
+    messagesReqSeq += 1
+    messagesLoadingOlder.value = false
+    hasOlderMessages.value = false
+    oldestLoadedSeq.value = null
+    newestLoadedSeq.value = null
+    if (clearMessages) messages.value = []
+  }
 
   // ---------- 按会话隔离的运行状态 ----------
   /** 会话的运行状态：streaming / 流式输出 / 工具卡 / 待审批 / 临时产物。 */
@@ -263,13 +303,12 @@ export const useAiTestStore = defineStore('aiTest', () => {
     // 让旧项目的在途请求全部失效。
     sessionsReqSeq += 1
     scenariosReqSeq += 1
-    messagesReqSeq += 1
+    resetMessagePaging()
     // 同步清空项目级 UI，避免切换瞬间仍显示上一个项目的数据。
     sessions.value = []
     scenarios.value = []
     activeSessionId.value = null
     activeSessionProjectId.value = null
-    messages.value = []
     sessionsLoading.value = false
     scenariosLoading.value = false
     runScenario.value = null
@@ -316,7 +355,7 @@ export const useAiTestStore = defineStore('aiTest', () => {
     const id = crypto.randomUUID()
     activeSessionId.value = id
     activeSessionProjectId.value = projectId.value
-    messages.value = []
+    resetMessagePaging()
     activeArtifactType.value = null
     await loadSessions()
     return id
@@ -335,33 +374,110 @@ export const useAiTestStore = defineStore('aiTest', () => {
     if (listed && listed.project_id && listed.project_id !== pid) return
     activeSessionId.value = id
     activeSessionProjectId.value = listed?.project_id ?? pid
-    messages.value = []
+    resetMessagePaging()
     // 恢复该会话最近的场景运行上下文（若有）。
     runScenario.value = null
     await reloadMessages()
   }
 
-  let messagesReqSeq = 0
+  /** 首次打开会话：只拉最新 50 条，记录前后游标。 */
   async function reloadMessages(): Promise<void> {
     const sid = activeSessionId.value
     const pid = projectId.value
     if (!sid || !pid) return
     if (activeSessionProjectId.value && activeSessionProjectId.value !== pid) return
     const seq = ++messagesReqSeq
+    messagesLoadingOlder.value = false
     try {
-      const list = await api.aiGetSession(sid)
+      const page = await api.aiGetSessionPage({
+        projectId: pid,
+        sessionId: sid,
+        limit: MESSAGE_PAGE_SIZE,
+      })
       if (seq !== messagesReqSeq || activeSessionId.value !== sid || projectId.value !== pid) return
-      messages.value = list
+      const sorted = sortMessages(page.messages)
+      messages.value = sorted
+      hasOlderMessages.value = page.hasMore
+      oldestLoadedSeq.value = page.previousCursor ?? sorted[0]?.seq ?? null
+      newestLoadedSeq.value = page.nextCursor ?? sorted[sorted.length - 1]?.seq ?? null
       const st = runStates.get(sid)
       if (st && st.projectId === pid) st.ephemeralArtifacts = []
     } catch (e) {
       if (seq !== messagesReqSeq || activeSessionId.value !== sid || projectId.value !== pid) return
       // 加载失败时不能保留上一个会话/项目的消息。
-      messages.value = []
+      resetMessagePaging()
       const st = runStates.get(sid)
       if (st && st.projectId === pid) st.ephemeralArtifacts = []
       toast.error(errorText(e))
     }
+  }
+
+  /** 上滑到顶部：按 beforeSeq 拉更早一页，去重合并并按 seq 排序。 */
+  async function loadOlderMessages(): Promise<void> {
+    const sid = activeSessionId.value
+    const pid = projectId.value
+    if (!sid || !pid || messagesLoadingOlder.value || !hasOlderMessages.value) return
+    const cursor = oldestLoadedSeq.value
+    if (cursor == null) return
+    const seq = messagesReqSeq
+    const perfStart = performance.now()
+    messagesLoadingOlder.value = true
+    try {
+      const page = await api.aiGetSessionPage({
+        projectId: pid,
+        sessionId: sid,
+        beforeSeq: cursor,
+        limit: MESSAGE_PAGE_SIZE,
+      })
+      if (seq !== messagesReqSeq || activeSessionId.value !== sid || projectId.value !== pid) return
+      messages.value = mergeMessages(messages.value, page.messages)
+      hasOlderMessages.value = page.hasMore
+      if (page.previousCursor != null) oldestLoadedSeq.value = page.previousCursor
+    } catch (e) {
+      if (seq === messagesReqSeq && activeSessionId.value === sid && projectId.value === pid) {
+        toast.error(errorText(e))
+      }
+    } finally {
+      if (seq === messagesReqSeq && activeSessionId.value === sid && projectId.value === pid) {
+        messagesLoadingOlder.value = false
+      }
+      recordPerf('ai_chat.history_paging', performance.now() - perfStart, {
+        count: messages.value.length,
+      })
+    }
+  }
+
+  /** 生成完成后按 afterSeq 增量回填，不重载已加载的历史窗口。 */
+  async function syncNewMessages(): Promise<void> {
+    const sid = activeSessionId.value
+    const pid = projectId.value
+    if (!sid || !pid) return
+    if (activeSessionProjectId.value && activeSessionProjectId.value !== pid) return
+    if (newestLoadedSeq.value == null) {
+      await reloadMessages()
+      return
+    }
+    const seq = ++messagesReqSeq
+    messagesLoadingOlder.value = false
+    let cursor = newestLoadedSeq.value
+    for (let guard = 0; guard < 20; guard += 1) {
+      const page = await api.aiGetSessionPage({
+        projectId: pid,
+        sessionId: sid,
+        afterSeq: cursor,
+        limit: 200,
+      })
+      if (seq !== messagesReqSeq || activeSessionId.value !== sid || projectId.value !== pid) return
+      if (guard === 0) {
+        messages.value = messages.value.filter((m) => !m.id.startsWith('local-'))
+      }
+      messages.value = mergeMessages(messages.value, page.messages)
+      if (page.nextCursor != null) cursor = page.nextCursor
+      if (!page.hasMore || page.messages.length === 0) break
+    }
+    const serverMessages = messages.value.filter((m) => !m.id.startsWith('local-'))
+    newestLoadedSeq.value =
+      serverMessages[serverMessages.length - 1]?.seq ?? newestLoadedSeq.value
   }
 
   async function deleteSession(id: string): Promise<void> {
@@ -384,7 +500,7 @@ export const useAiTestStore = defineStore('aiTest', () => {
     if (activeSessionId.value === id) {
       activeSessionId.value = null
       activeSessionProjectId.value = null
-      messages.value = []
+      resetMessagePaging()
       activeArtifactType.value = null
       runScenario.value = null
     }
@@ -419,7 +535,7 @@ export const useAiTestStore = defineStore('aiTest', () => {
         ...messages.value,
         {
           id: `local-${Date.now()}`,
-          seq: messages.value.length + 1,
+          seq: Number.MAX_SAFE_INTEGER,
           role: 'user',
           content: trimmed,
           tool_calls: null,
@@ -482,7 +598,7 @@ export const useAiTestStore = defineStore('aiTest', () => {
       if (cur && cur.projectId === projectId.value) {
         resetRunState(cur)
         if (activeSessionId.value === target && activeSessionProjectId.value === projectId.value) {
-          void reloadMessages()
+          void syncNewMessages()
         }
       }
     }
@@ -587,7 +703,7 @@ export const useAiTestStore = defineStore('aiTest', () => {
             toast.error(p.message ?? 'AI loop error')
           }
           if (isActive && projectId.value === pid && activeSessionProjectId.value === pid) {
-            void reloadMessages()
+            void syncNewMessages()
           }
           break
         }
@@ -763,6 +879,7 @@ export const useAiTestStore = defineStore('aiTest', () => {
   return {
     // 上下文
     projects,
+    modelName,
     projectId,
     endpoints,
     workspace,
@@ -772,11 +889,15 @@ export const useAiTestStore = defineStore('aiTest', () => {
     activeSessionId,
     messages,
     sessionsLoading,
+    messagesLoadingOlder,
+    hasOlderMessages,
     loadSessions,
     newSession,
     selectSession,
     deleteSession,
     reloadMessages,
+    loadOlderMessages,
+    syncNewMessages,
     // 聊天
     streaming,
     activeStreamSessionId,

@@ -7,10 +7,11 @@
  * - 工具与审批：信息密度更高的折叠卡，大 JSON 限高滚动 + 复制；审批展示风险与目标，
  *   提交期间禁用按钮，失败时由 store 自动恢复待审批状态。
  */
-import { computed, nextTick, ref, watch } from 'vue'
+import { computed, nextTick, onMounted, ref, watch } from 'vue'
 import { useLocaleStore } from '@/stores/locale'
 import { useAiTestStore } from '@/domains/agent/stores/aiTest'
 import { copyText } from '@/utils/clipboard'
+import { recordPerf } from '@/utils/perfMetrics'
 import ChatMarkdown from './ChatMarkdown.vue'
 import ToolCallCard from './ToolCallCard.vue'
 import JsonBlock from './JsonBlock.vue'
@@ -18,8 +19,34 @@ import Icon from '@/components/ui/Icon.vue'
 import EmptyState from '@/components/ui/EmptyState.vue'
 import type { AiMessageView } from '@/types/miyoApi.d'
 
+const props = withDefaults(
+  defineProps<{
+    leftVisible?: boolean
+    rightVisible?: boolean
+  }>(),
+  { leftVisible: true, rightVisible: true },
+)
+const emit = defineEmits<{
+  'toggle-left': []
+  'toggle-right': []
+}>()
+
 const t = useLocaleStore().t
 const ai = useAiTestStore()
+const perfDisplayStart = performance.now()
+let firstDisplayRecorded = false
+
+onMounted(() => {
+  void nextTick(() => {
+    if (firstDisplayRecorded) return
+    firstDisplayRecorded = true
+    requestAnimationFrame(() => {
+      recordPerf('ai_chat.first_display', performance.now() - perfDisplayStart, {
+        count: ai.messages.length,
+      })
+    })
+  })
+})
 
 const input = ref('')
 const scrollEl = ref<HTMLElement | null>(null)
@@ -89,8 +116,12 @@ function startNewSession(): void {
 
 // ---------- 消息阅读 / 智能滚动 ----------
 const NEAR_BOTTOM_PX = 72
+const LOAD_OLDER_THRESHOLD_PX = 80
 const atBottom = ref(true)
 const hasNewBelow = ref(false)
+const loadingOlderFromPanel = ref(false)
+/** 加载历史期间记录高度/位置，插入完成后恢复滚动锚点，避免视图跳动。 */
+let historyAnchor: { height: number; top: number } | null = null
 /** 切换会话时延后到消息加载完成后恢复的滚动位置。 */
 let pendingRestoreTop: number | null = null
 const savedScroll = new Map<string, number>()
@@ -104,8 +135,38 @@ function isNearBottom(): boolean {
 }
 
 function onScroll(): void {
+  const el = scrollEl.value
+  if (!el) return
   atBottom.value = isNearBottom()
   if (atBottom.value) hasNewBelow.value = false
+  if (ai.activeSessionId) savedScroll.set(ai.activeSessionId, el.scrollTop)
+  if (
+    el.scrollTop <= LOAD_OLDER_THRESHOLD_PX &&
+    ai.hasOlderMessages &&
+    !loadingOlderFromPanel.value
+  ) {
+    void loadOlderMessages()
+  }
+}
+
+async function loadOlderMessages(): Promise<void> {
+  if (loadingOlderFromPanel.value || ai.messagesLoadingOlder || !ai.hasOlderMessages) return
+  const el = scrollEl.value
+  if (!el) return
+  historyAnchor = { height: el.scrollHeight, top: el.scrollTop }
+  loadingOlderFromPanel.value = true
+  try {
+    await ai.loadOlderMessages()
+  } finally {
+    loadingOlderFromPanel.value = false
+  }
+  await nextTick()
+  const anchor = historyAnchor
+  if (el && anchor) {
+    el.scrollTop = anchor.top + (el.scrollHeight - anchor.height)
+    atBottom.value = isNearBottom()
+    historyAnchor = null
+  }
 }
 
 function scrollToBottom(): void {
@@ -126,6 +187,8 @@ watch(
     if (oldId && scrollEl.value) savedScroll.set(oldId, scrollEl.value.scrollTop)
     const saved = newId ? savedScroll.get(newId) : undefined
     pendingRestoreTop = saved ?? null
+    historyAnchor = null
+    loadingOlderFromPanel.value = false
     atBottom.value = pendingRestoreTop == null
     hasNewBelow.value = false
     void nextTick(() => {
@@ -144,6 +207,7 @@ watch(
   ],
   async () => {
     await nextTick()
+    if (historyAnchor != null) return
     if (pendingRestoreTop != null && scrollEl.value) {
       scrollEl.value.scrollTop = pendingRestoreTop
       pendingRestoreTop = null
@@ -172,18 +236,18 @@ function parseJsonLike(raw: string | null | undefined): unknown {
 }
 const toolViews = computed<Map<string, ToolView>>(() => {
   const calls = new Map<string, { name: string; args: unknown }>()
-  for (const m of ai.messages) {
-    if (m.role !== 'assistant' || !Array.isArray(m.tool_calls)) continue
-    for (const call of m.tool_calls as { id?: string; function?: { name?: string; arguments?: string } }[]) {
-      if (!call?.id) continue
-      calls.set(call.id, {
-        name: call.function?.name ?? 'tool',
-        args: parseJsonLike(call.function?.arguments),
-      })
-    }
-  }
   const out = new Map<string, ToolView>()
   for (const m of ai.messages) {
+    if (m.role === 'assistant' && Array.isArray(m.tool_calls)) {
+      for (const call of m.tool_calls as { id?: string; function?: { name?: string; arguments?: string } }[]) {
+        if (!call?.id) continue
+        calls.set(call.id, {
+          name: call.function?.name ?? 'tool',
+          args: parseJsonLike(call.function?.arguments),
+        })
+      }
+      continue
+    }
     if (m.role !== 'tool') continue
     const call = calls.get(m.tool_call_id ?? '')
     const result = parseJsonLike(m.content)
@@ -246,6 +310,21 @@ async function submitApproval(approved: boolean): Promise<void> {
 const sessionTitle = computed(
   () => sessionTitleOf(ai.sessions.find((s) => s.id === ai.activeSessionId)?.title),
 )
+
+type ToolStatus = 'pending' | 'running' | 'success' | 'failed' | 'approval' | 'cancelled'
+function statusFromOk(ok: boolean | null | undefined): ToolStatus {
+  if (ok == null) return 'running'
+  return ok ? 'success' : 'failed'
+}
+function streamToolStatus(card: { callId: string; ok: boolean | null }): ToolStatus {
+  if (ai.pendingApproval?.callId === card.callId) return 'approval'
+  return statusFromOk(card.ok)
+}
+const chatStatus = computed<'running' | 'approval' | 'ready'>(() => {
+  if (ai.streaming) return 'running'
+  if (ai.pendingApproval) return 'approval'
+  return 'ready'
+})
 </script>
 
 <template>
@@ -253,7 +332,27 @@ const sessionTitle = computed(
     <!-- 会话头 + 会话列表 -->
     <header class="chat-head">
       <div class="chat-title-row">
-        <h3 class="chat-title" :title="sessionTitle">{{ sessionTitle }}</h3>
+        <div class="chat-title-block">
+          <button
+            type="button"
+            class="chat-pane-toggle"
+            :title="t('ai.toggleContext')"
+            :aria-pressed="props.leftVisible"
+            @click="emit('toggle-left')"
+          >
+            <Icon :name="props.leftVisible ? 'panel-left-close' : 'panel-left-open'" :size="14" />
+          </button>
+          <h3 class="chat-title" :title="sessionTitle">{{ sessionTitle }}</h3>
+          <button
+            type="button"
+            class="chat-pane-toggle"
+            :title="t('ai.toggleArtifacts')"
+            :aria-pressed="props.rightVisible"
+            @click="emit('toggle-right')"
+          >
+            <Icon :name="props.rightVisible ? 'panel-right-close' : 'panel-right-open'" :size="14" />
+          </button>
+        </div>
         <div class="chat-head-actions">
           <button class="miyo-btn miyo-btn-sm" @click="startNewSession">
             <Icon name="plus" :size="12" />
@@ -270,6 +369,22 @@ const sessionTitle = computed(
             <span class="session-count">{{ ai.sessions.length }}</span>
           </button>
         </div>
+      </div>
+      <div class="chat-status-row">
+        <span class="chat-model" :title="t('ai.modelLabel')">
+          <Icon name="terminal" :size="11" />
+          {{ ai.modelName || t('ai.modelUnknown') }}
+        </span>
+        <span class="chat-run-state" :class="`state-${chatStatus}`">
+          <span class="run-dot" />
+          {{
+            chatStatus === 'running'
+              ? t('ai.statusRunning')
+              : chatStatus === 'approval'
+                ? t('ai.statusApproval')
+                : t('ai.statusReady')
+          }}
+        </span>
       </div>
 
       <div v-if="sessionsOpen" class="sessions-box">
@@ -360,6 +475,18 @@ const sessionTitle = computed(
           </div>
         </EmptyState>
 
+        <div v-if="ai.hasOlderMessages || ai.messagesLoadingOlder" class="history-loader">
+          <button
+            v-if="!ai.messagesLoadingOlder"
+            type="button"
+            class="history-loader-btn"
+            @click="loadOlderMessages"
+          >
+            {{ t('ai.loadOlder') }}
+          </button>
+          <span v-else class="history-loader-text">{{ t('ai.loadingOlder') }}</span>
+        </div>
+
         <template v-for="msg in ai.messages" :key="msg.id">
           <!-- 用户 -->
           <div v-if="msg.role === 'user'" class="msg msg-user">
@@ -388,6 +515,7 @@ const sessionTitle = computed(
               :args="toolViews.get(msg.id)!.args"
               :result="toolViews.get(msg.id)!.result"
               :ok="toolViews.get(msg.id)!.ok"
+              :status="statusFromOk(toolViews.get(msg.id)!.ok)"
             />
           </div>
           <!-- 产物提示条（详情在右栏） -->
@@ -412,6 +540,7 @@ const sessionTitle = computed(
               :result="card.result"
               :ok="card.ok"
               :duration-ms="card.durationMs ?? null"
+              :status="streamToolStatus(card)"
             />
           </div>
           <div v-if="ai.streamContent" class="msg msg-assistant">
@@ -528,6 +657,74 @@ const sessionTitle = computed(
   align-items: center;
   justify-content: space-between;
   gap: var(--sp-2);
+}
+.chat-title-block {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-1);
+  min-width: 0;
+}
+.chat-pane-toggle {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 26px;
+  height: 26px;
+  border: 1px solid transparent;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--text-3);
+  cursor: pointer;
+}
+.chat-pane-toggle:hover {
+  background: var(--bg-hover);
+  color: var(--text-1);
+}
+.chat-status-row {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  margin-top: 4px;
+  min-width: 0;
+}
+.chat-model,
+.chat-run-state {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: var(--fs-2xxs);
+  color: var(--text-3);
+}
+.chat-model {
+  font-family: var(--font-mono, monospace);
+}
+.chat-run-state .run-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--text-3);
+}
+.chat-run-state.state-running {
+  color: var(--accent);
+}
+.chat-run-state.state-running .run-dot {
+  background: var(--accent);
+  box-shadow: 0 0 0 3px var(--accent-tint);
+}
+.chat-run-state.state-approval {
+  color: var(--warning);
+}
+.chat-run-state.state-approval .run-dot {
+  background: var(--warning);
+}
+.chat-run-state.state-ready .run-dot {
+  background: var(--success);
 }
 .chat-title {
   margin: 0;
@@ -682,15 +879,43 @@ const sessionTitle = computed(
   flex: 1;
   min-height: 0;
   overflow-y: auto;
-  padding: var(--sp-3);
+  padding: var(--sp-3) clamp(var(--sp-3), 3vw, var(--sp-5));
   display: flex;
   flex-direction: column;
-  gap: var(--sp-3);
+  gap: var(--sp-4);
+}
+/* 阅读列限制宽度，宽屏时保持舒适行长。 */
+.chat-scroll > .msg,
+.chat-scroll > .history-loader,
+.chat-scroll > .chat-empty {
+  width: 100%;
+  max-width: 860px;
+  margin-inline: auto;
 }
 /* EmptyState 根类：消息流空态居中（其余排版由组件自带） */
 .chat-empty {
   margin: auto;
   max-width: 420px;
+}
+.history-loader {
+  display: flex;
+  justify-content: center;
+  padding: 2px 0;
+  font-size: var(--fs-xxs);
+  color: var(--text-3);
+}
+.history-loader-btn {
+  border: 1px solid var(--border);
+  background: var(--bg-panel);
+  color: var(--text-2);
+  border-radius: var(--radius-pill);
+  padding: 3px 10px;
+  font-size: var(--fs-xxs);
+  cursor: pointer;
+}
+.history-loader-btn:hover {
+  background: var(--bg-hover);
+  color: var(--text-1);
 }
 .empty-quick {
   display: flex;
@@ -741,7 +966,7 @@ const sessionTitle = computed(
   align-items: flex-end;
 }
 .bubble-user {
-  max-width: 85%;
+  max-width: 78%;
   padding: var(--sp-2) var(--sp-3);
   border-radius: var(--radius-lg);
   background: var(--accent-tint);
@@ -755,7 +980,7 @@ const sessionTitle = computed(
   position: relative;
 }
 .bubble-assistant {
-  max-width: 94%;
+  max-width: 100%;
   min-width: 0;
   padding: var(--sp-2) var(--sp-3);
   border-radius: var(--radius-lg);

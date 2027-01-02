@@ -1,0 +1,188 @@
+{
+  "kind": "backend",
+  "preset": "lightweight",
+  "generatedAt": "2027-01-01T16:56:22.759Z",
+  "metadata": {
+    "machine": "weihunoMacBook-Pro-2.local",
+    "platform": "darwin",
+    "release": "24.6.0",
+    "arch": "arm64",
+    "cpus": "Apple M1",
+    "cpuCount": 8,
+    "totalMemoryBytes": 17179869184,
+    "node": "v22.23.4",
+    "args": {
+      "preset": "lightweight"
+    }
+  },
+  "summaries": [
+    {
+      "name": "agent.api.request",
+      "count": 5,
+      "minMs": 0.123,
+      "avgMs": 0.582,
+      "p50Ms": 0.149,
+      "p95Ms": 2.261,
+      "p99Ms": 2.261,
+      "maxMs": 2.261,
+      "rows": null,
+      "bytes": null
+    },
+    {
+      "name": "batch.schedule.execute",
+      "count": 4,
+      "minMs": 0.038,
+      "avgMs": 0.174,
+      "p50Ms": 0.108,
+      "p95Ms": 0.404,
+      "p99Ms": 0.404,
+      "maxMs": 0.404,
+      "rows": 200,
+      "bytes": null
+    },
+    {
+      "name": "batch.schedule.parallel",
+      "count": 2,
+      "minMs": 0.095,
+      "avgMs": 0.225,
+      "p50Ms": 0.095,
+      "p95Ms": 0.356,
+      "p99Ms": 0.356,
+      "maxMs": 0.356,
+      "rows": 200,
+      "bytes": null
+    },
+    {
+      "name": "batch.schedule.serial",
+      "count": 2,
+      "minMs": 0.422,
+      "avgMs": 0.521,
+      "p50Ms": 0.422,
+      "p95Ms": 0.62,
+      "p99Ms": 0.62,
+      "maxMs": 0.62,
+      "rows": 200,
+      "bytes": null
+    },
+    {
+      "name": "http.request",
+      "count": 5,
+      "minMs": 0.231,
+      "avgMs": 0.38,
+      "p50Ms": 0.253,
+      "p95Ms": 0.886,
+      "p99Ms": 0.886,
+      "maxMs": 0.886,
+      "rows": null,
+      "bytes": 4020
+    },
+    {
+      "name": "http.response_parse",
+      "count": 5,
+      "minMs": 1.926,
+      "avgMs": 2.05,
+      "p50Ms": 2.038,
+      "p95Ms": 2.231,
+      "p99Ms": 2.231,
+      "maxMs": 2.231,
+      "rows": null,
+      "bytes": 46020
+    },
+    {
+      "name": "http.response_parse.manual",
+      "count": 5,
+      "minMs": 2.86,
+      "avgMs": 3.061,
+      "p50Ms": 3.027,
+      "p95Ms": 3.328,
+      "p99Ms": 3.328,
+      "maxMs": 3.328,
+      "rows": null,
+      "bytes": 46020
+    },
+    {
+      "name": "http.response_serialize",
+      "count": 5,
+      "minMs": 0.124,
+      "avgMs": 0.131,
+      "p50Ms": 0.127,
+      "p95Ms": 0.145,
+      "p99Ms": 0.145,
+      "maxMs": 0.145,
+      "rows": null,
+      "bytes": 4063
+    },
+    {
+      "name": "mcp.tool.execute",
+      "count": 5,
+      "minMs": 1.55,
+      "avgMs": 3.152,
+      "p50Ms": 1.756,
+      "p95Ms": 8.04,
+      "p99Ms": 8.04,
+      "maxMs": 8.04,
+      "rows": null,
+      "bytes": null
+    },
+    {
+      "name": "sqlite.ai_messages.page_before",
+      "count": 20,
+      "minMs": 0.392,
+      "avgMs": 0.493,
+      "p50Ms": 0.444,
+      "p95Ms": 0.686,
+      "p99Ms": 0.687,
+      "maxMs": 0.687,
+      "rows": 50,
+      "bytes": null
+    },
+    {
+      "name": "sqlite.endpoints.list_full",
+      "count": 20,
+      "minMs": 2.999,
+      "avgMs": 17.374,
+      "p50Ms": 3.835,
+      "p95Ms": 32.949,
+      "p99Ms": 32.952,
+      "maxMs": 32.952,
+      "rows": 1000,
+      "bytes": null
+    },
+    {
+      "name": "sqlite.endpoints.list_paged",
+      "count": 20,
+      "minMs": 2.958,
+      "avgMs": 3.417,
+      "p50Ms": 3.171,
+      "p95Ms": 4.641,
+      "p99Ms": 4.647,
+      "maxMs": 4.647,
+      "rows": 100,
+      "bytes": null
+    },
+    {
+      "name": "sqlite.endpoints.list_summaries",
+      "count": 20,
+      "minMs": 0.906,
+      "avgMs": 5.388,
+      "p50Ms": 1.025,
+      "p95Ms": 10.658,
+      "p99Ms": 10.66,
+      "maxMs": 10.66,
+      "rows": 1000,
+      "bytes": null
+    },
+    {
+      "name": "sqlite.history.list",
+      "count": 10,
+      "minMs": 1.952,
+      "avgMs": 2.008,
+      "p50Ms": 1.977,
+      "p95Ms": 2.16,
+      "p99Ms": 2.16,
+      "maxMs": 2.16,
+      "rows": 200,
+      "bytes": null
+    }
+  ]
+}

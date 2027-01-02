@@ -15,6 +15,7 @@ Miyo 核心插件的默认权限：允许前端调用全部 miyo 命令
 - `allow-list-project-stats`
 - `allow-list-project-quality`
 - `allow-list-endpoints`
+- `allow-list-endpoint-summaries`
 - `allow-get-endpoint`
 - `allow-save-endpoint`
 - `allow-delete-endpoint`
@@ -292,6 +293,7 @@ Miyo 核心插件的默认权限：允许前端调用全部 miyo 命令
 - `allow-delete-saved-java-method`
 - `allow-list-saved-java-method-history`
 - `allow-run-saved-java-method`
+- `allow-ai-get-session-page`
 
 ## Permission Table
 
@@ -662,6 +664,32 @@ Enables the ai_get_session command without any pre-configured scope.
 <td>
 
 Denies the ai_get_session command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`miyo-tauri:allow-ai-get-session-page`
+
+</td>
+<td>
+
+Enables the ai_get_session_page command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`miyo-tauri:deny-ai-get-session-page`
+
+</td>
+<td>
+
+Denies the ai_get_session_page command without any pre-configured scope.
 
 </td>
 </tr>
@@ -3704,6 +3732,32 @@ Enables the java_unload_agent command without any pre-configured scope.
 <td>
 
 Denies the java_unload_agent command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`miyo-tauri:allow-list-endpoint-summaries`
+
+</td>
+<td>
+
+Enables the list_endpoint_summaries command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`miyo-tauri:deny-list-endpoint-summaries`
+
+</td>
+<td>
+
+Denies the list_endpoint_summaries command without any pre-configured scope.
 
 </td>
 </tr>

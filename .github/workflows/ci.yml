@@ -233,7 +233,7 @@ jobs:
         run: npx playwright test
       - name: Upload Playwright report
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: playwright-report
           path: |
@@ -344,6 +344,39 @@ jobs:
         run: |
           rm -rf plugins/xxl-job/packages
           bash plugins/xxl-job/scripts/package.sh --skip-build
+
+  # 前端端到端回归（Playwright 浏览器模式 + 内存 Tauri Mock 后端）：
+  # 覆盖导航、API 调试、集成测试、测试套件、AI 测试、插件与主题/尺寸。
+  frontend-e2e:
+    name: Frontend E2E (Playwright)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - name: Install frontend dependencies
+        working-directory: frontend
+        run: npm ci
+      - name: Ensure Chrome
+        run: google-chrome --version || (sudo apt-get update && sudo apt-get install -y google-chrome-stable)
+      - name: Typecheck
+        working-directory: frontend
+        run: npm run typecheck
+      - name: Run E2E suite
+        working-directory: frontend
+        run: npm run test:e2e
+      - name: Upload Playwright report
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: playwright-report
+          path: |
+            frontend/playwright-report
+            frontend/test-results
+          if-no-files-found: ignore
 
   issue-no-response:
     name: Issue no-response rules

@@ -1,0 +1,304 @@
+{
+  "lang": "en",
+  "meta": {
+    "title": "Miyo — Local-first developer debugging workbench",
+    "description": "Miyo is a local-first developer debugging workbench: from API debugging and automated testing to business-flow orchestration, Mock, AI and cross-system debugging.",
+    "canonical": "https://weihubeats.github.io/Miyo/",
+    "assetPrefix": "./assets",
+    "homeHref": "./",
+    "docsHref": "./docs/",
+    "pluginsHref": "./plugins/en/",
+    "langHref": "./zh/",
+    "langLabel": "中文",
+    "alternates": [
+      {
+        "hreflang": "en",
+        "href": "https://weihubeats.github.io/Miyo/"
+      },
+      {
+        "hreflang": "zh-Hans",
+        "href": "https://weihubeats.github.io/Miyo/zh/"
+      },
+      {
+        "hreflang": "x-default",
+        "href": "https://weihubeats.github.io/Miyo/"
+      }
+    ],
+    "locale": "en_US",
+    "ogImageAlt": "Miyo — developer debugging workbench",
+    "featureList": [
+      "API debugging: HTTP / GraphQL / gRPC / WebSocket / SSE",
+      "Automated testing: test cases, assertions, extractors and load testing",
+      "Business-flow orchestration and test suites",
+      "Local Mock Server and realtime debugging",
+      "AI test workspace and Agent / MCP integration",
+      "Java live debugging and Kafka / XXL-JOB plugin workbenches",
+      "Local-first, no account, Apache-2.0"
+    ]
+  },
+  "hero": {
+    "eyebrow": "Local-first · No account · Apache-2.0",
+    "title": "Developer debugging workbench",
+    "subtitle": "From API debugging and automated testing to business-flow orchestration and cross-system debugging, a local-first developer workbench.",
+    "values": [
+      "Local-first",
+      "Developer workflow",
+      "Extensible plugin ecosystem"
+    ],
+    "image": "./assets/home.webp",
+    "imageAlt": "Miyo current-version workspace home screenshot",
+    "primaryCta": {
+      "label": "Download Miyo",
+      "href": "#download"
+    },
+    "docsCta": {
+      "label": "Read the docs",
+      "href": "./docs/"
+    },
+    "sourceCta": {
+      "label": "GitHub source",
+      "href": "https://github.com/weihubeats/Miyo"
+    },
+    "metaLine": "Rust + Tauri 2 · Windows / macOS / Linux · Apache-2.0"
+  },
+  "workflow": {
+    "title": "From single-request debugging to business-flow verification",
+    "subtitle": "Miyo connects requests, test assets, business orchestration and run analysis into one continuous workflow.",
+    "steps": [
+      {
+        "title": "API debugging",
+        "desc": "Send requests and inspect responses, protocols and errors."
+      },
+      {
+        "title": "Environments and request management",
+        "desc": "Manage environments, variables, auth and endpoint assets in one place."
+      },
+      {
+        "title": "Test cases and assertions",
+        "desc": "Turn endpoint behavior into repeatable, reusable test cases."
+      },
+      {
+        "title": "Multi-endpoint flow orchestration",
+        "desc": "Chain steps across endpoints with extracted variables and per-step assertions."
+      },
+      {
+        "title": "Test suites and batch runs",
+        "desc": "Group scenarios, run serially or in parallel and rerun failures."
+      },
+      {
+        "title": "Failure analysis / CI / AI assistance",
+        "desc": "Review reports and failures, connect CI and use AI / Agent assistance."
+      }
+    ]
+  },
+  "capabilities": {
+    "title": "Core capabilities",
+    "subtitle": "Six capabilities covering the loop from single-endpoint validation to cross-system debugging.",
+    "items": [
+      {
+        "title": "API debugging",
+        "summary": "Debug HTTP, GraphQL, gRPC, WebSocket and SSE requests — params, auth, bodies and realtime frames.",
+        "image": "./assets/api-home.webp",
+        "imageAlt": "Miyo API debugging workspace screenshot",
+        "link": "./docs/en/api-debugging/",
+        "linkLabel": "API debugging docs"
+      },
+      {
+        "title": "Automated testing",
+        "summary": "Validate endpoint behavior with test cases, assertions, variable extractors and load testing, with readable reports.",
+        "image": "./assets/test-suites.webp",
+        "imageAlt": "Miyo test execution UI screenshot",
+        "link": "./docs/en/api-automated-testing/",
+        "linkLabel": "Automated testing docs"
+      },
+      {
+        "title": "Business-flow testing",
+        "summary": "Verify cross-endpoint business flows with scenario orchestration, test suites and batch execution.",
+        "image": "./assets/integration.webp",
+        "imageAlt": "Miyo integration-test scenario editor screenshot",
+        "link": "./docs/en/integration-testing/",
+        "linkLabel": "Business-flow testing docs"
+      },
+      {
+        "title": "Mock and realtime debugging",
+        "summary": "Local Mock Server plus WebSocket / SSE debugging — decouple frontend and backend, inspect realtime traffic.",
+        "image": "./assets/realtime.webp",
+        "imageAlt": "Miyo realtime debugging screenshot",
+        "link": "./docs/en/mock-realtime/",
+        "linkLabel": "Mock and realtime docs"
+      },
+      {
+        "title": "AI developer workflow (Beta)",
+        "summary": "AI test workspace, Agent control plane and MCP integration for case generation, failure analysis and debugging.",
+        "image": "./assets/ai-test.webp",
+        "imageAlt": "Miyo AI test automation workspace screenshot",
+        "link": "./docs/en/ai-test-workspace/",
+        "linkLabel": "AI workflow docs"
+      },
+      {
+        "title": "Cross-system debugging",
+        "summary": "Built-in Java live debugging plus Kafka and XXL-JOB plugins for messaging and scheduling systems.",
+        "image": "./assets/java-debug.webp",
+        "imageAlt": "Miyo Java live debugging workbench screenshot",
+        "link": "./plugins/en/",
+        "linkLabel": "Plugins and workbenches"
+      }
+    ]
+  },
+  "why": {
+    "title": "Why Miyo",
+    "subtitle": "Foundations for a developer's daily debugging workflow.",
+    "items": [
+      {
+        "title": "Local-first",
+        "desc": "Core debugging, testing and Mock run locally — no Miyo cloud dependency."
+      },
+      {
+        "title": "Your data stays yours",
+        "desc": "Projects and endpoints live in local SQLite; sensitive values are encrypted."
+      },
+      {
+        "title": "No account",
+        "desc": "Install and start working; no sign-up or login required."
+      },
+      {
+        "title": "Rust + Tauri 2",
+        "desc": "Built on the system WebView for a lightweight install and fast startup."
+      },
+      {
+        "title": "Plugin system",
+        "desc": "Signed plugins extend Miyo with Kafka, XXL-JOB and other cross-system workbenches."
+      },
+      {
+        "title": "Apache-2.0",
+        "desc": "Open-source license — audit, extend and adopt it in internal workflows."
+      }
+    ]
+  },
+  "plugins": {
+    "title": "Plugin ecosystem",
+    "subtitle": "Java debugging is built into Miyo; Kafka and XXL-JOB ship as independently released plugins.",
+    "items": [
+      {
+        "name": "Java debugging",
+        "status": "Built-in workbench",
+        "scenario": "Attach to a local JVM with zero source changes, browse classes / Spring Beans and invoke methods safely.",
+        "abilities": [
+          "Local process discovery",
+          "Class / Bean / method browser",
+          "Risk grading and controlled reflection"
+        ],
+        "link": "./plugins/en/java-debug/",
+        "linkLabel": "Java debugging docs"
+      },
+      {
+        "name": "Kafka debugging",
+        "status": "Independent plugin",
+        "scenario": "Debug Kafka clusters, Topics, produce / consume and Consumer Groups locally.",
+        "abilities": [
+          "Topics / Brokers / Consumer Groups",
+          "Message produce and debug consume",
+          "Search by messageId or Partition + Offset"
+        ],
+        "link": "./plugins/en/kafka/",
+        "linkLabel": "Kafka plugin docs"
+      },
+      {
+        "name": "XXL-JOB management",
+        "status": "Independent plugin",
+        "scenario": "Manage XXL-JOB jobs, GLUE, Cron and scheduling logs through the Admin HTTP API.",
+        "abilities": [
+          "Multiple Admin instances",
+          "GLUE workbench and Cron debugging",
+          "Executors and scheduling logs"
+        ],
+        "link": "./plugins/en/xxl-job/",
+        "linkLabel": "XXL-JOB docs"
+      }
+    ]
+  },
+  "gallery": {
+    "title": "Product screenshots",
+    "subtitle": "Real UI from the current release — click to enlarge.",
+    "items": [
+      {
+        "src": "./assets/home.webp",
+        "alt": "Miyo workspace home",
+        "caption": "Workspace home — projects and workbench entry points"
+      },
+      {
+        "src": "./assets/integration.webp",
+        "alt": "Miyo integration-test scenario editor",
+        "caption": "Business flows — multi-step scenarios and chained variables"
+      },
+      {
+        "src": "./assets/test-suites.webp",
+        "alt": "Miyo test suites and batch runs",
+        "caption": "Test suites — batch execution and run reports"
+      },
+      {
+        "src": "./assets/ai-test.webp",
+        "alt": "Miyo AI test workspace",
+        "caption": "AI test workspace — tool calls and approvals"
+      },
+      {
+        "src": "./assets/realtime.webp",
+        "alt": "Miyo realtime debugging",
+        "caption": "Realtime debugging — WebSocket / SSE frame log"
+      },
+      {
+        "src": "./assets/kafka-overview.webp",
+        "alt": "Miyo Kafka plugin overview",
+        "caption": "Kafka plugin — cluster and Topic overview"
+      }
+    ]
+  },
+  "download": {
+    "title": "Download Miyo",
+    "subtitle": "Get the latest build from GitHub Releases; in-app updates are supported.",
+    "platforms": [
+      {
+        "os": "Windows",
+        "detail": "x64-setup.exe (NSIS)"
+      },
+      {
+        "os": "macOS",
+        "detail": "aarch64 / x64 dmg"
+      },
+      {
+        "os": "Linux",
+        "detail": ".deb / .rpm / .AppImage"
+      }
+    ],
+    "note": "macOS says \"damaged\"? Run xattr -cr /Applications/Miyo.app, then right-click → Open."
+  },
+  "faq": {
+    "title": "FAQ",
+    "items": [
+      {
+        "q": "Do I need an account?",
+        "a": "No. Miyo is local-first and works right after installation without sign-up or login."
+      },
+      {
+        "q": "Does it require an internet connection?",
+        "a": "Core debugging, Mock and local testing do not depend on a Miyo cloud. Network access is only needed for target services, external AI models or online plugin installation."
+      },
+      {
+        "q": "Which operating systems are supported?",
+        "a": "Windows, macOS and Linux; installers are published on GitHub Releases."
+      },
+      {
+        "q": "How do I install it?",
+        "a": "Pick the installer for your OS in the download section. On macOS, if an un-notarized build reports damage, run xattr -cr /Applications/Miyo.app and open it again."
+      },
+      {
+        "q": "Where is my data stored?",
+        "a": "Data lives in a local SQLite database (the default Miyo data directory, configurable via MIYO_DATA_DIR); sensitive environment variables are encrypted with AES-256-GCM."
+      },
+      {
+        "q": "How do I install plugins?",
+        "a": "Install from the official plugin market inside Miyo, or download the platform-matched .miyo package and use Plugins → Install local plugin."
+      }
+    ]
+  }
+}

@@ -12,6 +12,8 @@ node_modules/
 
 # 站点文档页（由 scripts/build_site_docs.mjs 生成，不入库）
 /website/docs/
+/website/zh/docs/
+/website/plugins/
 
 # Java Debug SDK 构建产物（Maven target 与示例脚本输出）
 java/miyo-java-runtime/target/
@@ -41,4 +43,12 @@ java/dist/
 
 # Playwright E2E
 /frontend/playwright-report/
+/frontend/playwright-report-website/
 /frontend/test-results/
+
+# Performance results (generated locally / by scheduled stress runs)
+/perf/datasets/*.json
+/perf/results/raw/
+
+# Local perf screenshots
+/frontend/test-artifacts/

@@ -6,13 +6,15 @@ Miyo ships **Java live method debugging** (`com.miyo.java-debug`) as a built-in 
 
 > The screenshots below use fictional sample data to show the real plugin UI layout; cluster names, topics and message payloads are examples only.
 
+![Plugin center · official signed market](../imags/plugins.webp)
+
 ## Java Live Method Debugging (Attach 2.0)
 
 **What it does**: discover local JVMs, dynamically inject a debugging Agent, browse loaded classes / Spring Beans / methods and invoke them via controlled reflection — **zero source changes**, no SDK dependency, no `pom.xml` / `build.gradle` edits, no restart.
 
 **Where to find it**: Miyo sidebar → "Java 方法调试" (Java method debugging) → "本地进程 (Attach)" mode by default.
 
-![Java live debugging workbench](../imags/java-debug.png)
+![Java live debugging workbench](../imags/java-debug.webp)
 
 ### Key capabilities
 
@@ -36,9 +38,9 @@ For the full architecture, Agent protocol v2, classification algorithm, Spring s
 
 ## Kafka Dashboard Plugin (`com.miyo.kafka`)
 
-**What it does**: an independently released and upgraded `ui-sidecar` plugin with a bundled `rdkafka` native sidecar — no Java, Kafka CLI or librdkafka installation required. Requires Miyo **0.0.86+**; current version **0.1.3**.
+**What it does**: an independently released and upgraded `ui-sidecar` plugin with a bundled `rdkafka` native sidecar — no Java, Kafka CLI or librdkafka installation required. Current version, minimum Miyo version and platform availability are shown in the plugin center from the market index and plugin manifest.
 
-![Kafka plugin overview](../imags/kafka-overview.png)
+![Kafka plugin overview](../imags/kafka-overview.webp)
 
 ### Key capabilities
 
@@ -53,11 +55,11 @@ For the full architecture, Agent protocol v2, classification algorithm, Spring s
 | Message search | Look up Topic messages by business `messageId` or `Partition + Offset`, inspect consumers and infer consumption progress |
 | Brokers | Online brokers, rack and leader-partition distribution, healthy vs. problematic partitions |
 
-![Kafka Topics workspace](../imags/kafka-topics.png)
+![Kafka Topics workspace](../imags/kafka-topics.webp)
 
-![Kafka Consumer Groups lag view](../imags/kafka-groups.png)
+![Kafka Consumer Groups lag view](../imags/kafka-groups.webp)
 
-![Kafka message producer workspace](../imags/kafka-produce.png)
+![Kafka message producer workspace](../imags/kafka-produce.webp)
 
 ### Security & isolation
 
@@ -69,7 +71,7 @@ For the full architecture, Agent protocol v2, classification algorithm, Spring s
 
 The Kafka plugin is built and released separately from the Miyo core, as a single-platform package `com.miyo.kafka-<version>-<platform>.miyo` (tag `kafka-v<version>`, officially Ed25519-signed with `SHA256SUMS.txt`):
 
-1. Ensure Miyo ≥ 0.0.86, open "Plugins → Install local plugin" and select the `.miyo` package for your OS/architecture.
+1. Make sure your Miyo version meets the minimum shown in the plugin center, open "Plugins → Install local plugin" and select the `.miyo` package for your OS/architecture.
 2. Review signature trust and file integrity, confirm installation, then click "Enable". Sidecar starts and completes its handshake before the navigation entry and sandboxed iframe are registered.
 3. Installing a newer package swaps it in atomically and keeps the previous version as a rollback point; use "Roll back to previous version" in plugin details if needed.
 
@@ -77,7 +79,7 @@ Full installation, configuration, troubleshooting and release docs: **[plugins/k
 
 ## XXL-JOB management workbench (`com.miyo.xxl-job`)
 
-**What it does**: an independently released `ui-sidecar` plugin managing jobs and scheduling through the XXL-JOB Admin HTTP API — **no direct database access**. Requires Miyo **0.0.86+**; current version **0.0.1**.
+**What it does**: an independently released `ui-sidecar` plugin managing jobs and scheduling through the XXL-JOB Admin HTTP API — **no direct database access**. Current version, minimum Miyo version and platform availability are shown in the plugin center from the market index and plugin manifest.
 
 ### Key capabilities
 
@@ -93,7 +95,7 @@ Full installation, configuration, troubleshooting and release docs: **[plugins/k
 
 ### Install
 
-- Install from the plugin market, or download the four-platform `.miyo` packages from the [XXL-JOB plugin release](https://github.com/weihubeats/Miyo/releases/tag/xxl-job-v0.0.1) and verify with `SHA256SUMS.txt`.
+- Install from the plugin market, or download the four-platform `.miyo` packages from the plugin center / matching plugin release and verify with `SHA256SUMS.txt`.
 - Full install, configuration, security and troubleshooting: [plugins/xxl-job/README.md](../../plugins/xxl-job/README.md).
 
 ## Related documents

@@ -1,0 +1,389 @@
+{
+  "lang": "zh",
+  "meta": {
+    "assetPrefix": "../../assets",
+    "homeHref": "../../zh/",
+    "docsHref": "../../zh/docs/",
+    "pluginsHref": "../",
+    "langHref": "../en/",
+    "langLabel": "English",
+    "indexCanonical": "https://weihubeats.github.io/Miyo/plugins/",
+    "indexAssetPrefix": "../assets",
+    "indexHomeHref": "../zh/",
+    "indexDocsHref": "../zh/docs/",
+    "indexPluginsHref": "./",
+    "indexLangHref": "./en/",
+    "indexLangLabel": "English"
+  },
+  "index": {
+    "eyebrow": "插件与开发者工作台",
+    "title": "插件中心",
+    "subtitle": "发现、了解并安装 Miyo 的内置工作台与独立插件。Java 调试内置于 Miyo；Kafka 与 XXL-JOB 通过独立插件扩展跨系统调试能力。",
+    "searchPlaceholder": "搜索插件名称、能力或场景",
+    "filters": [
+      {
+        "id": "all",
+        "label": "全部"
+      },
+      {
+        "id": "builtin",
+        "label": "内置工作台"
+      },
+      {
+        "id": "plugin",
+        "label": "独立插件"
+      }
+    ],
+    "empty": "没有匹配的插件，请调整搜索或分类。",
+    "labels": {
+      "version": "当前版本",
+      "minApp": "最低 Miyo 版本",
+      "platforms": "支持平台",
+      "install": "安装方式",
+      "detail": "查看详情"
+    },
+    "kinds": {
+      "builtin": "内置工作台",
+      "plugin": "独立插件"
+    },
+    "install": {
+      "builtin": "随 Miyo 内置，无需单独安装",
+      "plugin": "插件市场安装，或下载 .miyo 包本地安装"
+    }
+  },
+  "plugins": [
+    {
+      "id": "com.miyo.java-debug",
+      "slug": "java-debug",
+      "kind": "builtin",
+      "icon": "java",
+      "name": "Java 调试",
+      "tagline": "不修改源码，Attach 本机 JVM 进行类 / Bean / 方法级实时调试。",
+      "summary": "发现本机 Java 进程、注入调试 Agent、浏览类与 Spring Bean，并在风险分级下受控调用方法。",
+      "positioning": "Miyo 内置的 Java 方法实时调试工作台。无需引入 SDK、无需修改 pom.xml / build.gradle、无需重启进程，即可发现本机 JVM 并浏览运行中的类、Spring Bean 与方法。",
+      "scenarios": [
+        {
+          "title": "排查本地 Java 问题",
+          "desc": "不改源码、不重启进程，直接查看运行中的类与方法并验证调用结果。"
+        },
+        {
+          "title": "验证 Spring Bean 行为",
+          "desc": "浏览 Spring 上下文与 Bean 清单，选择方法填入参数并查看返回值和异常。"
+        },
+        {
+          "title": "沉淀为测试与 Agent 能力",
+          "desc": "把方法调用保存为项目测试用例，或通过 MCP Java 工具由 Agent 触发。"
+        }
+      ],
+      "features": [
+        {
+          "title": "本机 JVM 发现",
+          "desc": "扫描本机 Java 进程并与 Attach Listener 交叉校验，展示脱敏后的命令行、JDK 版本与运行时长。"
+        },
+        {
+          "title": "确认后 Attach",
+          "desc": "阅读注入说明并确认后，通过 launcher 注入调试 Agent；Agent 仅在回环地址监听并使用 token 鉴权。"
+        },
+        {
+          "title": "类 / Bean / 方法浏览",
+          "desc": "按业务代码、Spring Bean、三方依赖等分类浏览已加载类，支持搜索与过滤。"
+        },
+        {
+          "title": "方法调用",
+          "desc": "按方法签名填写参数并执行调用，查看返回结果、异常堆栈与执行耗时。"
+        },
+        {
+          "title": "风险控制",
+          "desc": "方法按风险分级（safe / instance / destructive / blocked），危险操作需显式确认，受可赋值性与黑名单约束。"
+        },
+        {
+          "title": "与集成测试和 MCP 联动",
+          "desc": "调试历史、集成测试 Java 步骤与 MCP Java 工具共用同一执行链路。"
+        }
+      ],
+      "screenshots": [
+        {
+          "src": "../../assets/java-debug.webp",
+          "alt": "Miyo Java 实时调试工作台界面",
+          "caption": "Java 调试工作台 — 进程发现、Attach 会话、类浏览与方法列表"
+        }
+      ],
+      "examples": [
+        {
+          "title": "调用一个 Spring Bean 方法",
+          "steps": [
+            "启动任意本机 Java / Spring Boot 应用，无需添加依赖或启动参数。",
+            "打开 Miyo「Java 方法调试」，等待进程列表刷新或直接输入 PID。",
+            "点击目标进程的「连接」，阅读注入确认说明并确认。",
+            "在类浏览器定位目标类与方法，填写参数后执行并查看返回结果。"
+          ]
+        }
+      ],
+      "install": {
+        "label": "内置工作台",
+        "steps": [
+          "Java 调试随 Miyo 内置，无需单独下载或安装。",
+          "更新 Miyo 到当前版本后，在左侧导航打开「Java 方法调试」即可使用。"
+        ]
+      },
+      "compatibility": {
+        "extra": "实测环境：macOS 15 arm64；Windows / Linux 与 JDK 22+ 未实测，详见 Java 调试兼容性矩阵。"
+      },
+      "platforms": [
+        "macOS（实测）"
+      ],
+      "security": [
+        "Attach 注入前必须由用户确认，并在界面中说明影响范围。",
+        "调试 Agent 仅监听回环地址，并使用 token 鉴权。",
+        "方法调用按风险分级，危险方法默认阻断或要求显式确认。",
+        "调试历史与集成测试、MCP 工具共用受控执行链路。"
+      ],
+      "docs": [
+        {
+          "label": "插件与工作台总览",
+          "href": "../../docs/plugins/"
+        },
+        {
+          "label": "Java 调试架构与兼容性",
+          "href": "https://github.com/weihubeats/Miyo/blob/main/docs/JAVA-DEBUG.md"
+        },
+        {
+          "label": "插件系统与权限",
+          "href": "https://github.com/weihubeats/Miyo/blob/main/docs/PLUGIN-SYSTEM.md"
+        }
+      ]
+    },
+    {
+      "id": "com.miyo.kafka",
+      "slug": "kafka",
+      "kind": "plugin",
+      "icon": "kafka",
+      "name": "Kafka 调试",
+      "tagline": "独立 rdkafka Sidecar，本地完成 Kafka 集群、Topic、消息生产消费与 Consumer Group 排障。",
+      "summary": "多集群连接、Topic 管理、消息生产与调试消费、Consumer Group 只读观察以及按 messageId / Partition + Offset 的消息检索。",
+      "positioning": "独立发布、独立升级的 ui-sidecar 插件，内置 rdkafka 原生 Sidecar，无需额外安装 Java、Kafka CLI 或 librdkafka。用于本地或测试环境的 Kafka 调试与消费积压排查。",
+      "scenarios": [
+        {
+          "title": "Kafka 集群排障",
+          "desc": "在本地连接多个集群，查看 Broker、Topic、Partition / ISR 与健康状态。"
+        },
+        {
+          "title": "验证消息生产与消费",
+          "desc": "使用真实 Producer 发送消息，并用独立调试 Consumer 查看消息内容与位点。"
+        },
+        {
+          "title": "分析 Consumer Group 积压",
+          "desc": "只读查看成员分配、提交 Offset、LEO 与 Lag，不影响业务消费组。"
+        }
+      ],
+      "features": [
+        {
+          "title": "集群管理",
+          "desc": "多集群连接配置 CRUD、复制、设为默认、测试连接与切换，支持 PLAINTEXT / SSL / SASL。"
+        },
+        {
+          "title": "Topic 管理",
+          "desc": "Topic 搜索、详情、Partition / Leader / Replica / ISR、配置修改、扩容分区与删除确认。"
+        },
+        {
+          "title": "消息生产",
+          "desc": "Key / Value / Headers 编辑，JSON / Text / Raw 格式，查看真实 Delivery Report 与 Partition / Offset。"
+        },
+        {
+          "title": "消息消费",
+          "desc": "独立调试 Group 手动 Assign 分区，支持 earliest / latest / offset / 时间范围，暂停恢复与导出。"
+        },
+        {
+          "title": "Consumer Groups",
+          "desc": "只读观察成员分配、已提交 Offset、LEO 与 Consumer Lag，支持批量加载与搜索。"
+        },
+        {
+          "title": "消息检索",
+          "desc": "按业务 messageId 或 Partition + Offset 检索消息，并查看各 Consumer Group 的消费进度推断。"
+        }
+      ],
+      "screenshots": [
+        {
+          "src": "../../assets/kafka-overview.webp",
+          "alt": "Kafka 插件概览界面",
+          "caption": "Kafka 概览 — 集群健康、分区状态与 Sidecar 运行情况"
+        },
+        {
+          "src": "../../assets/kafka-topics.webp",
+          "alt": "Kafka Topic 管理界面",
+          "caption": "Topic 管理 — 分区、副本、ISR 与配置"
+        },
+        {
+          "src": "../../assets/kafka-produce.webp",
+          "alt": "Kafka 消息生产界面",
+          "caption": "消息生产 — Key / Value / Headers 与发送结果"
+        },
+        {
+          "src": "../../assets/kafka-groups.webp",
+          "alt": "Kafka Consumer Groups 界面",
+          "caption": "Consumer Groups — 只读观察成员与 Lag"
+        }
+      ],
+      "examples": [
+        {
+          "title": "定位 Consumer Group 的消费积压",
+          "steps": [
+            "在插件顶部选择已连接的 Kafka 集群。",
+            "打开左侧 Consumer Groups，搜索目标 Group。",
+            "查看成员的 Partition 分配、Committed Offset、LEO 与 Lag。",
+            "必要时在 Topic 详情中按 Partition + Offset 或 messageId 检索消息。"
+          ]
+        },
+        {
+          "title": "发送一条测试消息",
+          "steps": [
+            "进入「消息生产」工作区并选择 Topic。",
+            "填写 Key / Value / Headers，选择 JSON、Text 或 Raw 格式。",
+            "发送后查看 Delivery Report 中的 Partition、Offset 与时间戳。"
+          ]
+        }
+      ],
+      "install": {
+        "label": "独立插件",
+        "steps": [
+          "确认 Miyo 版本不低于插件要求的最低版本。",
+          "在 Miyo 插件中心从官方市场安装，或从 GitHub Release 下载对应平台的 .miyo 包。",
+          "通过「插件 → 安装本地插件」选择 .miyo 包，确认签名与权限后安装并启用。"
+        ]
+      },
+      "compatibility": {
+        "extra": "支持四种平台产物；调试消费使用独立 Group 且不提交 Offset。"
+      },
+      "security": [
+        "连接密码与客户端私钥使用 AES-256-GCM 加密落盘，接口不返回明文。",
+        "调试消费使用独立 Group 并禁用自动提交 Offset，不干扰业务消费组。",
+        "插件运行在独立 Sidecar 进程中，受握手鉴权、崩溃重启与内存上限约束。",
+        "危险 Topic 操作默认锁定，删除等操作需要显式确认。"
+      ],
+      "docs": [
+        {
+          "label": "插件与工作台总览",
+          "href": "../../docs/plugins/"
+        },
+        {
+          "label": "Kafka 插件完整说明",
+          "href": "https://github.com/weihubeats/Miyo/blob/main/plugins/kafka/README.md"
+        },
+        {
+          "label": "Kafka 插件安装文档",
+          "href": "https://github.com/weihubeats/Miyo/blob/main/plugins/kafka/docs/INSTALLATION.md"
+        }
+      ]
+    },
+    {
+      "id": "com.miyo.xxl-job",
+      "slug": "xxl-job",
+      "kind": "plugin",
+      "icon": "xxl-job",
+      "name": "XXL-JOB 管理",
+      "tagline": "通过 Admin HTTP API 管理 XXL-JOB 任务、GLUE、Cron、执行器与调度日志。",
+      "summary": "多 Admin 实例管理、任务管理与手动触发、GLUE 工作台、Cron 调试、执行器管理以及调度和执行日志。",
+      "positioning": "独立发布的 ui-sidecar 插件，所有业务数据均来自 XXL-JOB Admin HTTP API，不直接连接或查询 XXL-JOB 数据库。用于日常调度管理和任务故障排查。",
+      "scenarios": [
+        {
+          "title": "日常调度管理",
+          "desc": "集中管理多个 Admin 实例下的任务、执行器与调度状态。"
+        },
+        {
+          "title": "排查任务失败",
+          "desc": "筛选调度与执行日志，查看失败详情、运行中任务并定位问题。"
+        },
+        {
+          "title": "调试 GLUE 与 Cron",
+          "desc": "在 GLUE 工作台编辑、对比与回滚源码，用 Cron 调试校验触发时间。"
+        }
+      ],
+      "features": [
+        {
+          "title": "Admin 实例管理",
+          "desc": "多实例新增、编辑、删除、复制、设为默认与测试连接；认证方式自动适配旧版 /login 与 3.2+ xxl-sso。"
+        },
+        {
+          "title": "任务管理",
+          "desc": "任务分页筛选、创建、编辑、启停、删除与执行日志查看。"
+        },
+        {
+          "title": "手动触发",
+          "desc": "支持指定地址与参数手动触发任务，并跟踪执行结果。"
+        },
+        {
+          "title": "GLUE 工作台",
+          "desc": "CodeMirror 6 源码编辑、保存前 diff、历史版本解析、对比与回滚。"
+        },
+        {
+          "title": "Cron 调试",
+          "desc": "Quartz 6 / 7 段校验、常用模板、Admin 权威结果、连续执行时间与时区处理。"
+        },
+        {
+          "title": "执行器管理",
+          "desc": "自动注册节点与手动地址区分，支持搜索、详情、关联任务检查与增删改。"
+        },
+        {
+          "title": "调度和执行日志",
+          "desc": "分页筛选、失败快速筛选、日志详情、运行中跟踪、终止 / 停止调度与重新触发。"
+        }
+      ],
+      "screenshots": [
+        {
+          "src": "../../assets/xxl-job.webp",
+          "alt": "XXL-JOB 管理工作台界面",
+          "caption": "XXL-JOB 管理工作台 — Admin 实例、任务与调度日志"
+        }
+      ],
+      "examples": [
+        {
+          "title": "手动触发任务并查看日志",
+          "steps": [
+            "在插件中配置并测试 XXL-JOB Admin 实例连接。",
+            "进入任务管理，筛选目标任务并执行手动触发。",
+            "打开调度日志与执行日志查看结果，必要时跟踪运行中任务。"
+          ]
+        },
+        {
+          "title": "修改 GLUE 源码并回滚",
+          "steps": [
+            "进入 GLUE 工作台选择目标任务。",
+            "修改源码并查看保存前 diff，确认后保存。",
+            "需要时在历史版本中对比并执行回滚。"
+          ]
+        }
+      ],
+      "install": {
+        "label": "独立插件",
+        "steps": [
+          "确认 Miyo 版本不低于插件要求的最低版本。",
+          "在 Miyo 插件中心从官方市场安装，或从 GitHub Release 下载对应平台的 .miyo 包并用 SHA256SUMS.txt 校验。",
+          "通过「插件 → 安装本地插件」安装并启用。"
+        ]
+      },
+      "compatibility": {
+        "extra": "真实 Admin 验收版本：2.4.2、3.3.0、3.5.0；运行时按 2.3.x–3.5.x 行为适配。"
+      },
+      "security": [
+        "Admin 密码使用 AES-256-GCM 加密落盘，接口只返回是否已配置密码。",
+        "Cookie 仅保存在 Sidecar 内存中，进程退出即释放；TLS 校验默认开启。",
+        "插件不申请网络或数据库权限，网络访问只发生在 Sidecar 进程。",
+        "生产实例启停、保存、触发、删除与 GLUE 回滚等高风险操作要求确认或展示生产警示。"
+      ],
+      "docs": [
+        {
+          "label": "插件与工作台总览",
+          "href": "../../docs/plugins/"
+        },
+        {
+          "label": "XXL-JOB 插件完整说明",
+          "href": "https://github.com/weihubeats/Miyo/blob/main/plugins/xxl-job/README.md"
+        },
+        {
+          "label": "XXL-JOB 安全说明",
+          "href": "https://github.com/weihubeats/Miyo/blob/main/plugins/xxl-job/docs/SECURITY.md"
+        }
+      ]
+    }
+  ]
+}

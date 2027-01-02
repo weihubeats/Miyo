@@ -174,9 +174,8 @@ pub struct AiChatRegistry {
     pub approvals: HashMap<String, tokio::sync::oneshot::Sender<bool>>,
 }
 
-/// 会话摘要（列表项）。
+/// 会话摘要（列表项）。字段名与前端 miyoApi.d.ts 保持一致（snake_case）。
 #[derive(Debug, serde::Serialize)]
-#[serde(rename_all = "camelCase")]
 pub struct AiSessionView {
     pub id: String,
     pub project_id: String,
@@ -185,9 +184,8 @@ pub struct AiSessionView {
     pub updated_at: String,
 }
 
-/// 消息视图（JSON 透传形状，role: system 不持久化）。
+/// 消息视图（JSON 透传形状，role: system 不持久化；字段名与前端类型一致）。
 #[derive(Debug, serde::Serialize)]
-#[serde(rename_all = "camelCase")]
 pub struct AiMessageView {
     pub id: String,
     pub seq: i64,
@@ -217,6 +215,21 @@ pub async fn ai_list_sessions(
         .collect())
 }
 
+fn to_message_view(m: repo::AiMessageRow) -> AiMessageView {
+    AiMessageView {
+        id: m.id.to_string(),
+        seq: m.seq,
+        role: m.role,
+        content: m.content,
+        tool_calls: m
+            .tool_calls_json
+            .and_then(|s| serde_json::from_str(&s).ok()),
+        tool_call_id: m.tool_call_id,
+        artifact: m.artifact_json.and_then(|s| serde_json::from_str(&s).ok()),
+        created_at: m.created_at.to_rfc3339(),
+    }
+}
+
 #[tauri::command(rename_all = "camelCase")]
 pub async fn ai_get_session(
     state: State<'_, AppState>,
@@ -225,21 +238,81 @@ pub async fn ai_get_session(
     let sid = Uuid::parse_str(&session_id)
         .map_err(|_| CommandError::validation("sessionId 不是合法 UUID"))?;
     let msgs = repo::list_ai_messages(&state.db, sid).await?;
-    Ok(msgs
-        .into_iter()
-        .map(|m| AiMessageView {
-            id: m.id.to_string(),
-            seq: m.seq,
-            role: m.role,
-            content: m.content,
-            tool_calls: m
-                .tool_calls_json
-                .and_then(|s| serde_json::from_str(&s).ok()),
-            tool_call_id: m.tool_call_id,
-            artifact: m.artifact_json.and_then(|s| serde_json::from_str(&s).ok()),
-            created_at: m.created_at.to_rfc3339(),
-        })
-        .collect())
+    Ok(msgs.into_iter().map(to_message_view).collect())
+}
+
+/// 分页消息响应：`hasMore` 在首次/上滑查询时表示还有更早历史，
+/// 在 `afterSeq` 增量查询时表示还有更新的消息。`nextCursor` 为当前页最大 seq，
+/// `previousCursor` 为当前页最小 seq；下一次查更早传 `beforeSeq = previousCursor`。
+#[derive(Debug, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AiMessagePageView {
+    pub messages: Vec<AiMessageView>,
+    pub has_more: bool,
+    pub next_cursor: Option<i64>,
+    pub previous_cursor: Option<i64>,
+}
+
+#[tauri::command(rename_all = "camelCase")]
+pub async fn ai_get_session_page(
+    state: State<'_, AppState>,
+    project_id: String,
+    session_id: String,
+    before_seq: Option<i64>,
+    after_seq: Option<i64>,
+    limit: Option<i64>,
+) -> CommandResult<AiMessagePageView> {
+    let pid = Uuid::parse_str(&project_id)
+        .map_err(|_| CommandError::validation("projectId 不是合法 UUID"))?;
+    let sid = Uuid::parse_str(&session_id)
+        .map_err(|_| CommandError::validation("sessionId 不是合法 UUID"))?;
+    if before_seq.is_some() && after_seq.is_some() {
+        return Err(CommandError::validation(
+            "beforeSeq 与 afterSeq 不能同时指定",
+        ));
+    }
+    match repo::get_ai_session(&state.db, sid).await? {
+        Some(session) if session.project_id == pid => {}
+        Some(_) => {
+            return Err(CommandError::validation("会话不属于当前项目"));
+        }
+        // 尚未落库的新会话：返回空页，由首条消息发送时 ensure_session 建会话。
+        None => {
+            return Ok(AiMessagePageView {
+                messages: Vec::new(),
+                has_more: false,
+                next_cursor: None,
+                previous_cursor: None,
+            });
+        }
+    }
+
+    let limit = limit
+        .unwrap_or(repo::AI_MESSAGE_PAGE_DEFAULT_LIMIT)
+        .clamp(1, repo::AI_MESSAGE_PAGE_MAX_LIMIT);
+    let (rows, has_more) = if let Some(after) = after_seq {
+        let mut rows = repo::list_ai_messages_after(&state.db, sid, after, limit + 1).await?;
+        let has_more = rows.len() as i64 > limit;
+        rows.truncate(limit as usize);
+        (rows, has_more)
+    } else {
+        let before = before_seq.unwrap_or(i64::MAX);
+        let mut rows = repo::list_ai_messages_before(&state.db, sid, before, limit + 1).await?;
+        let has_more = rows.len() as i64 > limit;
+        if has_more {
+            let excess = rows.len() - limit as usize;
+            rows.drain(0..excess);
+        }
+        (rows, has_more)
+    };
+    let previous_cursor = rows.first().map(|m| m.seq);
+    let next_cursor = rows.last().map(|m| m.seq);
+    Ok(AiMessagePageView {
+        messages: rows.into_iter().map(to_message_view).collect(),
+        has_more,
+        next_cursor,
+        previous_cursor,
+    })
 }
 
 #[tauri::command(rename_all = "camelCase")]
