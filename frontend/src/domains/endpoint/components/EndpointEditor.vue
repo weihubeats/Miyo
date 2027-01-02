@@ -972,40 +972,78 @@ onUnmounted(() => {
 
 <template>
   <div ref="editorEl" v-if="draft" class="editor">
-    <div class="editor-row breadcrumb-row">
-      <span class="crumb">
-        <!-- 项目名不再重复展示：顶栏 ProjectTabs 已有全局项目上下文 -->
-        <template v-if="folderName">
-          <span class="crumb-part">{{ folderName }}</span>
-          <span class="crumb-sep">/</span>
-        </template>
-        <input
-          v-model="draft.name"
-          class="crumb-name"
-          :size="nameInputSize"
-          :placeholder="t('editor.endpointNamePh')"
-          spellcheck="false"
-          maxlength="60"
-          :title="t('editor.endpointNameHint')"
-        />
-      </span>
-      <span class="breadcrumb-spacer"></span>
-    </div>
+    <div class="editor-top">
+      <div class="editor-row breadcrumb-row">
+        <span class="crumb">
+          <!-- 项目名不再重复展示：顶栏 ProjectTabs 已有全局项目上下文 -->
+          <template v-if="folderName">
+            <span class="crumb-part">{{ folderName }}</span>
+            <span class="crumb-sep">/</span>
+          </template>
+          <input
+            v-model="draft.name"
+            class="crumb-name"
+            :size="nameInputSize"
+            :placeholder="t('editor.endpointNamePh')"
+            spellcheck="false"
+            maxlength="60"
+            :title="t('editor.endpointNameHint')"
+          />
+        </span>
+        <span class="breadcrumb-spacer"></span>
+      </div>
 
-    <!-- 二级导航：调试 | 设计 | 文档预览 | 测试用例 (N) | Mock -->
-    <div class="sub-nav" role="tablist">
-      <button
-        v-for="nav in SUB_NAV"
-        :key="nav.key"
-        class="sub-nav-item"
-        :class="{ active: store.activeView === nav.key }"
-        type="button"
-        role="tab"
-        @click="selectView(nav.key)"
-      >
-        {{ nav.label }}
-        <span v-if="nav.key === 'cases'" class="sub-nav-badge">{{ store.testCaseCount }}</span>
-      </button>
+      <!-- 二级导航：调试 | 设计 | 文档预览 | 测试用例 (N) | Mock -->
+      <div class="sub-nav" role="tablist">
+        <button
+          v-for="nav in SUB_NAV"
+          :key="nav.key"
+          class="sub-nav-item"
+          :class="{ active: store.activeView === nav.key }"
+          type="button"
+          role="tab"
+          @click="selectView(nav.key)"
+        >
+          {{ nav.label }}
+          <span v-if="nav.key === 'cases'" class="sub-nav-badge">{{ store.testCaseCount }}</span>
+        </button>
+      </div>
+        <div class="editor-actions">
+          <!-- 低频工具（断言 / 压测）收进「⋯」下拉：给地址栏让出横向空间 -->
+          <Menu ref="actionsMenu" @select="onActionsMenuSelect" />
+          <Tooltip :content="t('common.moreActions')" placement="bottom">
+            <button
+              type="button"
+              class="miyo-btn miyo-btn-sm actions-more"
+              :aria-label="t('common.moreActions')"
+              @click="openActionsMenu"
+            >
+              <Icon name="more-horizontal" :size="15" />
+            </button>
+          </Tooltip>
+          <CodeExportMenu
+            v-if="!isGrpc"
+            :method="draft.method"
+            :url="requestUrl"
+            :headers="draft.request.headers"
+            :body="draft.request.body"
+            :auth="draft.request.auth"
+            :sanitize="exportRedactSensitive"
+          />
+          <div class="save-group">
+            <button class="miyo-btn save-main" type="button" @click="save">
+              <Icon name="save" :size="16" /> {{ t('editor.saveHint') }}
+            </button>
+            <button
+              class="miyo-btn save-arrow"
+              type="button"
+              :title="t('editor.saveMore')"
+              @click="openSaveMenu($event)"
+            >
+              <Icon name="chevron-down" :size="14" />
+            </button>
+          </div>
+        </div>
     </div>
 
     <template v-if="store.activeView === 'debug'">
@@ -1145,42 +1183,6 @@ onUnmounted(() => {
           <span>{{ t('editor.sending') }} <span class="bar-send-elapsed">{{ elapsedText }}</span></span>
           <Icon name="stop" :size="16" />
         </button>
-      </div>
-      <div class="editor-actions">
-        <!-- 低频工具（断言 / 压测）收进「⋯」下拉：给地址栏让出横向空间 -->
-        <Menu ref="actionsMenu" @select="onActionsMenuSelect" />
-        <Tooltip :content="t('common.moreActions')" placement="bottom">
-          <button
-            type="button"
-            class="miyo-btn miyo-btn-sm actions-more"
-            :aria-label="t('common.moreActions')"
-            @click="openActionsMenu"
-          >
-            <Icon name="more-horizontal" :size="15" />
-          </button>
-        </Tooltip>
-        <CodeExportMenu
-          v-if="!isGrpc"
-          :method="draft.method"
-          :url="requestUrl"
-          :headers="draft.request.headers"
-          :body="draft.request.body"
-          :auth="draft.request.auth"
-          :sanitize="exportRedactSensitive"
-        />
-        <div class="save-group">
-          <button class="miyo-btn save-main" type="button" @click="save">
-            <Icon name="save" :size="16" /> {{ t('editor.saveHint') }}
-          </button>
-          <button
-            class="miyo-btn save-arrow"
-            type="button"
-            :title="t('editor.saveMore')"
-            @click="openSaveMenu($event)"
-          >
-            <Icon name="chevron-down" :size="14" />
-          </button>
-        </div>
       </div>
     </div>
 
@@ -1508,6 +1510,25 @@ onUnmounted(() => {
   height: 100%;
 }
 
+.editor-top {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+  align-items: center;
+  gap: 12px;
+  flex-shrink: 0;
+  min-width: 0;
+}
+.editor-top .breadcrumb-row {
+  min-width: 0;
+}
+.editor-top .sub-nav {
+  align-self: center;
+}
+.editor-top .editor-actions {
+  justify-self: end;
+  margin-left: 0;
+}
+
 .editor-row {
   display: flex;
   gap: 8px;
@@ -1598,9 +1619,9 @@ onUnmounted(() => {
   min-width: 0;
   display: flex;
   align-items: center;
-  height: var(--h-md);
+  height: var(--h-lg);
   border: 1px solid var(--border-editor);
-  border-radius: var(--radius-md);
+  border-radius: var(--radius-lg);
   background: var(--bg-card);
   overflow: hidden;
   transition:
@@ -1957,10 +1978,12 @@ onUnmounted(() => {
 /* 请求栏右侧「发送」按钮：与输入组无缝贴合 */
 .bar-send {
   height: 100%;
+  min-width: 96px;
   flex-shrink: 0;
   border-radius: 0;
-  padding: 0 16px;
+  padding: 0 20px;
   font-weight: 600;
+  justify-content: center;
 }
 /* 发送中按钮：转圈 + 计时 + 呼吸脉冲（计时只在此处显示）。 */
 .bar-send.is-sending {
@@ -2171,7 +2194,7 @@ onUnmounted(() => {
 }
 
 .breadcrumb-spacer {
-  flex: 1;
+  display: none;
 }
 
 .editor-actions {
@@ -2179,8 +2202,7 @@ onUnmounted(() => {
   align-items: center;
   gap: 8px;
   flex-shrink: 0;
-  /* 与发送按钮（主 CTA）之间保持 12px 独立间隔（ml-3） */
-  margin-left: 12px;
+  margin-left: 0;
 }
 
 /* 动作区统一 32px（与发送按钮同高）；⋯ 下拉为纯图标钮 */
@@ -2761,5 +2783,28 @@ onUnmounted(() => {
 /* 未发送期占位低条：接缝线一条即可，其余表面交给容器 */
 .req-resp-stack .response-hint {
   border-radius: 0;
+}
+
+@media (max-width: 1280px) {
+  .editor-top {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px 12px;
+  }
+  .editor-top .breadcrumb-row {
+    order: 1;
+    flex: 1 1 140px;
+  }
+  .editor-top .editor-actions {
+    order: 2;
+    margin-left: auto;
+  }
+  .editor-top .sub-nav {
+    order: 3;
+    flex: 0 1 100%;
+    max-width: 100%;
+    justify-content: flex-start;
+    overflow-x: auto;
+  }
 }
 </style>

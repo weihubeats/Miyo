@@ -682,6 +682,14 @@ onUnmounted(() => {
   <div class="rp" :class="[`tone-${tone}`, { collapsed, fullscreen }]">
     <!-- 第一层：执行信息（状态 / 耗时 / 大小 / 类型）+ 面板级操作 -->
     <div class="rp-toolbar">
+      <Tabs
+        v-show="!collapsed"
+        v-model="activeTab"
+        :tabs="responseTabs"
+        size="sm"
+        class="rp-inline-tabs"
+      />
+      <span class="rp-toolbar-spacer"></span>
       <div class="rp-metrics">
         <span class="rp-status">
           <Icon name="dot" :size="8" /> {{ statusText }}
@@ -697,7 +705,6 @@ onUnmounted(() => {
         <span v-if="response.content_type" class="rp-type">{{ response.content_type }}</span>
         <span v-if="response.truncated" class="rp-truncated" :title="t('response.truncatedHint')">{{ t('response.truncated') }}</span>
       </div>
-      <span class="rp-toolbar-spacer"></span>
       <!-- 全屏态：退出全屏按钮常驻（原入口只在「更多」菜单里，不可发现——用户实测）；
            Esc 也可退出。复用 jsonEditor.exitFullscreen 文案（含 Esc 提示）。 -->
       <template v-if="fullscreen">
@@ -735,9 +742,6 @@ onUnmounted(() => {
 
     <!-- 第二层：内容页签 + 视图模式 + 行内操作（低频操作收进「更多」菜单） -->
     <div v-show="!collapsed" class="rp-subtoolbar">
-      <Tabs v-model="activeTab" :tabs="responseTabs" size="sm" class="rp-inline-tabs" />
-      <span class="rp-toolbar-spacer"></span>
-
       <SegmentedControl
         v-if="activeTab === 'body'"
         class="rp-mode-seg"
@@ -746,6 +750,7 @@ onUnmounted(() => {
         size="sm"
         @update:model-value="viewMode = $event as ViewMode"
       />
+      <span class="rp-toolbar-spacer"></span>
       <span class="rp-actions">
         <Tooltip
           v-if="wrapToggleVisible"
@@ -1072,6 +1077,9 @@ onUnmounted(() => {
   display: inline-flex;
   align-items: center;
   gap: 6px;
+  padding: 2px 8px;
+  border-radius: var(--radius-sm);
+  background: var(--bg-hover);
   font-weight: 600;
   font-size: var(--fs-xs);
   font-family: var(--font-mono);
@@ -1080,12 +1088,15 @@ onUnmounted(() => {
 }
 .rp.tone-ok .rp-status {
   color: var(--success);
+  background: var(--success-tint);
 }
 .rp.tone-warn .rp-status {
   color: var(--warning);
+  background: var(--warning-tint);
 }
 .rp.tone-err .rp-status {
   color: var(--danger);
+  background: var(--danger-tint);
 }
 
 /* 指标组：状态徽章 + 耗时/大小/类型 同组 flex items-center gap-3（12px），随 flex 居中同一水平轴线 */
