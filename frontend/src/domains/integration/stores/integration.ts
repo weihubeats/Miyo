@@ -75,6 +75,7 @@ export const useIntegrationStore = defineStore('integration', () => {
     projectId.value = id
     activeScenarioId.value = null
     selectedScenarioIds.value = []
+    libraryRevision.value += 1
   }
 
   // ---------- 场景库缓存 ----------
@@ -82,6 +83,8 @@ export const useIntegrationStore = defineStore('integration', () => {
   const libraryItems = ref<ScenarioLibraryItem[]>([]) as Ref<ScenarioLibraryItem[]>
   const libraryLoaded = ref(false)
   const libraryLoading = ref(false)
+  /** 场景数据版号：任何刷新 / 删除 / 改名后递增，供 QuickSearch 等派生缓存失效。 */
+  const libraryRevision = ref(0)
   /** 列表态页签：场景库 / 测试套件（返回列表时保持离开前的页签）。 */
   const listTab = ref<'library' | 'suites' | 'history'>('library')
 
@@ -163,6 +166,7 @@ export const useIntegrationStore = defineStore('integration', () => {
       if (seq !== loadSeq || projectId.value !== pid) return // 竞态：已发起新加载 / 已切项目
       libraryItems.value = items
       libraryLoaded.value = true
+      libraryRevision.value += 1
     } catch {
       if (seq !== loadSeq || projectId.value !== pid) return
       if (!libraryLoaded.value) {
@@ -206,6 +210,12 @@ export const useIntegrationStore = defineStore('integration', () => {
     if (activeScenarioId.value === id) activeScenarioId.value = null
     libraryItems.value = libraryItems.value.filter((s) => s.id !== id)
     selectedScenarioIds.value = selectedScenarioIds.value.filter((x) => x !== id)
+    libraryRevision.value += 1
+  }
+
+  /** 显式让外部派生缓存失效（改名 / 移动 / 导入等 action 可统一调用）。 */
+  function invalidateLibraryCache(): void {
+    libraryRevision.value += 1
   }
 
   return {
@@ -214,6 +224,7 @@ export const useIntegrationStore = defineStore('integration', () => {
     libraryItems,
     libraryLoaded,
     libraryLoading,
+    libraryRevision,
     listTab,
     libraryView,
     scenarioDrag,
@@ -233,5 +244,6 @@ export const useIntegrationStore = defineStore('integration', () => {
     openScenario,
     backToLibrary,
     forgetScenario,
+    invalidateLibraryCache,
   }
 })

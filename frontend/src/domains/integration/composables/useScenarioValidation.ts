@@ -165,13 +165,22 @@ export function useScenarioValidation(options: UseScenarioValidationOptions) {
     }),
   )
 
-  const issues = computed(() =>
+  // 步骤级校验与场景名解耦：改名只重建场景级 name 问题，不重跑 1000 步校验。
+  const stepLevelIssues = computed(() =>
     validateScenario(validateSteps.value, {
       externalNames: externalVarNames.value,
-      scenarioName: name.value,
+      scenarioName: ' ',
       hasEnvironment: !!workspace.activeEnvId,
     }),
   )
+  const issues = computed<ValidateIssue[]>(() => {
+    const out: ValidateIssue[] = []
+    if (!name.value.trim()) {
+      out.push({ severity: 'error', stepIndex: -1, field: 'general', message: 'integration.vNameEmpty' })
+    }
+    out.push(...stepLevelIssues.value)
+    return out
+  })
   const issueSummary = computed(() => summarizeIssues(issues.value))
   const errorCount = computed(() => issueSummary.value.errors)
   const warnCount = computed(() => issueSummary.value.warnings)

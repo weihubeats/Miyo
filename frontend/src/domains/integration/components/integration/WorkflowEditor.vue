@@ -61,6 +61,7 @@ import RunCompareModal from '@/domains/integration/components/integration/RunCom
 import RunHistoryPanel from '@/domains/integration/components/integration/RunHistoryPanel.vue'
 import type {
   Endpoint,
+  EndpointSummary,
   Scenario,
   ScenarioAssertionRule,
   ScenarioExtractRule,
@@ -73,6 +74,7 @@ import type { EditorAssertion, EditorExtract, EditorStep } from '@/domains/integ
 import { useScenarioValidation } from '@/domains/integration/composables/useScenarioValidation'
 import { useWorkflowScript } from '@/domains/integration/composables/useWorkflowScript'
 import { errorText } from '@/utils/errorText'
+import { recordPerf } from '@/utils/perfMetrics'
 
 const props = defineProps<{
   scenarioId: string
@@ -128,40 +130,29 @@ const saving = ref(false)
 /** 最近一次保存是否失败（顶栏保存状态「保存失败」；用户再编辑或保存成功即清除）。 */
 const saveError = ref(false)
 
-/** 保存基线（dirty 判定 + 保存后更新）。 */
-let savedBaseline = ''
-
-const draftSnapshot = (): string =>
-  JSON.stringify({
-    name: name.value,
-    description: description.value,
-    category: category.value,
-    steps: steps.value.map((s) => ({
-      enabled: s.enabled,
-      kind: s.kind,
-      endpointId: s.endpointId,
-      name: s.name,
-      inline: s.kind === 'inline' ? s.inline : null,
-      extract: s.extract,
-      assertions: s.assertions,
-      condition: s.condition,
-      loop: s.loop,
-      waitMs: s.waitMs,
-      parallel: s.parallel,
-      overrides: s.overrides,
-      retry: s.retry,
-    })),
-    script: scriptDraft.value,
-    variables: (scenario.value?.variables ?? []).map((v) => ({ name: v.name, value: v.value })),
-  })
-
-const dirty = computed(() => scenario.value !== null && draftSnapshot() !== savedBaseline)
-
-// 用户再编辑即清除保存失败标记：以草稿内容为源——dirty 布尔在「失败后再改」
-// 时保持 true 不翻变，watch 不会触发；内容变化（含任一字段）才是清除时机。
-watch(draftSnapshot, () => {
+/** 编辑修订号：所有编辑入口显式 touchDraft()，dirty 只做 O(1) 比较。 */
+const draftRevision = ref(0)
+const savedRevision = ref(0)
+function touchDraft(): void {
+  draftRevision.value += 1
   saveError.value = false
-})
+}
+const dirty = computed(() => scenario.value !== null && draftRevision.value !== savedRevision.value)
+
+/** 编辑区原生 input/change（含子组件 v-model 写入）统一标记修订。 */
+function onDraftFieldEvent(): void {
+  const start = performance.now()
+  touchDraft()
+  requestAnimationFrame(() => {
+    recordPerf('workflow_editor.input_latency', performance.now() - start, { count: 1 })
+  })
+}
+
+function onNameUpdate(value: string): void {
+  if (value === name.value) return
+  name.value = value
+  touchDraft()
+}
 
 // 左侧目录树操作（重命名 / 移动目录 / 收藏）同步当前正在编辑的场景元信息。
 watch(
@@ -171,12 +162,10 @@ watch(
     scenario.value.folder_id = item.folder_id ?? null
     scenario.value.favorite = !!item.favorite
     if (item.name !== scenario.value.name) {
-      const wasClean = !dirty.value
       const sameName = name.value === scenario.value.name
       scenario.value.name = item.name
       if (sameName) {
         name.value = item.name
-        if (wasClean) savedBaseline = draftSnapshot()
       }
     }
   },
@@ -260,9 +249,14 @@ function clearCheckedSteps(): void {
   batchMode.value = false
 }
 function batchSetEnabled(enabled: boolean): void {
+  let changed = false
   for (const s of steps.value) {
-    if (checkedSteps.value.has(s.key)) s.enabled = enabled
+    if (checkedSteps.value.has(s.key) && s.enabled !== enabled) {
+      s.enabled = enabled
+      changed = true
+    }
   }
+  if (changed) touchDraft()
 }
 function batchDuplicateSteps(): void {
   const copies: EditorStep[] = []
@@ -274,6 +268,7 @@ function batchDuplicateSteps(): void {
   }
   if (!copies.length) return
   steps.value.push(...copies)
+  touchDraft()
   clearCheckedSteps()
   selectStep(copies[copies.length - 1]!)
 }
@@ -281,6 +276,7 @@ function batchRemoveSteps(): void {
   const removed = new Set(checkedSteps.value)
   if (!removed.size) return
   steps.value = steps.value.filter((s) => !removed.has(s.key))
+  touchDraft()
   if (selectedKey.value && removed.has(selectedKey.value)) selectedKey.value = null
   clearCheckedSteps()
 }
@@ -437,6 +433,8 @@ async function load(): Promise<void> {
       return
     }
     applyScenario(found)
+    await nextTick()
+    savedRevision.value = draftRevision.value
   } catch (err) {
     // 加载失败不再静默吞掉后续初始化：提示后返回列表（此前异常上抛会
     // 跳过 onMounted 的历史恢复 / pendingRunId，且 loading 永久卡 true）。
@@ -457,7 +455,8 @@ function applyScenario(s: Scenario): void {
   category.value = s.category
   steps.value = s.steps.map(stepToEditor)
   scriptDraft.value = s.script ?? generateScriptText()
-  savedBaseline = draftSnapshot()
+  draftRevision.value = 0
+  savedRevision.value = 0
 }
 
 function stepToEditor(s: ScenarioStep): EditorStep {
@@ -573,7 +572,7 @@ async function save(): Promise<boolean> {
   try {
     const saved = await api.saveScenario(toScenario())
     scenario.value = saved
-    savedBaseline = draftSnapshot()
+    savedRevision.value = draftRevision.value
     saveError.value = false
     toast.success(t('integration.saved'))
     void store.loadLibrary(true)
@@ -609,10 +608,11 @@ function addInlineStep(preset?: Partial<Pick<EditorStep, 'condition' | 'loop' | 
     overrides: null,
     retry: null,
   })
+  touchDraft()
   selectStep(steps.value[steps.value.length - 1]!)
 }
 
-function addRefStep(ep: Endpoint): void {
+function addRefStep(ep: EndpointSummary): void {
   steps.value.push({
     key: newStepKey(),
     enabled: true,
@@ -629,6 +629,7 @@ function addRefStep(ep: Endpoint): void {
     overrides: null,
     retry: null,
   })
+  touchDraft()
   selectStep(steps.value[steps.value.length - 1]!)
 }
 
@@ -638,6 +639,7 @@ function duplicateStep(s: EditorStep): void {
   const copy: EditorStep = JSON.parse(JSON.stringify(s))
   copy.key = newStepKey()
   steps.value.splice(idx + 1, 0, copy)
+  touchDraft()
   selectStep(copy)
 }
 
@@ -661,6 +663,7 @@ function stepPolicy(s: EditorStep): OverridePolicy {
 function onPolicyChange(s: EditorStep, value: string): void {
   const policy = (OVERRIDE_POLICIES as string[]).includes(value) ? (value as OverridePolicy) : 'merge'
   s.overrides = applyPolicy(policy, endpointOf(s)?.request ?? null, s.overrides)
+  touchDraft()
 }
 
 /** 引用式 → 内联：复制接口当前配置为步骤私有请求（此后与接口解耦）。 */
@@ -673,13 +676,20 @@ function convertToInline(s: EditorStep): void {
   s.endpointId = null
   s.overrides = null
   if (!s.name.trim()) s.name = ep.name
+  touchDraft()
   selectStep(s)
+}
+
+function toggleStepEnabled(s: EditorStep): void {
+  s.enabled = !s.enabled
+  touchDraft()
 }
 
 function removeStep(s: EditorStep): void {
   const idx = steps.value.indexOf(s)
   if (idx === -1) return
   steps.value.splice(idx, 1)
+  touchDraft()
   if (selectedKey.value === s.key) selectedKey.value = null
 }
 
@@ -688,7 +698,7 @@ const selectedKey = ref<string | null>(null)
 const selectedStep = computed(() => steps.value.find((s) => s.key === selectedKey.value) ?? null)
 const selectedEndpoint = computed(() =>
   selectedStep.value?.endpointId
-    ? (workspace.endpoints.find((e) => e.id === selectedStep.value!.endpointId) ?? null)
+    ? workspace.endpointDetail(selectedStep.value.endpointId)
     : null,
 )
 
@@ -712,17 +722,21 @@ const selExtract = computed(() => selectedStep.value?.extract ?? [])
 const selAssertions = computed(() => selectedStep.value?.assertions ?? [])
 
 function onExtractRules(rules: ScenarioExtractRule[]): void {
-  if (selectedStep.value) selectedStep.value.extract = rules
+  if (!selectedStep.value) return
+  selectedStep.value.extract = rules
+  touchDraft()
 }
 
 function onAssertionRules(rules: ScenarioAssertionRule[]): void {
   // 共享组件按基类型回抛；行数据源自编辑态（含必填字段），此处按编辑态类型收窄。
-  if (selectedStep.value) selectedStep.value.assertions = rules as EditorAssertion[]
+  if (!selectedStep.value) return
+  selectedStep.value.assertions = rules as EditorAssertion[]
+  touchDraft()
 }
 
 // ---------- 接口引用：URL 模板 / 展示 ----------
 function endpointOf(step: EditorStep): Endpoint | null {
-  return step.endpointId ? (workspace.endpoints.find((e) => e.id === step.endpointId) ?? null) : null
+  return step.endpointId ? workspace.endpointDetail(step.endpointId) : null
 }
 
 function urlTemplateFor(ep: Endpoint): string {
@@ -764,7 +778,6 @@ function isWriteStep(s: EditorStep): boolean {
 
 // ---------- 变量链路 + 运行前校验（纯派生状态，见 composables/useScenarioValidation） ----------
 const {
-  varScanSteps,
   varChain,
   externalVarNames,
   issues,
@@ -805,26 +818,47 @@ function gotoIssue(issue: ValidateIssue): void {
   const field: ValidateField = issue.field === 'general' ? 'request' : issue.field
   if (detailTabs.some((x) => x.key === field)) detailTab.value = field
   varFocus.value = issue.subject ?? null
-  void nextTick(() => {
-    const el = stepsEl.value?.querySelector(`[data-step-key="${s.key}"]`)
-    el?.scrollIntoView({ block: 'nearest', behavior: 'smooth' })
-  })
+  void nextTick(() => scrollStepIntoView(s.key))
 }
 
 // ---------- 工作流连线（变量流向可视化） ----------
+// 只读取真正影响变量流向的字段：method / wait / retry / 展示名 / 步骤详情文本
+// 变化不会触发图重算；同时不再依赖全量 varScanSteps（变量面板与校验另行计算）。
 const flowSteps = computed(() =>
   toFlowSteps(
-    steps.value.map((s, i) => ({
-      index: i,
-      enabled: s.enabled,
-      name: stepTitle(s),
-      extracts: s.extract,
-      referenceTexts: varScanSteps.value[i]?.referenceTexts ?? [],
-      conditionName: s.condition?.name ?? null,
-      loopWhileName: s.loop?.while_condition?.name ?? null,
-      looping: s.loop != null,
-      parallel: s.parallel,
-    })),
+    steps.value.map((s, i) => {
+      const referenceTexts: string[] = []
+      if (s.kind === 'inline') {
+        referenceTexts.push(s.inline.url)
+        for (const kv of [...s.inline.spec.params, ...s.inline.spec.headers]) {
+          referenceTexts.push(kv.value)
+        }
+        if (s.inline.spec.body.mode === 'json' || s.inline.spec.body.mode === 'text') {
+          referenceTexts.push(s.inline.spec.body.raw)
+        }
+      } else {
+        const ep = endpointOf(s)
+        if (ep) {
+          referenceTexts.push(urlTemplateFor(ep))
+          for (const kv of [...ep.request.params, ...ep.request.headers]) referenceTexts.push(kv.value)
+          if (ep.request.body.mode === 'json' || ep.request.body.mode === 'text') {
+            referenceTexts.push(ep.request.body.raw)
+          }
+        }
+      }
+      for (const a of s.assertions) referenceTexts.push(a.expected)
+      return {
+        index: i,
+        enabled: s.enabled,
+        name: '',
+        extracts: s.extract,
+        referenceTexts,
+        conditionName: s.condition?.name ?? null,
+        loopWhileName: s.loop?.while_condition?.name ?? null,
+        looping: false,
+        parallel: s.parallel,
+      }
+    }),
   ),
 )
 const flowGraph = computed(() => computeFlowGraph(flowSteps.value, externalVarNames.value))
@@ -872,7 +906,7 @@ function lifecycleStepsPayload(phase: 'setup' | 'teardown') {
           retry: st.retry ?? null,
         }
       }
-      const ep = workspace.endpoints.find((e) => e.id === st.endpoint_id)
+      const ep = st.endpoint_id ? workspace.endpointDetail(st.endpoint_id) : null
       if (!ep) return null
       return {
         endpoint: ep,
@@ -1025,7 +1059,27 @@ const {
   emptyInline,
 })
 
+function onApplyScript(): void {
+  applyScriptToSteps()
+  touchDraft()
+}
+
 const viewMode = ref<'manual' | 'script' | 'result'>('manual')
+
+// 脚本视图的文本编辑通过 v-model:draft 写回；单独监听浅 ref，避免深遍历场景。
+watch(scriptDraft, () => touchDraft())
+
+// 引用式步骤运行时 / 变量链路需要完整 RequestSpec：仅按场景引用按需补齐详情。
+const referencedEndpointIds = computed(() =>
+  [...new Set(steps.value.map((s) => s.endpointId).filter((id): id is string => !!id))],
+)
+watch(
+  () => referencedEndpointIds.value.join('\n'),
+  (joined) => {
+    if (joined) void workspace.ensureEndpointDetails(joined.split('\n'))
+  },
+  { immediate: true },
+)
 
 watch(viewMode, (v) => {
   if (v === 'script' && !scriptDraft.value.trim()) {
@@ -1173,6 +1227,8 @@ onBeforeUnmount(() => {
   run.dispose()
   sortInstance?.destroy()
   sortInstance = null
+  stepResizeObserver?.disconnect()
+  stepResizeObserver = null
   if (elapsedTimer != null) window.clearInterval(elapsedTimer)
   window.removeEventListener('resize', syncDetailMax)
   window.removeEventListener('keydown', onGlobalKeydown)
@@ -1184,9 +1240,97 @@ onMounted(() => {
   window.addEventListener('keydown', onGlobalKeydown)
 })
 
+// ---------- 大型步骤列表虚拟化 ----------
+// 只挂载视口附近的步骤卡（卡片内含按钮 / Popconfirm 等子组件），
+// 其余行保留同宽占位，拖拽排序仍可在全量节点上完成。
+const stepsViewport = ref<HTMLElement | null>(null)
+const stepsEl = ref<HTMLElement | null>(null)
+const stepsScrollTop = ref(0)
+const stepsViewportHeight = ref(600)
+const stepHeights = ref<Record<string, number>>({})
+const STEP_HEIGHT_ESTIMATE = 76
+const STEP_OVERSCAN_PX = 600
+const stepLayout = computed(() => {
+  const list = steps.value
+  const tops = new Array<number>(list.length)
+  let total = 0
+  for (let i = 0; i < list.length; i++) {
+    tops[i] = total
+    total += stepHeights.value[list[i]!.key] ?? STEP_HEIGHT_ESTIMATE
+  }
+  return { tops, total }
+})
+const visibleStartIndex = computed(() => {
+  const { tops } = stepLayout.value
+  const top = stepsScrollTop.value - STEP_OVERSCAN_PX
+  let i = 0
+  while (i < tops.length && tops[i]! + (stepHeights.value[steps.value[i]!.key] ?? STEP_HEIGHT_ESTIMATE) < top) i++
+  return i
+})
+const visibleEndIndex = computed(() => {
+  const { tops } = stepLayout.value
+  const bottom = stepsScrollTop.value + stepsViewportHeight.value + STEP_OVERSCAN_PX
+  let i = visibleStartIndex.value
+  while (i < tops.length && tops[i]! <= bottom) i++
+  return i
+})
+const visibleStepKeys = computed(() => {
+  const keys = new Set<string>()
+  for (let i = visibleStartIndex.value; i < visibleEndIndex.value; i++) {
+    keys.add(steps.value[i]!.key)
+  }
+  return keys
+})
+function onStepsScroll(): void {
+  if (stepsViewport.value) stepsScrollTop.value = stepsViewport.value.scrollTop
+}
+let stepResizeObserver: ResizeObserver | null = null
+function observeStepRows(): void {
+  if (!stepResizeObserver || !stepsEl.value) return
+  stepResizeObserver.disconnect()
+  const viewport = stepsViewport.value
+  if (viewport) {
+    stepResizeObserver.observe(viewport)
+    stepsViewportHeight.value = viewport.clientHeight || 600
+  }
+  for (const el of stepsEl.value.querySelectorAll<HTMLElement>('[data-rendered="1"]')) {
+    stepResizeObserver.observe(el)
+  }
+}
+function onStepResize(entries: ResizeObserverEntry[]): void {
+  let changed = false
+  for (const entry of entries) {
+    const el = entry.target as HTMLElement
+    if (el === stepsViewport.value) {
+      const h = el.clientHeight || 600
+      if (Math.abs(h - stepsViewportHeight.value) > 0.5) stepsViewportHeight.value = h
+      continue
+    }
+    const key = el.dataset.stepKey
+    if (!key) continue
+    const h = entry.borderBoxSize?.[0]?.blockSize ?? el.offsetHeight
+    if (h > 0 && Math.abs((stepHeights.value[key] ?? 0) - h) > 0.5) {
+      stepHeights.value[key] = h
+      changed = true
+    }
+  }
+  if (changed) void nextTick(observeStepRows)
+}
+function scrollStepIntoView(key: string): void {
+  const viewport = stepsViewport.value
+  const idx = steps.value.findIndex((s) => s.key === key)
+  if (!viewport || idx < 0) return
+  const top = stepLayout.value.tops[idx] ?? 0
+  const height = stepHeights.value[key] ?? STEP_HEIGHT_ESTIMATE
+  if (top < viewport.scrollTop) {
+    viewport.scrollTop = Math.max(0, top - 16)
+  } else if (top + height > viewport.scrollTop + viewport.clientHeight) {
+    viewport.scrollTop = top + height - viewport.clientHeight + 16
+  }
+}
+
 // ---------- 拖拽排序（SortableJS，与旧 ScenarioEditor 同款收口） ----------
 let sortInstance: Sortable | null = null
-const stepsEl = ref<HTMLElement | null>(null)
 onMounted(() => {
   if (!stepsEl.value) return
   sortInstance = Sortable.create(stepsEl.value, {
@@ -1197,6 +1341,7 @@ onMounted(() => {
     filter: 'button, input, select, textarea',
     onEnd: () => {
       // DOM 顺序 → 数组顺序（data-step-key 稳定键）。
+      const before = steps.value.map((s) => s.key).join('\n')
       const order = Array.from(stepsEl.value?.querySelectorAll('[data-step-key]') ?? []).map(
         (el) => (el as HTMLElement).dataset.stepKey ?? '',
       )
@@ -1209,10 +1354,25 @@ onMounted(() => {
           map.delete(key)
         }
       }
-      steps.value = [...next, ...map.values()]
+      const ordered = [...next, ...map.values()]
+      if (ordered.map((s) => s.key).join('\n') !== before) {
+        steps.value = ordered
+        touchDraft()
+      }
     },
   })
 })
+
+onMounted(() => {
+  if (typeof ResizeObserver === 'undefined') return
+  stepResizeObserver = new ResizeObserver(onStepResize)
+  observeStepRows()
+})
+watch(
+  [visibleStartIndex, visibleEndIndex, () => steps.value.length, viewMode],
+  () => void nextTick(observeStepRows),
+  { flush: 'post' },
+)
 
 // ---------- 脚本视图 ----------
 
@@ -1386,10 +1546,7 @@ function locateStep(pos: number): void {
   const s = steps.value[pos]
   if (s) {
     selectStep(s)
-    void nextTick(() => {
-      const el = stepsEl.value?.querySelector(`[data-step-key="${s.key}"]`)
-      el?.scrollIntoView({ block: 'nearest', behavior: 'smooth' })
-    })
+    void nextTick(() => scrollStepIntoView(s.key))
   }
 }
 
@@ -1444,10 +1601,7 @@ watch(firstInFlightPos, (pos) => {
   const stepIdx = run.runStepIndexes.value[pos]
   const s = steps.value[stepIdx]
   if (!s) return
-  void nextTick(() => {
-    const el = stepsEl.value?.querySelector(`[data-step-key="${s.key}"]`)
-    el?.scrollIntoView({ block: 'nearest', behavior: 'smooth' })
-  })
+  void nextTick(() => scrollStepIntoView(s.key))
 })
 /** 新一轮运行开始时恢复跟随；用户滚轮滚动（运行中）暂停到本轮结束。 */
 watch(
@@ -1699,7 +1853,7 @@ const overviewUpdatedAt = computed(() =>
       :saving="saving"
       :save-error="saveError"
       :running="run.running.value"
-      @update:name="name = $event"
+      @update:name="onNameUpdate"
       @update:tab="switchView"
       @back="onNavBack"
       @save="save"
@@ -1744,13 +1898,18 @@ const overviewUpdatedAt = computed(() =>
       v-if="viewMode === 'script'"
       v-model:draft="scriptDraft"
       @regenerate="regenerateScript"
-      @apply="applyScriptToSteps"
+      @apply="onApplyScript"
       @copy="copyScript"
       @export="exportScript"
     />
 
     <!-- ===== 编排视图 ===== -->
-    <div v-else-if="viewMode === 'manual'" class="wf-main">
+    <div
+      v-else-if="viewMode === 'manual'"
+      class="wf-main"
+      @input.capture="onDraftFieldEvent"
+      @change.capture="onDraftFieldEvent"
+    >
       <!-- 左流程 / 右详情可拖分栏：详情宽度记忆到 miyo.wf-detail-width；
            左栏折叠时隐藏流程区，详情占满全宽（flow-collapsed CSS 覆盖内联宽度） -->
       <SplitPanes
@@ -1852,7 +2011,7 @@ const overviewUpdatedAt = computed(() =>
           @force-run="forceRun"
         />
 
-        <div ref="stepsEl" class="wf-steps">
+        <div ref="stepsViewport" class="wf-steps" @scroll.passive="onStepsScroll">
           <!-- 开始节点 -->
           <div class="wf-flow-node wf-node-start">
             <span class="wf-node-dot"></span>
@@ -1860,12 +2019,16 @@ const overviewUpdatedAt = computed(() =>
             <span class="wf-node-line"></span>
           </div>
 
+          <div ref="stepsEl" class="wf-steps-canvas" :style="{ height: `${stepLayout.total}px` }">
           <div
             v-for="(s, i) in steps"
             :key="s.key"
             class="wf-step-wrap"
             :data-step-key="s.key"
+            :data-rendered="visibleStepKeys.has(s.key) ? '1' : undefined"
+            :style="{ transform: `translateY(${stepLayout.tops[i] ?? 0}px)` }"
           >
+            <template v-if="visibleStepKeys.has(s.key)">
             <!-- 步骤间连线：挂上从前序步骤流转过来的变量名 -->
             <div
               v-if="edgeInto.get(i)"
@@ -1926,7 +2089,7 @@ const overviewUpdatedAt = computed(() =>
               :assert-count="s.assertions.length"
               :can-view-result="run.stepTone(i) !== null"
               @select="selectStep(s)"
-              @toggle-enabled="s.enabled = !s.enabled"
+              @toggle-enabled="toggleStepEnabled(s)"
               @duplicate="duplicateStep(s)"
               @menu="openStepMenu($event, s)"
               @remove="removeStep(s)"
@@ -1934,6 +2097,8 @@ const overviewUpdatedAt = computed(() =>
               @toggle-check="(checked: boolean) => toggleStepChecked(s.key, checked)"
               @view-result="openStepResult(i)"
             />
+            </template>
+          </div>
           </div>
 
           <!-- 结束节点（与开始节点同轴左对齐，流程阅读线连贯） -->
@@ -2019,14 +2184,21 @@ const overviewUpdatedAt = computed(() =>
             </div>
             <StepRequestEditor
               v-show="detailTab === 'request'"
+              :key="selectedStep.key"
               :kind="selectedStep.kind"
               :inline="selectedStep.kind === 'inline' ? selectedStep.inline : null"
               :endpoint="selectedEndpoint"
               :step-key="selectedStep.key"
               :overrides="selectedStep.kind === 'ref' ? ensureOverrides(selectedStep) : null"
               @goto-endpoint="gotoEndpoint(selectedStep)"
+              @edit="touchDraft"
             />
-            <WorkflowStepControl v-show="detailTab === 'control'" :step="selectedStep" />
+            <WorkflowStepControl
+              v-show="detailTab === 'control'"
+              :key="selectedStep.key"
+              :step="selectedStep"
+              @edit="touchDraft"
+            />
             <ExtractList
               v-show="detailTab === 'extract'"
               :rules="selExtract"
@@ -2047,7 +2219,11 @@ const overviewUpdatedAt = computed(() =>
 
             <!-- 生命周期 + 数据集（数据驱动）：setup/teardown JSON 编辑 +
                  数据集结构化编辑（名称 / 源类型 / 行表格），保存走既有链路 -->
-            <WorkflowLifecycleEditor v-if="detailTab === 'lifecycle'" :scenario="scenario" />
+            <WorkflowLifecycleEditor
+              v-if="detailTab === 'lifecycle'"
+              :scenario="scenario"
+              @edit="touchDraft"
+            />
           </div>
         </template>
         <!-- 未选中步骤：场景概览（结构化指标 / 变量链路速览 / 描述编辑 / 时间戳） -->
@@ -2249,8 +2425,17 @@ const overviewUpdatedAt = computed(() =>
 }
 
 /* ---- 工作流连线（步骤间的变量流向可视） ---- */
-.wf-step-wrap {
+.wf-steps-canvas {
   position: relative;
+  flex: none;
+  width: 100%;
+}
+
+.wf-step-wrap {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
   display: flex;
   flex-direction: column;
   padding-bottom: 6px;

@@ -24,6 +24,8 @@ import { useTauriEvent } from '@/composables/useTauriEvent'
 import { errorText } from '@/utils/errorText'
 import { exportRedactSensitive } from '@/utils/exportPrefs'
 import { buildScenarioExport, parseScenarioImport } from '@/utils/scenarioIO'
+import { buildScenarioFilterIndex, filterScenarioLibrary } from '@/domains/integration/utils/scenarioLibraryFilter'
+import { recordPerf } from '@/utils/perfMetrics'
 import { formatDateTime } from '@/utils/dateTime'
 import CustomSelect from '@/components/ui/CustomSelect.vue'
 import EmptyState from '@/components/ui/EmptyState.vue'
@@ -37,7 +39,6 @@ import Popconfirm from '@/components/ui/Popconfirm.vue'
 import { formatDurationShort } from '@/utils/format'
 import {
   collectSubtreeIds,
-  folderPath as folderPathOf,
   lastRunResult,
 } from '@/domains/integration/utils/folderTree'
 import type {
@@ -62,6 +63,23 @@ const view = store.libraryView
 const search = computed({
   get: () => view.search,
   set: (v: string) => (view.search = v),
+})
+/** 搜索输入本地防抖：快速键入不逐键重算整张列表；清空立即生效。 */
+const searchInput = ref(view.search)
+let searchTimer: ReturnType<typeof setTimeout> | undefined
+watch(searchInput, (value) => {
+  if (searchTimer) clearTimeout(searchTimer)
+  if (!value) {
+    search.value = ''
+    return
+  }
+  searchTimer = setTimeout(() => {
+    searchTimer = undefined
+    search.value = value
+  }, 120)
+})
+watch(search, (value) => {
+  if (value !== searchInput.value) searchInput.value = value
 })
 const categoryFilter = computed({
   get: () => view.categoryFilter,
@@ -90,16 +108,21 @@ const viewMode = computed({
 
 /** 全部分类（去重、保序）。 */
 const categories = computed(() => {
-  const set: string[] = []
+  const seen = new Set<string>()
+  const out: string[] = []
   for (const s of store.libraryItems) {
     const c = s.category.trim()
-    if (c && !set.includes(c)) set.push(c)
+    if (c && !seen.has(c)) {
+      seen.add(c)
+      out.push(c)
+    }
   }
-  return set
+  return out
 })
 const hasCategory = computed(() => store.libraryItems.some((s) => s.category.trim()))
 
-const folderIds = computed(() => new Set(store.folders.map((f) => f.id)))
+/** 场景 / 目录预计算索引：筛选时只做 O(1) 查表，不重复重建 Map。 */
+const filterIndex = computed(() => buildScenarioFilterIndex(store.folders, store.libraryItems))
 
 /** 当前目录筛选的子树（选中目录时含后代目录）。 */
 const folderScope = computed<Set<string> | null>(() => {
@@ -108,51 +131,22 @@ const folderScope = computed<Set<string> | null>(() => {
   return collectSubtreeIds(store.folders, id)
 })
 
-function inFolderScope(item: ScenarioLibraryItem): boolean {
-  const fid = item.folder_id ?? null
-  if (folderFilter.value === null) return true
-  if (folderFilter.value === '') return !fid || !folderIds.value.has(fid)
-  if (!fid || !folderIds.value.has(fid)) return false
-  return folderScope.value?.has(fid) ?? false
-}
-
 const filtered = computed(() => {
-  const q = search.value.trim().toLowerCase()
-  const list = store.libraryItems.filter((s) => {
-    if (!inFolderScope(s)) return false
-    if (favoritesOnly.value && !s.favorite) return false
-    if (categoryFilter.value === '' && s.category.trim()) return false
-    if (categoryFilter.value && s.category.trim() !== categoryFilter.value) return false
-    if (statusFilter.value !== 'all') {
-      const res = lastRunResult(s)
-      if (statusFilter.value === 'ok' && res !== 'ok') return false
-      if (statusFilter.value === 'fail' && res !== 'fail') return false
-      if (statusFilter.value === 'none' && res !== null) return false
-    }
-    if (!q) return true
-    const folderName = folderPathOf(store.folders, s.folder_id ?? null).toLowerCase()
-    return (
-      s.name.toLowerCase().includes(q) ||
-      s.description.toLowerCase().includes(q) ||
-      folderName.includes(q) ||
-      (s.tags ?? []).some((tag) => tag.toLowerCase().includes(q))
-    )
+  const start = performance.now()
+  const result = filterScenarioLibrary(store.libraryItems, filterIndex.value, {
+    query: search.value,
+    folderFilter: folderFilter.value,
+    folderScope: folderScope.value,
+    categoryFilter: categoryFilter.value,
+    statusFilter: statusFilter.value,
+    favoritesOnly: favoritesOnly.value,
+    sortBy: sortBy.value,
   })
-  if (sortBy.value === 'name') {
-    return [...list].sort((a, b) => a.name.localeCompare(b.name))
-  }
-  if (sortBy.value === 'recent') {
-    return [...list].sort((a, b) => {
-      const ta = a.last_run ? Date.parse(a.last_run.finished_at) : 0
-      const tb = b.last_run ? Date.parse(b.last_run.finished_at) : 0
-      return tb - ta
-    })
-  }
-  if (sortBy.value === 'updated') {
-    return [...list].sort((a, b) => Date.parse(b.updated_at) - Date.parse(a.updated_at))
-  }
-  // 默认：收藏置顶（后端已按 favorite/sort_order 排序，这里保持稳定序）。
-  return [...list].sort((a, b) => Number(!!b.favorite) - Number(!!a.favorite))
+  recordPerf('scenario_library.filter', performance.now() - start, {
+    count: result.length,
+    rows: store.libraryItems.length,
+  })
+  return result
 })
 
 // ---------- 多选 ----------
@@ -177,10 +171,15 @@ function toggleSelectAll(): void {
   store.selectScenarios(filtered.value.map((s) => s.id))
 }
 
-/** 过滤条件变化后清空选择（避免批量操作作用于不可见场景）。 */
+/** 过滤条件变化后清空选择（避免批量操作作用于不可见场景）并回到列表顶部。 */
 watch(
-  [folderFilter, search, statusFilter, favoritesOnly, categoryFilter],
-  () => store.clearSelection(),
+  [folderFilter, search, statusFilter, favoritesOnly, categoryFilter, sortBy],
+  () => {
+    store.clearSelection()
+    cardLimit.value = CARD_PAGE_SIZE
+    listScrollTop.value = 0
+    if (listEl.value) listEl.value.scrollTop = 0
+  },
 )
 
 // ---------- 最近执行状态 ----------
@@ -221,12 +220,52 @@ function runSummaryText(r: ScenarioRunSummary | null | undefined): string {
 }
 
 function folderNameOf(item: ScenarioLibraryItem): string {
-  return folderPathOf(store.folders, item.folder_id ?? null)
+  return filterIndex.value.folderPathById.get(item.folder_id ?? '') ?? ''
 }
 
 // ---------- AI 创建入口 ----------
 function goAiCreate(): void {
   void router.push('/ai-test')
+}
+
+// ---------- 大列表窗口化 / 卡片分页 ----------
+const LIST_VIRTUAL_THRESHOLD = 100
+const LIST_ROW_HEIGHT = 47 // 行高 42px + 行间距 5px
+const LIST_OVERSCAN = 8
+const CARD_PAGE_SIZE = 60
+const listScrollTop = ref(0)
+const listViewportHeight = ref(600)
+const listVirtualEnabled = computed(() =>
+  viewMode.value === 'list' && filtered.value.length > LIST_VIRTUAL_THRESHOLD,
+)
+const listStartIndex = computed(() => {
+  if (!listVirtualEnabled.value) return 0
+  return Math.max(0, Math.floor(listScrollTop.value / LIST_ROW_HEIGHT) - LIST_OVERSCAN)
+})
+const listEndIndex = computed(() => {
+  if (!listVirtualEnabled.value) return filtered.value.length
+  return Math.min(
+    filtered.value.length,
+    Math.ceil((listScrollTop.value + listViewportHeight.value) / LIST_ROW_HEIGHT) + LIST_OVERSCAN,
+  )
+})
+const visibleList = computed(() =>
+  listVirtualEnabled.value
+    ? filtered.value.slice(listStartIndex.value, listEndIndex.value)
+    : filtered.value,
+)
+const listTopPad = computed(() => listStartIndex.value * LIST_ROW_HEIGHT)
+const listBottomPad = computed(() =>
+  Math.max(0, (filtered.value.length - listEndIndex.value) * LIST_ROW_HEIGHT),
+)
+const cardLimit = ref(CARD_PAGE_SIZE)
+const visibleCards = computed(() => filtered.value.slice(0, cardLimit.value))
+const hiddenCardCount = computed(() => Math.max(0, filtered.value.length - visibleCards.value.length))
+function showMoreCards(): void {
+  cardLimit.value += CARD_PAGE_SIZE
+}
+function onListScroll(): void {
+  listScrollTop.value = listEl.value?.scrollTop ?? 0
 }
 
 // ---------- 滚动位置记忆 ----------
@@ -237,17 +276,28 @@ function saveScroll(): void {
 }
 /** 滚动容器随视图切换（列表 ↔ 卡片）与空库 → 有数据重建，监听随之迁移。 */
 let scrollBound: HTMLElement | null = null
+let listResizeObserver: ResizeObserver | null = null
 watch(
   listEl,
   async (el) => {
     if (scrollBound) scrollBound.removeEventListener('scroll', saveScroll)
+    listResizeObserver?.disconnect()
+    listResizeObserver = null
     scrollBound = el
     if (!el) return
     el.addEventListener('scroll', saveScroll, { passive: true })
+    listViewportHeight.value = el.clientHeight || 600
+    if (typeof ResizeObserver !== 'undefined') {
+      listResizeObserver = new ResizeObserver(() => {
+        listViewportHeight.value = el.clientHeight || 600
+      })
+      listResizeObserver.observe(el)
+    }
     const top = view.scrollTop
     if (top > 0 && view.projectIdAtScroll === store.projectId) {
       await nextTick()
       el.scrollTop = top
+      listScrollTop.value = top
     }
   },
   { flush: 'post', immediate: true },
@@ -255,6 +305,9 @@ watch(
 onBeforeUnmount(() => {
   if (scrollBound) scrollBound.removeEventListener('scroll', saveScroll)
   scrollBound = null
+  listResizeObserver?.disconnect()
+  listResizeObserver = null
+  if (searchTimer) clearTimeout(searchTimer)
 })
 
 // ---------- 执行历史面板 ----------
@@ -417,7 +470,7 @@ const folderOptions = computed(() => [
   { value: '', label: t('integration.libNoFolder') },
   ...store.folders.map((f) => ({
     value: f.id,
-    label: folderPathOf(store.folders, f.id) || f.name,
+    label: filterIndex.value.folderPathById.get(f.id) || f.name,
   })),
 ])
 
@@ -553,7 +606,7 @@ function materializeSteps(steps: ScenarioStep[] | undefined): unknown[] {
           retry: st.retry ?? null,
         }
       }
-      const ep = workspace.endpoints.find((e) => e.id === st.endpoint_id)
+      const ep = st.endpoint_id ? workspace.endpointDetail(st.endpoint_id) : null
       if (!ep) return null
       return {
         endpoint: ep,
@@ -571,9 +624,15 @@ function materializeSteps(steps: ScenarioStep[] | undefined): unknown[] {
     .filter((x): x is NonNullable<typeof x> => x !== null)
 }
 
+function scenarioEndpointIds(s: Scenario): string[] {
+  const all = [...(s.steps ?? []), ...(s.setup ?? []), ...(s.teardown ?? [])]
+  return [...new Set(all.map((st) => st.endpoint_id).filter((id): id is string => !!id))]
+}
+
 /** 运行单个场景（落运行历史；返回是否全部通过）。 */
 async function runScenarioNow(item: ScenarioLibraryItem): Promise<boolean> {
   const s = toScenario(item)
+  await workspace.ensureEndpointDetails(scenarioEndpointIds(s))
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const steps = materializeSteps(s.steps) as any[]
   if (!steps.length) {
@@ -695,6 +754,7 @@ async function runMatrix(item: ScenarioLibraryItem, mode: 'data' | 'environment'
   runningMatrixScenarioId.value = s.id
   matrixScenarioId.value = s.id
   try {
+    await workspace.ensureEndpointDetails(scenarioEndpointIds(s))
     const rows = await buildMatrixRows(s, mode)
     if (!rows.length) {
       toast.warning(
@@ -750,6 +810,7 @@ const matrixScenarioId = ref<string | null>(null)
 // ---------- 导出 / 导入 ----------
 async function onExport(item: ScenarioLibraryItem): Promise<void> {
   const s = toScenario(item)
+  await workspace.ensureEndpointDetails(scenarioEndpointIds(s))
   try {
     const dir = await openDialog({ directory: true, title: t('integration.export') })
     if (!dir || Array.isArray(dir)) return
@@ -757,7 +818,7 @@ async function onExport(item: ScenarioLibraryItem): Promise<void> {
     const path = await api.joinPath(dir, `${base}.miyo-scenario.json`)
     const { json, redactedFields } = buildScenarioExport(
       s,
-      (id) => workspace.endpoints.find((e) => e.id === id),
+      (id) => workspace.endpointDetail(id) ?? undefined,
       exportRedactSensitive.value,
     )
     await api.writeTextFile(path, json)
@@ -822,7 +883,11 @@ async function onImport(): Promise<void> {
     <!-- 右侧：工具栏 + 场景列表 -->
     <div class="lib-content">
       <div class="lib-toolbar">
-        <SearchInput v-model="search" class="lib-search" :placeholder="t('integration.libSearchPh')" />
+        <SearchInput v-model="searchInput" class="lib-search" :placeholder="t('integration.libSearchPh')" />
+        <span
+          v-if="search.trim() || statusFilter !== 'all' || favoritesOnly || categoryFilter !== null || folderFilter !== null"
+          class="lib-result-count"
+        >{{ t('integration.libResultCount', { n: filtered.length }) }}</span>
         <IconButton name="upload" :size="14" :title="t('integration.libImport')" @click="onImport" />
         <IconButton
           name="history"
@@ -978,9 +1043,19 @@ async function onImport(): Promise<void> {
       </div>
 
       <!-- 列表视图 -->
-      <div v-if="store.libraryItems.length && viewMode === 'list'" ref="listEl" class="lib-list">
+      <div
+        v-if="store.libraryItems.length && viewMode === 'list'"
+        ref="listEl"
+        class="lib-list"
+        @scroll.passive="onListScroll"
+      >
         <div
-          v-for="s in filtered"
+          v-if="listVirtualEnabled && listTopPad > 0"
+          class="lib-list-spacer"
+          :style="{ height: `${listTopPad}px` }"
+        ></div>
+        <div
+          v-for="s in visibleList"
           :key="s.id"
           class="lib-row"
           :class="{ selected: selectedIds.has(s.id) }"
@@ -1088,13 +1163,18 @@ async function onImport(): Promise<void> {
             </Popconfirm>
           </span>
         </div>
+        <div
+          v-if="listVirtualEnabled && listBottomPad > 0"
+          class="lib-list-spacer"
+          :style="{ height: `${listBottomPad}px` }"
+        ></div>
         <p v-if="!filtered.length" class="lib-no-match">{{ t('common.noResults') }}</p>
       </div>
 
       <!-- 卡片视图 -->
       <div v-else-if="store.libraryItems.length && viewMode === 'card'" ref="listEl" class="lib-cards">
         <div
-          v-for="s in filtered"
+          v-for="s in visibleCards"
           :key="s.id"
           class="lib-card"
           :class="{ selected: selectedIds.has(s.id) }"
@@ -1146,6 +1226,14 @@ async function onImport(): Promise<void> {
             </span>
           </div>
         </div>
+        <button
+          v-if="hiddenCardCount > 0"
+          type="button"
+          class="miyo-btn miyo-btn-sm lib-more"
+          @click="showMoreCards"
+        >
+          {{ t('integration.libShowMoreScenarios', { n: hiddenCardCount }) }}
+        </button>
         <p v-if="!filtered.length" class="lib-no-match">{{ t('common.noResults') }}</p>
       </div>
 
@@ -1445,6 +1533,8 @@ async function onImport(): Promise<void> {
   display: flex;
   align-items: center;
   gap: 10px;
+  height: 42px;
+  flex: none;
   padding: 8px 12px;
   border: 1px solid var(--border);
   border-radius: var(--radius-lg);
@@ -1453,6 +1543,24 @@ async function onImport(): Promise<void> {
   min-width: 0;
   content-visibility: auto;
   contain-intrinsic-size: auto 42px;
+}
+
+.lib-list-spacer {
+  flex: none;
+  pointer-events: none;
+}
+
+.lib-result-count {
+  flex: none;
+  font-size: var(--fs-2xxs);
+  color: var(--text-3);
+  white-space: nowrap;
+}
+
+.lib-more {
+  grid-column: 1 / -1;
+  justify-content: center;
+  margin-top: 4px;
 }
 
 .lib-row:hover {

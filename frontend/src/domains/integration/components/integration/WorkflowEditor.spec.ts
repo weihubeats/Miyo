@@ -249,6 +249,36 @@ describe('WorkflowEditor：第二轮 UI 层', () => {
     wrapper.unmount()
   })
 
+  it('子编辑器直接修改步骤控制项也会标记未保存', async () => {
+    const wrapper = await mountEditor()
+    await wrapper.findAll('.wf-step')[0]!.trigger('click')
+    await flushPromises()
+    const controlTab = wrapper.findAll('[role="tab"]').find((t) => t.text().includes('控制'))
+    expect(controlTab).toBeTruthy()
+    await controlTab!.trigger('click')
+    await flushPromises()
+    const addCondition = wrapper.find('.wf-control .wf-ctrl-head button')
+    expect(addCondition.exists()).toBe(true)
+    await addCondition.trigger('click')
+    await flushPromises()
+    expect(wrapper.find('.wf-save-state').classes()).toContain('dirty')
+    wrapper.unmount()
+  })
+
+  it('脚本视图编辑 draft 也会标记未保存', async () => {
+    const wrapper = await mountEditor()
+    const scriptTab = wrapper.findAll('.wf-view-tabs button').find((b) => b.text().includes('脚本'))
+    expect(scriptTab).toBeTruthy()
+    await scriptTab!.trigger('click')
+    await flushPromises()
+    const editor = wrapper.findComponent({ name: 'WorkflowScriptEditor' })
+    expect(editor.exists()).toBe(true)
+    editor.vm.$emit('update:draft', '// changed')
+    await flushPromises()
+    expect(wrapper.find('.wf-save-state').classes()).toContain('dirty')
+    wrapper.unmount()
+  })
+
   it('覆盖策略三态只在引用式步骤出现', async () => {
     const wrapper = await mountEditor()
     // 两个步骤都是内联请求 → 不出现策略选择
@@ -350,6 +380,30 @@ describe('WorkflowEditor：第二轮 UI 层', () => {
       | [{ variables?: { name: string; value: string }[] }]
       | undefined
     expect(call?.[0].variables).toEqual([{ name: 'merchantOrderNo', value: 'ORD_{{$timestampMs}}' }])
+    wrapper.unmount()
+    document.body.innerHTML = ''
+  })
+
+  it('大型场景只挂载视口附近的步骤卡，滚动后窗口随之平移', async () => {
+    const base = scenario.steps[0]!
+    scenario.steps = Array.from({ length: 200 }, (_, i) => ({
+      ...base,
+      name: `步骤 ${i}`,
+      extract: [],
+      request: { ...base.request, url: `{{base_url}}/s/${i}` },
+    }))
+    const wrapper = await mountEditor()
+    const initial = wrapper.findAll('.wf-step').length
+    expect(initial).toBeGreaterThan(0)
+    expect(initial).toBeLessThan(60)
+
+    const viewport = wrapper.find('.wf-steps').element as HTMLElement
+    viewport.scrollTop = 7600
+    await wrapper.find('.wf-steps').trigger('scroll')
+    await flushPromises()
+    expect(wrapper.findAll('.wf-step').length).toBeLessThan(60)
+    const texts = wrapper.findAll('.wf-step-name').map((n) => n.text())
+    expect(texts.some((x) => x.includes('步骤'))).toBe(true)
     wrapper.unmount()
     document.body.innerHTML = ''
   })

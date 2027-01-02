@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, toRef } from 'vue'
+import { computed, toRef, watch } from 'vue'
 import { useLocaleStore } from '@/stores/locale'
 import CustomSelect from '@/components/ui/CustomSelect.vue'
 import Icon from '@/components/ui/Icon.vue'
@@ -10,6 +10,20 @@ import { coerceExpected } from '@/domains/integration/utils/expectedValue'
 
 const props = defineProps<{ step: EditorStep }>()
 const step = toRef(props, 'step')
+const emit = defineEmits<{ (e: 'edit'): void }>()
+watch(
+  [
+    () => step.value.condition,
+    () => step.value.loop,
+    () => step.value.parallel,
+    () => step.value.waitMs,
+    () => step.value.retry,
+    () => (step.value.kind === 'inline' ? step.value.inline.spec.timeout_ms : null),
+    () => step.value.overrides?.timeout_ms,
+  ],
+  () => emit('edit'),
+  { deep: true },
+)
 const t = useLocaleStore().t
 
 function ensureOverrides(s: EditorStep): StepOverrides {

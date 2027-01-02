@@ -8,6 +8,7 @@ import { useLifecycleEditor } from '@/domains/integration/composables/useLifecyc
 import type { Scenario } from '@/types/miyoApi.d'
 
 const props = defineProps<{ scenario: Scenario | null }>()
+const emit = defineEmits<{ (e: 'edit'): void }>()
 const t = useLocaleStore().t
 const scenarioRef = computed(() => props.scenario)
 
@@ -47,12 +48,50 @@ function addRunVar(): void {
   const sc = scenarioRef.value
   if (!sc) return
   sc.variables = [...(sc.variables ?? []), { name: '', value: '' }]
+  emit('edit')
 }
 
 function removeRunVar(index: number): void {
   const sc = scenarioRef.value
   if (!sc?.variables) return
   sc.variables = sc.variables.filter((_, i) => i !== index)
+  emit('edit')
+}
+
+function onAddDataSet(): void {
+  addDataSet()
+  emit('edit')
+}
+function onRemoveDataSet(): void {
+  removeDataSet()
+  emit('edit')
+}
+function onSetDsKind(value: string | number): void {
+  setDsKind(value)
+  emit('edit')
+}
+function onAddRow(): void {
+  addRow()
+  emit('edit')
+}
+function onRemoveRow(i: number): void {
+  removeRow(i)
+  emit('edit')
+}
+function onRowRemoveKey(row: Record<string, unknown>, key: string): void {
+  rowRemoveKey(row, key)
+  emit('edit')
+}
+function onRowAddKey(row: Record<string, unknown>): void {
+  rowAddKey(row)
+  emit('edit')
+}
+function onApplyLifecycleText(): void {
+  if (applyLifecycleText()) emit('edit')
+}
+function onReloadLifecycleText(): void {
+  lifecycleText.value = lifecycleJson()
+  emit('edit')
 }
 </script>
 
@@ -94,7 +133,7 @@ function removeRunVar(index: number): void {
         >
           {{ ds.name || `#${i + 1}` }}
         </button>
-        <button type="button" class="miyo-btn miyo-btn-sm" @click="addDataSet">
+        <button type="button" class="miyo-btn miyo-btn-sm" @click="onAddDataSet">
           <Icon name="plus" :size="12" /> {{ t('integration.dsAdd') }}
         </button>
         <IconButton
@@ -102,7 +141,7 @@ function removeRunVar(index: number): void {
           name="trash"
           :size="13"
           :title="t('common.delete')"
-          @click="removeDataSet"
+          @click="onRemoveDataSet"
         />
       </div>
       <template v-if="dsCurrent">
@@ -120,7 +159,7 @@ function removeRunVar(index: number): void {
             :options="dsKindOptions"
             size="sm"
             :pop-min-width="120"
-            @update:model-value="setDsKind"
+            @update:model-value="onSetDsKind"
           />
         </div>
 
@@ -156,16 +195,16 @@ function removeRunVar(index: number): void {
                   name="trash"
                   :size="12"
                   :title="t('common.delete')"
-                  @click="rowRemoveKey(row, k)"
+                  @click="onRowRemoveKey(row, k)"
                 />
               </div>
             </div>
             <div class="flex items-center gap-1">
-              <IconButton name="plus" :size="12" :title="t('integration.dsAddKey')" @click="rowAddKey(row)" />
-              <IconButton name="trash" :size="12" :title="t('integration.dsRemoveRow')" @click="removeRow(ri)" />
+              <IconButton name="plus" :size="12" :title="t('integration.dsAddKey')" @click="onRowAddKey(row)" />
+              <IconButton name="trash" :size="12" :title="t('integration.dsRemoveRow')" @click="onRemoveRow(ri)" />
             </div>
           </div>
-          <button type="button" class="miyo-btn miyo-btn-sm" @click="addRow">
+          <button type="button" class="miyo-btn miyo-btn-sm" @click="onAddRow">
             <Icon name="plus" :size="12" /> {{ t('integration.dsAddRow') }}
           </button>
         </div>
@@ -227,10 +266,10 @@ function removeRunVar(index: number): void {
       />
       <p v-if="lifecycleError" class="wf-lifecycle-error">{{ lifecycleError }}</p>
       <div class="wf-lifecycle-actions">
-        <button type="button" class="miyo-btn miyo-btn-sm" @click="lifecycleText = lifecycleJson()">
+        <button type="button" class="miyo-btn miyo-btn-sm" @click="onReloadLifecycleText">
           {{ t('integration.lifecycleReload') }}
         </button>
-        <button type="button" class="miyo-btn miyo-btn-sm" @click="applyLifecycleText()">
+        <button type="button" class="miyo-btn miyo-btn-sm" @click="onApplyLifecycleText">
           {{ t('integration.lifecycleApply') }}
         </button>
       </div>
