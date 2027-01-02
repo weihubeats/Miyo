@@ -35,7 +35,7 @@ test.describe('第八组：视觉与交互一致性', () => {
     await expect(page.getByRole('button', { name: '新建 API 项目' }).last()).toBeVisible()
     const dark = await page.evaluate(() => {
       const root = getComputedStyle(document.documentElement)
-      const btn = document.querySelector<HTMLElement>('.miyo-btn')
+      const btn = document.querySelector<HTMLElement>('.miyo-btn:not(.miyo-btn-sm)')
       const b = btn ? getComputedStyle(btn) : null
       return {
         bg: root.getPropertyValue('--bg-app').trim(),

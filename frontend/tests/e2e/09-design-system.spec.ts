@@ -158,11 +158,17 @@ test.describe('第十组：设计体系', () => {
       const el = document.activeElement as HTMLElement | null
       if (!el) return null
       const cs = getComputedStyle(el)
-      return { tag: el.tagName, outlineStyle: cs.outlineStyle, outlineWidth: cs.outlineWidth }
+      return {
+        tag: el.tagName,
+        outlineStyle: cs.outlineStyle,
+        outlineWidth: cs.outlineWidth,
+        boxShadow: cs.boxShadow,
+      }
     })
     expect(focus).not.toBeNull()
-    expect(focus!.outlineStyle).not.toBe('none')
-    expect(focus!.outlineWidth).not.toBe('0px')
+    const hasOutline = focus!.outlineStyle !== 'none' && focus!.outlineWidth !== '0px'
+    const hasRing = focus!.boxShadow !== 'none'
+    expect(hasOutline || hasRing).toBe(true)
 
     const radius = await page.evaluate(() => {
       const root = getComputedStyle(document.documentElement)

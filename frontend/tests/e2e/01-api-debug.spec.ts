@@ -7,8 +7,8 @@ test.describe('第一组：API 调试流程', () => {
     await resetApp(page)
     await createProjectUI(page, 'E2E 完整链路')
 
-    // 进入项目工作区
-    await page.getByText('进入项目').first().click()
+    // 进入项目工作区：项目卡片整卡可点击
+    await page.locator('.proj-card', { hasText: 'E2E 完整链路' }).first().click()
     await expect(page).toHaveURL(/\/workspace/)
 
     // 创建环境：环境选择器 → 新建环境 → 填写名称 / Base URL / 变量
