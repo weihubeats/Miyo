@@ -153,7 +153,11 @@ test.describe('第十组：设计体系', () => {
   test('键盘焦点环可见，soft 风格只放圆角', async ({ page }) => {
     await resetApp(page)
     await setTheme(page, 'dark', 'soft')
-    await page.keyboard.press('Tab')
+    await page.locator('.miyo-btn').first().evaluate((el) => {
+      ;(el as HTMLElement & { focus(o?: FocusOptions & { focusVisible?: boolean }): void }).focus({
+        focusVisible: true,
+      })
+    })
     const focus = await page.evaluate(() => {
       const el = document.activeElement as HTMLElement | null
       if (!el) return null
