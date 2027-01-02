@@ -10,7 +10,7 @@
  */
 import { computed, ref } from 'vue'
 import { useWorkspaceStore } from '@/stores/workspace'
-import type { Endpoint } from '@/types/miyoApi.d'
+import type { EndpointSummary } from '@/types/miyoApi.d'
 
 const FAV_PREFIX = 'miyo.endpoint-favorites.'
 
@@ -62,11 +62,11 @@ export function useEndpointFavorites() {
   }
 
   /** 收藏分组数据：按收藏序排列、过滤已删除接口。 */
-  const favoriteEndpoints = computed<Endpoint[]>(() => {
+  const favoriteEndpoints = computed<EndpointSummary[]>(() => {
     const pid = projectId.value
     if (!pid) return []
     const ids = favoritesByProject.value[pid] ?? []
-    const out: Endpoint[] = []
+    const out: EndpointSummary[] = []
     for (const id of ids) {
       const ep = store.endpoints.find((e) => e.id === id)
       if (ep) out.push(ep)

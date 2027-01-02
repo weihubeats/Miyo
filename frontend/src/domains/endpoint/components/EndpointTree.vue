@@ -36,6 +36,7 @@ export const treeFocus = reactive({ id: null as string | null })
 
 /** 拖拽结束后抑制紧随其后的 click（避免误打开接口/文件夹）。 */
 let suppressClick = false
+let treeFirstRenderRecorded = false
 
 export function consumeSuppressClick(): boolean {
   const s = suppressClick
@@ -55,11 +56,19 @@ export function setSuppressClick(v: boolean): void {
  */
 export interface TreeChildIndex {
   foldersByParent: Map<string | null, import('@/types/miyoApi.d').Folder[]>
-  endpointsByFolder: Map<string | null, import('@/types/miyoApi.d').Endpoint[]>
+  endpointsByFolder: Map<string | null, import('@/types/miyoApi.d').EndpointSummary[]>
 }
 
 const TREE_INDEX: InjectionKey<import('vue').ComputedRef<TreeChildIndex>> =
   Symbol('endpoint-tree-index')
+
+/** 搜索命中缓存（根实例创建、递归实例共享）：同一查询下文件夹 / 接口只算一次。 */
+export interface TreeSearchCache {
+  query: string
+  folders: Map<string, boolean>
+  endpoints: Map<string, boolean>
+}
+const TREE_SEARCH_CACHE: InjectionKey<TreeSearchCache> = Symbol('endpoint-tree-search-cache')
 </script>
 
 <script setup lang="ts">
@@ -85,6 +94,7 @@ import { escapeHtml } from '@/utils/highlight'
 import { useTreeExpanded } from '@/domains/endpoint/components/endpointTreeExpanded'
 import { TREE_EDIT_STATE, useTreeOperations, type TreeEditState } from '@/domains/endpoint/composables/useTreeOperations'
 import { fuzzyScore } from '@/utils/fuzzyMatch'
+import { recordPerf } from '@/utils/perfMetrics'
 import { useEndpointFavorites } from '@/domains/endpoint/composables/useEndpointFavorites'
 import { methodTone } from '@/utils/methodTone'
 import Icon from '@/components/ui/Icon.vue'
@@ -94,7 +104,7 @@ import Menu from '@/components/ui/Menu.vue'
 import Popconfirm from '@/components/ui/Popconfirm.vue'
 import DeleteConfirmModal from '@/domains/endpoint/components/DeleteConfirmModal.vue'
 import type { MenuItem } from '@/components/ui/Menu.vue'
-import type { Endpoint, Folder } from '@/types/miyoApi.d'
+import type { EndpointSummary, Folder } from '@/types/miyoApi.d'
 import { errorText } from '@/utils/errorText'
 import { wouldCreateCycle } from '@/stores/treeOps'
 import {
@@ -124,6 +134,7 @@ const toast = useToast()
 const locale = useLocaleStore()
 const t = locale.t
 
+const perfRenderStart = performance.now()
 const { expanded, loadExpanded } = useTreeExpanded()
 // 项目切换（含首挂）加载持久化的展开集；递归实例重复调用幂等。
 watch(
@@ -170,7 +181,7 @@ function buildChildIndex(): TreeChildIndex {
     if (arr) arr.push(f)
     else foldersByParent.set(f.parent_id, [f])
   }
-  const endpointsByFolder = new Map<string | null, Endpoint[]>()
+  const endpointsByFolder = new Map<string | null, EndpointSummary[]>()
   for (const e of store.endpoints) {
     const arr = endpointsByFolder.get(e.folder_id)
     if (arr) arr.push(e)
@@ -183,6 +194,21 @@ const inheritedIndex = inject(TREE_INDEX, null)
 const childIndex = inheritedIndex ?? computed(buildChildIndex)
 if (!inheritedIndex) {
   provide(TREE_INDEX, childIndex)
+}
+const inheritedSearchCache = inject(TREE_SEARCH_CACHE, null)
+const searchCache = inheritedSearchCache ?? {
+  query: '',
+  folders: new Map<string, boolean>(),
+  endpoints: new Map<string, boolean>(),
+}
+if (!inheritedSearchCache) provide(TREE_SEARCH_CACHE, searchCache)
+const searchText = computed(() => props.search.trim())
+function syncSearchCache(): void {
+  const q = searchText.value
+  if (searchCache.query === q) return
+  searchCache.query = q
+  searchCache.folders.clear()
+  searchCache.endpoints.clear()
 }
 
 // ---------- 子树惰性挂载 ----------
@@ -204,20 +230,32 @@ function ensureMounted(id: string): boolean {
 const query = computed(() => props.search.trim().toLowerCase())
 const searchActive = computed(() => query.value.length > 0)
 
-function endpointMatches(e: Endpoint): boolean {
+function endpointMatches(e: EndpointSummary): boolean {
   if (!searchActive.value) return true
-  const q = props.search.trim()
+  syncSearchCache()
+  const cached = searchCache.endpoints.get(e.id)
+  if (cached !== undefined) return cached
+  const q = searchText.value
   const name = e.name || e.path
   // 模糊匹配（子序列 + 词首加分 + 多词过滤，utils/fuzzyMatch）；query 为连续
   // 子串时 highlightName 仍按原逻辑加 <mark>，散点命中不高亮但不漏结果。
-  return fuzzyScore(name, q) != null || fuzzyScore(e.path, q) != null
+  const hit = fuzzyScore(name, q) != null || fuzzyScore(e.path, q) != null
+  searchCache.endpoints.set(e.id, hit)
+  return hit
 }
 
 /** 文件夹（或其子孙）是否包含匹配的接口（经索引取直属子项，逐层 O(子项数)）。 */
 function folderHasMatch(folderId: string): boolean {
+  if (!searchActive.value) return true
+  syncSearchCache()
+  const cached = searchCache.folders.get(folderId)
+  if (cached !== undefined) return cached
   const idx = childIndex.value
-  if ((idx.endpointsByFolder.get(folderId) ?? []).some(endpointMatches)) return true
-  return (idx.foldersByParent.get(folderId) ?? []).some((f) => folderHasMatch(f.id))
+  const hit =
+    (idx.endpointsByFolder.get(folderId) ?? []).some(endpointMatches) ||
+    (idx.foldersByParent.get(folderId) ?? []).some((f) => folderHasMatch(f.id))
+  searchCache.folders.set(folderId, hit)
+  return hit
 }
 
 /** 命中子串包 <mark> 高亮（已转义，安全注入 v-html）。 */
@@ -247,6 +285,19 @@ const childFolders = computed(() =>
 const childEndpoints = computed(() =>
   (childIndex.value.endpointsByFolder.get(props.folderId) ?? []).filter(endpointMatches),
 )
+/** 单层首次只渲染一页接口：万级目录 / 海量搜索结果不再一次创建数万 DOM。 */
+const TREE_ENDPOINT_PAGE = 200
+const endpointLimit = ref(TREE_ENDPOINT_PAGE)
+watch(searchText, () => {
+  endpointLimit.value = TREE_ENDPOINT_PAGE
+})
+const renderedEndpoints = computed(() => childEndpoints.value.slice(0, endpointLimit.value))
+const hiddenEndpointCount = computed(() =>
+  Math.max(0, childEndpoints.value.length - renderedEndpoints.value.length),
+)
+function showMoreEndpoints(): void {
+  endpointLimit.value += TREE_ENDPOINT_PAGE
+}
 
 // ---------- 收藏分组（仅根实例、非搜索态渲染） ----------
 // 注：不再提供「最近访问」独立分组——同一接口会在分组与正式目录出现两份、
@@ -276,7 +327,7 @@ function toggleFavSection(): void {
 }
 
 /** 分组行点击（无多选语义）：清空选择并打开接口。 */
-function openSectionEndpoint(e: Endpoint): void {
+function openSectionEndpoint(e: EndpointSummary): void {
   clearTreeSelection()
   store.openEndpoint(e)
 }
@@ -505,7 +556,18 @@ async function applyListOrder(ordered: string[]): Promise<void> {
 }
 
 onMounted(() => {
-  void nextTick(initSortables)
+  void nextTick(() => {
+    initSortables()
+    if (props.folderId === null && !treeFirstRenderRecorded) {
+      treeFirstRenderRecorded = true
+      requestAnimationFrame(() => {
+        recordPerf('endpoint_tree.first_render', performance.now() - perfRenderStart, {
+          count: 1,
+          rows: store.endpoints.length,
+        })
+      })
+    }
+  })
 })
 watch(searchActive, (on) => {
   folderSortable?.option('disabled', on)
@@ -591,7 +653,7 @@ function openFolderMenu(event: MouseEvent, f: Folder): void {
   ], 'left')
 }
 
-function openEndpointMenu(event: MouseEvent, e: Endpoint): void {
+function openEndpointMenu(event: MouseEvent, e: EndpointSummary): void {
   menuTarget.value = { kind: 'endpoint', id: e.id }
   const fav = isFavorite(e.id)
   menu.value?.openAt(event.currentTarget as HTMLElement, [
@@ -637,7 +699,7 @@ function onMenuSelect(item: MenuItem): void {
 
 // ---------- 多选（Ctrl/⌘ 点选、Shift 同层连选） ----------
 /** 接口行点击：修饰键走多选，否则清空选择并打开。 */
-function onEndpointClick(e: Endpoint, index: number, event: MouseEvent): void {
+function onEndpointClick(e: EndpointSummary, index: number, event: MouseEvent): void {
   if (event.metaKey || event.ctrlKey) {
     if (treeSelection.endpoints.has(e.id)) treeSelection.endpoints.delete(e.id)
     else treeSelection.endpoints.add(e.id)
@@ -674,7 +736,7 @@ function interactiveTarget(event: MouseEvent): boolean {
   return !!(event.target as HTMLElement).closest?.('input,button,textarea,select,a')
 }
 
-function onEndpointRowClick(e: Endpoint, index: number, event: MouseEvent): void {
+function onEndpointRowClick(e: EndpointSummary, index: number, event: MouseEvent): void {
   if (interactiveTarget(event)) return
   onEndpointClick(e, index, event)
 }
@@ -1087,7 +1149,7 @@ function onBatchMenuSelect(item: MenuItem): void {
       }"
       :data-dnd-list="folderId ?? ''"
     >
-      <template v-for="(e, i) in childEndpoints" :key="e.id">
+      <template v-for="(e, i) in renderedEndpoints" :key="e.id">
       <div
         class="tree-row"
         :class="{
@@ -1138,6 +1200,14 @@ function onBatchMenuSelect(item: MenuItem): void {
       </div>
       </template>
     </div>
+    <button
+      v-if="hiddenEndpointCount > 0"
+      class="miyo-btn miyo-btn-sm tree-more"
+      type="button"
+      @click="showMoreEndpoints"
+    >
+      {{ t('tree.showMoreEndpoints', { n: hiddenEndpointCount }) }}
+    </button>
 
     <EmptyState
       v-if="folderId === null && searchActive && !childFolders.length && !childEndpoints.length"
@@ -1187,6 +1257,12 @@ function onBatchMenuSelect(item: MenuItem): void {
   gap: 0;
 }
 
+.tree-more {
+  width: 100%;
+  margin-top: 4px;
+  justify-content: center;
+}
+
 .tree-row {
   position: relative;
   display: flex;
@@ -1196,6 +1272,9 @@ function onBatchMenuSelect(item: MenuItem): void {
   padding: 3px 8px;
   border-radius: var(--radius-md);
   cursor: default;
+  /* 万级搜索结果：视口外行跳过布局 / 绘制，保留完整 DOM 供拖拽与键盘导航。 */
+  content-visibility: auto;
+  contain-intrinsic-size: auto 30px;
   transition:
     background var(--dur) var(--ease),
     box-shadow var(--dur) var(--ease);

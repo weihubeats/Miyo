@@ -410,4 +410,49 @@ describe('QuickSearch 命令面板', () => {
     expect(document.body.querySelector('.qs-backdrop')).toBeNull()
     wrapper.unmount()
   })
+
+  it('场景缓存随 libraryRevision 立即失效：改名 / 删除后重新搜索', async () => {
+    let list = [makeScenario({ id: 'sc-1', name: '旧场景名' })]
+    scenarioState.impl = async () => list
+    const integration = useIntegrationStore()
+    const wrapper = mountPanel()
+    await nextTick()
+
+    await setQuery('场景')
+    await advance(200)
+    expect(bodyText()).toContain('旧场景名')
+
+    list = [makeScenario({ id: 'sc-1', name: '新场景名' })]
+    integration.invalidateLibraryCache()
+    await flushAsync()
+    expect(bodyText()).toContain('新场景名')
+    expect(bodyText()).not.toContain('旧场景名')
+
+    list = []
+    integration.invalidateLibraryCache()
+    await flushAsync()
+    expect(bodyText()).not.toContain('新场景名')
+    expect(bodyText()).toContain('无匹配结果')
+    wrapper.unmount()
+  })
+
+  it('项目切换后的场景搜索只展示新项目结果', async () => {
+    scenarioState.impl = async (pid: string) => [
+      makeScenario({ id: 'sc-' + pid, project_id: pid, name: pid === 'p-1' ? '项目一场景' : '项目二场景' }),
+    ]
+    const wrapper = mountPanel()
+    await nextTick()
+    await setQuery('场景')
+    await advance(200)
+    expect(bodyText()).toContain('项目一场景')
+
+    const store = useWorkspaceStore()
+    store.project = { ...store.project!, id: 'p-2', name: '项目 B' }
+    await nextTick()
+    await advance(200)
+    expect(bodyText()).toContain('项目二场景')
+    expect(bodyText()).not.toContain('项目一场景')
+    wrapper.unmount()
+  })
 })
+

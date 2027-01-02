@@ -20,10 +20,11 @@ import { useRouter } from 'vue-router'
 import { useThemeStore } from '@/stores/theme'
 import { usePluginManager } from '@/plugins/manager'
 import { fuzzyScore } from '@/utils/fuzzyMatch'
+import { recordPerf } from '@/utils/perfMetrics'
 import { methodTextTone } from '@/utils/methodTone'
 import Icon from '@/components/ui/Icon.vue'
 import type { IconName } from '@/components/ui/Icon.vue'
-import type { Endpoint, RequestHistory, Scenario, TestCase } from '@/types/miyoApi.d'
+import type { EndpointSummary, RequestHistory, Scenario, TestCase } from '@/types/miyoApi.d'
 
 const props = defineProps<{ open: boolean }>()
 const emit = defineEmits<{
@@ -45,6 +46,7 @@ const activeIdx = ref(0)
 const DEBOUNCE_MS = 200
 const HISTORY_SCAN_LIMIT = 200
 const MAX_RESULTS = 60
+const SCENARIO_CACHE_TTL_MS = 30_000
 
 interface Item {
   key: string
@@ -84,7 +86,7 @@ function runItem(item: Item): void {
 
 // ---------- 数据源 ----------
 
-function endpointItem(ep: Endpoint, score: number, group: Item['group']): Item {
+function endpointItem(ep: EndpointSummary, score: number, group: Item['group']): Item {
   return {
     key: `ep:${ep.id}`,
     group,
@@ -113,7 +115,8 @@ const recents = computed<Item[]>(() => {
 const matchedEndpoints = computed<Item[]>(() => {
   const q = query.value.trim()
   if (!q) return []
-  return store.endpoints
+  const start = performance.now()
+  const result = store.endpoints
     .map((ep): Item | null => {
       const s = fuzzyScore(`${ep.name} ${ep.method} ${ep.path}`, q)
       if (s == null) return null
@@ -123,16 +126,22 @@ const matchedEndpoints = computed<Item[]>(() => {
     .filter((v): v is Item => v !== null)
     .sort((a, b) => b.score - a.score)
     .slice(0, 10)
+  recordPerf('quicksearch.response', performance.now() - start, {
+    count: result.length,
+    rows: store.endpoints.length,
+  })
+  return result
 })
 
 const integration = useIntegrationStore()
 const quickApi = useMiyoApi()
 const router = useRouter()
 
-// ---------- 场景搜索（防抖 + 序号 + 项目隔离 + 缓存） ----------
+// ---------- 场景搜索（防抖 + 序号 + 项目隔离 + 版本失效缓存） ----------
 const scenarioHits = ref<Item[]>([])
 const searchError = ref<string | null>(null)
-const scenarioCache = new Map<string, Scenario[]>()
+const scenarioLoading = ref(false)
+const scenarioCache = new Map<string, { items: Scenario[]; at: number }>()
 let scenarioTimer: ReturnType<typeof setTimeout> | undefined
 let scenarioReqSeq = 0
 
@@ -164,22 +173,27 @@ function buildScenarioItems(list: Scenario[], kw: string, pid: string): Item[] {
 
 async function searchScenarios(kw: string, pid: string, seq: number): Promise<void> {
   const cached = scenarioCache.get(pid)
-  if (cached) {
+  if (cached && Date.now() - cached.at < SCENARIO_CACHE_TTL_MS) {
     if (seq === scenarioReqSeq && store.project?.id === pid) {
-      scenarioHits.value = buildScenarioItems(cached, kw, pid)
+      scenarioHits.value = buildScenarioItems(cached.items, kw, pid)
+      scenarioLoading.value = false
     }
     return
   }
+  if (cached) scenarioCache.delete(pid)
+  scenarioLoading.value = true
   try {
     const list = (await quickApi.listScenarios(pid)) ?? []
     // 旧请求（查询已变 / 项目已切）既不能覆盖结果，也不能污染项目缓存。
     if (seq !== scenarioReqSeq || store.project?.id !== pid) return
-    scenarioCache.set(pid, list)
+    scenarioCache.set(pid, { items: list, at: Date.now() })
     scenarioHits.value = buildScenarioItems(list, kw, pid)
   } catch {
     if (seq !== scenarioReqSeq || store.project?.id !== pid) return
     scenarioHits.value = []
     searchError.value = t('quicksearch.loadFailed')
+  } finally {
+    if (seq === scenarioReqSeq) scenarioLoading.value = false
   }
 }
 
@@ -206,6 +220,20 @@ watch(
 )
 
 const matchedScenarios = computed<Item[]>(() => scenarioHits.value)
+
+// 新建 / 删除 / 改名 / 移动 / 导入 / 批量操作都会推进 integration.libraryRevision：
+// 立刻清空项目缓存，若面板仍在搜索同一关键词则重新拉取，避免长期展示旧场景。
+watch(
+  () => integration.libraryRevision,
+  () => {
+    scenarioCache.clear()
+    const kw = query.value.trim()
+    const pid = store.project?.id
+    if (!kw || !pid) return
+    scenarioReqSeq += 1
+    void searchScenarios(kw, pid, scenarioReqSeq)
+  },
+)
 
 const matchedEnvs = computed<Item[]>(() => {
   const q = query.value.trim()
@@ -476,6 +504,7 @@ onBeforeUnmount(() => {
           />
         </div>
         <div v-if="searchError" class="qs-error">{{ searchError }}</div>
+        <div v-else-if="scenarioLoading" class="qs-loading">{{ t('quicksearch.loading') }}</div>
         <div ref="listEl" class="qs-list" role="listbox">
           <template v-for="(item, idx) in results" :key="item.key">
             <div v-if="isGroupStart(idx)" class="qs-group">{{ GROUP_LABELS[item.group] }}</div>
@@ -650,6 +679,13 @@ onBeforeUnmount(() => {
   border-bottom: 1px solid var(--border);
   font-size: var(--fs-xs);
   color: var(--danger);
+}
+
+.qs-loading {
+  padding: 8px 14px;
+  border-bottom: 1px solid var(--border);
+  font-size: var(--fs-xs);
+  color: var(--text-3);
 }
 
 .qs-foot {

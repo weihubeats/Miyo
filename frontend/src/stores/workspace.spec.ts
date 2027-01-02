@@ -53,6 +53,8 @@ const backend = vi.hoisted(() => {
   const execCalls: { url: string; spec: unknown }[] = []
   /** cancelRequest 收到的 request_id（超时用例断言前端确实取消了在途请求）。 */
   const cancelCalls: string[] = []
+  const getEndpointCalls: string[] = []
+  let summaryMode = false
   /** 注入 executeRequest 行为（超时用例让其悬挂直到 cancel）。 */
   let executeImpl: ((args: { url: string; spec: unknown }) => Promise<unknown>) | null = null
   /** 注入 cancelRequest 行为（通常用来 reject 在途的 executeRequest）。 */
@@ -72,6 +74,11 @@ const backend = vi.hoisted(() => {
     historyCalls,
     execCalls,
     cancelCalls,
+    getEndpointCalls,
+    setSummaryMode: (on: boolean) => {
+      summaryMode = on
+    },
+    summaryMode: () => summaryMode,
     setExecuteImpl: (fn: ((args: { url: string; spec: unknown }) => Promise<unknown>) | null) => {
       executeImpl = fn
     },
@@ -108,6 +115,29 @@ vi.mock('@/composables/useMiyoApi.ts', () => ({
     }),
     listFolders: vi.fn().mockResolvedValue([]),
     listEndpoints: vi.fn().mockImplementation(async (pid: string) => backend.endpointsByProject.get(pid) ?? []),
+    listEndpointSummaries: vi.fn().mockImplementation(async (pid: string) => {
+      const list = backend.endpointsByProject.get(pid) ?? []
+      if (!backend.summaryMode()) return list
+      return list.map((e) => ({
+        id: e.id,
+        project_id: e.project_id,
+        folder_id: e.folder_id,
+        name: e.name,
+        method: e.method,
+        path: e.path,
+        description: e.description,
+        status: e.status,
+        sort_order: e.sort_order,
+      }))
+    }),
+    getEndpoint: vi.fn().mockImplementation(async (id: string) => {
+      backend.getEndpointCalls.push(id)
+      for (const list of backend.endpointsByProject.values()) {
+        const hit = list.find((e) => e.id === id)
+        if (hit) return hit
+      }
+      return null
+    }),
     listEnvironments: vi.fn().mockImplementation(async () => []),
     getActiveEnvironment: vi.fn().mockResolvedValue(null),
     setActiveEnvironment: vi.fn().mockResolvedValue(undefined),
@@ -209,6 +239,8 @@ describe('workspace store 多项目快照切换', () => {
     backend.projects.length = 0
     backend.endpointsByProject.clear()
     backend.envsByProject.clear()
+    backend.getEndpointCalls.length = 0
+    backend.setSummaryMode(false)
     backend.setActive(null)
     const a = makeProject('p-a', '项目A')
     const b = makeProject('p-b', '项目B')
@@ -1011,6 +1043,8 @@ describe('「新建」伪页签：+ 每次新开、选择不消耗、快照过�
     backend.projects.length = 0
     backend.endpointsByProject.clear()
     backend.envsByProject.clear()
+    backend.getEndpointCalls.length = 0
+    backend.setSummaryMode(false)
     backend.setActive(null)
     const a = makeProject('p-a', '项目A')
     const b = makeProject('p-b', '项目B')
@@ -1428,5 +1462,39 @@ describe('workspace store 页签固定与最近关闭', () => {
     expect(store.openTabs).toEqual(['ep-3', 'ep-1', 'ep-2'])
     expect(store.pinnedTabs).toEqual(['ep-3'])
     expect(store.isTabPinned('ep-3')).toBe(true)
+  })
+
+  it('摘要列表按需取详情：已加载详情不重复请求，切项目恢复缓存', async () => {
+    backend.setSummaryMode(true)
+    const store = useWorkspaceStore()
+    backend.setActive('p-a')
+    await store.init()
+    const summary = store.endpoints[0]!
+    expect('request' in summary).toBe(false)
+
+    store.openEndpoint(summary)
+    await vi.waitFor(() => expect(store.openTabs).toContain('ep-1'))
+    expect(backend.getEndpointCalls).toEqual(['ep-1'])
+    expect(store.draftOf('ep-1')?.request.body.mode).toBe('none')
+
+    store.closeTab('ep-1')
+    store.openEndpoint(store.endpoints[0]!)
+    await nextTick()
+    expect(store.openTabs).toContain('ep-1')
+    expect(backend.getEndpointCalls).toEqual(['ep-1'])
+
+    backend.projects.push(makeProject('p-b', '项目B'))
+    backend.endpointsByProject.set('p-b', [makeEndpoint('ep-b2', 'p-b', 'orders')])
+    backend.envsByProject.set('p-b', [])
+    await store.switchProject('p-b')
+    expect(store.openTabs).toHaveLength(0)
+    store.openEndpoint(store.endpoints[0]!)
+    await vi.waitFor(() => expect(store.openTabs).toContain('ep-b2'))
+    expect(backend.getEndpointCalls).toEqual(['ep-1', 'ep-b2'])
+
+    await store.switchProject('p-a')
+    expect(store.draftOf('ep-1')).toBeTruthy()
+    expect(store.endpointDetail('ep-1')?.request.body.mode).toBe('none')
+    backend.setSummaryMode(false)
   })
 })

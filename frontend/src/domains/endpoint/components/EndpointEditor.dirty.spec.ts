@@ -253,7 +253,7 @@ describe('EndpointEditor：打开接口不误报脏', () => {
 
     const draft = store.draftOf(ep.id)!
     // 保存后草稿与保存态一字不差（旧实现会多出 active_tab）
-    expect(JSON.stringify(draft)).toBe(JSON.stringify(store.endpoints[0]))
+    expect(JSON.stringify(draft)).toBe(JSON.stringify(store.endpointDetail(ep.id)))
     expect(store.isDirty(ep.id)).toBe(false)
     wrapper.unmount()
   })
