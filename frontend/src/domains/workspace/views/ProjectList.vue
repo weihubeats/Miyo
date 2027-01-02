@@ -2,10 +2,9 @@
 /**
  * ProjectList：仪表板视图（Dashboard）。
  *
- * - 顶部栏：Miyo 品牌 + 多项目标签 + 设置（ProjectTabs）；
- * - 左侧导航：DashboardNav（仪表板 / 实时调试）；
- * - 摘要区：欢迎卡（4 项真实统计，可点击跳转）+ 最近活动（真实请求历史）+
- *   快速开始（快速请求 / 新建项目 / 导入项目 / 实时调试）；
+ * - 顶部栏：Miyo 品牌 + 全局工作台导航 + 更新/设置 + 窗口控制；
+ * - 标题区：Projects + 项目/团队摘要 + APIs/Scenarios/Requests 紧凑统计 + 快速请求/新建项目；
+ * - 最近活动：仅加载中/失败/有数据时出现，默认折叠为摘要；
  * - 工具栏：名称过滤 + 分组筛选 + 排序（手动/名称/更新时间/API 数）+
  *   网格/列表切换 + 结果统计 + 清空筛选 + 团队管理 + 新建项目；
  * - 项目分组：可折叠（localStorage 持久化），网格支持组内拖拽（仅手动排序）；
@@ -36,7 +35,6 @@ import EmptyState from '@/components/ui/EmptyState.vue'
 import SettingsDialog from '@/domains/workspace/components/SettingsDialog.vue'
 import HeaderUpdateTag from '@/domains/workspace/components/HeaderUpdateTag.vue'
 import DashboardNav from '@/domains/workspace/components/projectlist/projectlist/DashboardNav.vue'
-import ProjectTabs from '@/domains/workspace/components/ProjectTabs.vue'
 import WindowControls from '@/domains/workspace/components/WindowControls.vue'
 import ImportDialog from '@/domains/endpoint/components/ImportDialog.vue'
 import ProjectCard from '@/domains/workspace/components/projectlist/projectlist/ProjectCard.vue'
@@ -91,8 +89,6 @@ const stats = ref<AggregatedProjectStats>(dashboard.stats ?? emptyProjectStats()
 /** 模板与排序用的计数视图（场景 / 请求数由总览 computed 直接读 stats）。 */
 const counts = computed(() => stats.value.counts)
 const scenarioCounts = computed(() => stats.value.scenarioCounts)
-const okCounts = computed(() => stats.value.okCounts)
-const failCounts = computed(() => stats.value.failCounts)
 
 /**
  * 运行质量聚合（项目卡质量行 / 失败红点）：真实落库数据，未运行显示
@@ -147,15 +143,6 @@ function statText(n: number, fromStats = true): string {
   return String(n)
 }
 
-/** 按时段问候（Hero 欢迎语，整句键）。 */
-const greeting = computed(() => {
-  const h = new Date().getHours()
-  if (h < 5) return t('projectlist.greetLateNight')
-  if (h < 11) return t('projectlist.greetMorning')
-  if (h < 14) return t('projectlist.greetNoon')
-  if (h < 18) return t('projectlist.greetAfternoon')
-  return t('projectlist.greetEvening')
-})
 
 // ---------- 最近活动（真实请求历史，list_recent_activities 单条 IPC） ----------
 const activities = ref<RecentActivity[]>([])
@@ -256,7 +243,7 @@ function persistPref(key: string, value: string): void {
   }
 }
 
-const viewMode = ref<ViewMode>(loadEnum<ViewMode>(VIEW_KEY, ['grid', 'list'], 'grid'))
+const viewMode = ref<ViewMode>(loadEnum<ViewMode>(VIEW_KEY, ['grid', 'list'], 'list'))
 watch(viewMode, (v) => persistPref(VIEW_KEY, v))
 
 /** 排序维度：manual = 数据库顺序（即拖拽持久化顺序）。 */
@@ -330,9 +317,6 @@ const teamFilterOptions = computed<SelectOption[]>(() => [
   ...(teams.value ?? []).map((team) => ({ value: team.id, label: team.name })),
 ])
 
-/** 单团队视角：选中了具体团队（Header 计数文案随视角切换）。 */
-const isSingleTeamView = computed(() => teamFilter.value !== TEAM_ALL)
-
 interface TeamGroup {
   team: Team
   projects: Project[]
@@ -378,6 +362,34 @@ const grouped = computed<TeamGroup[]>(() => {
  */
 const searchActive = computed(() => search.value.trim() !== '')
 
+/** 左侧边栏团队列表：按全量项目统计，不受当前筛选影响。 */
+interface SidebarTeam {
+  id: string
+  name: string
+  count: number
+}
+const sidebarTeams = computed<SidebarTeam[]>(() => {
+  const map = new Map<string, SidebarTeam>()
+  for (const team of teams.value ?? []) map.set(team.id, { id: team.id, name: team.name, count: 0 })
+  for (const project of projects.value ?? []) {
+    const id = project.team_id ?? DEFAULT_TEAM_ID
+    if (!map.has(id)) {
+      const name = id === DEFAULT_TEAM_ID ? t('projectlist.defaultTeam') : id
+      map.set(id, { id, name, count: 0 })
+    }
+    map.get(id)!.count++
+  }
+  return [...map.values()]
+})
+function teamTone(teamId: string): string {
+  const i = (teams.value ?? []).findIndex((team) => team.id === teamId)
+  return `tone-${(i < 0 ? 0 : i) % 4}`
+}
+
+/** 卡片上的最近接口（stats.latest 单源）。 */
+const latestEndpoints = computed(() => stats.value.latest)
+
+
 function isGroupCollapsed(teamId: string): boolean {
   if (!isCollapsed(teamId)) return false
   if (!searchActive.value) return true
@@ -412,7 +424,8 @@ const resultSummary = computed(() => {
   if (!hasActiveFilters.value) {
     return t('projectlist.totalCount', { n: totalProjects.value, groups: grouped.value.length })
   }
-  return t('projectlist.shownCount', { shown: filtered.value.length, total: totalProjects.value })
+  const shown = grouped.value.reduce((n, g) => n + g.projects.length, 0)
+  return t('projectlist.shownCount', { shown, total: totalProjects.value })
 })
 
 // ---------- 拖拽排序 ----------
@@ -540,8 +553,20 @@ onBeforeUnmount(() => {
   endDragCursor()
 })
 
+/** 当前激活项目 id：进首页时从持久化状态回填，供列表/卡片选中态使用。 */
+const activeProjectId = ref<string | null>(api.activeProject.value?.id ?? null)
+
+async function loadActiveProject(): Promise<void> {
+  if (typeof api.getActiveProject !== 'function') return
+  try {
+    activeProjectId.value = (await api.getActiveProject())?.id ?? null
+  } catch {
+    // 读取失败保留当前高亮，不阻塞项目浏览
+  }
+}
+
 function isActive(p: Project): boolean {
-  return api.activeProject.value?.id === p.id
+  return activeProjectId.value === p.id
 }
 
 // ---------- 数据 ----------
@@ -579,6 +604,7 @@ async function load(): Promise<void> {
   loadError.value = null
   try {
     projects.value = await api.getProjects()
+    void loadActiveProject()
     // 项目列表重载后统计同样重取（旧计数可能属于已删项目）
     // 团队加载失败不阻塞首页（分组退化为默认团队兜底组）
     api
@@ -612,6 +638,7 @@ async function refreshSilently(): Promise<void> {
   try {
     const list = await api.getProjects()
     if (Array.isArray(list)) projects.value = list
+    void loadActiveProject()
     api
       .listTeams()
       .then((l) => (teams.value = l))
@@ -762,24 +789,13 @@ function onRestored(projectId: string): void {
   })
 }
 
-// ---------- 拖拽导入（Dropzone） ----------
-// Tauri 拦截了 HTML5 drop 事件（dragDropEnabled），文件拖放只提供物理坐标 +
-// 路径：监听 webview 拖拽事件，命中 Dropzone 区域时读取文件内容走导入弹窗。
-const dropEl = ref<HTMLElement | null>(null)
+// ---------- 文件拖拽导入（仅拖入时显示覆盖层） ----------
+// Tauri 拦截了 HTML5 drop 事件（dragDropEnabled），文件拖放只提供物理坐标 + 路径：
+// 监听 webview 拖拽事件，文件进入窗口即显示覆盖层，放开后再读取文件内容走导入弹窗。
 const dropActive = ref(false)
-/** 已放手并在读取文件：Dropzone 显示「正在导入」而不是闪回普通态。 */
+/** 已放手并在读取文件：覆盖层显示「正在读取」而不是闪回普通态。 */
 const dropBusy = ref(false)
 let unlistenDrop: UnlistenFn | null = null
-
-function inDropZone(px: number, py: number): boolean {
-  const rect = dropEl.value?.getBoundingClientRect()
-  if (!rect) return false
-  // 事件坐标是物理像素，rect 是 CSS 像素
-  const dpr = window.devicePixelRatio || 1
-  const x = px / dpr
-  const y = py / dpr
-  return x >= rect.left && x <= rect.right && y >= rect.top && y <= rect.bottom
-}
 
 async function importDroppedFile(path?: string): Promise<void> {
   if (!path) {
@@ -803,17 +819,16 @@ onMounted(async () => {
     unlistenDrop = await getCurrentWebview().onDragDropEvent((event) => {
       const payload = event.payload
       if (payload.type === 'enter' || payload.type === 'over') {
-        dropActive.value = inDropZone(payload.position.x, payload.position.y)
+        dropActive.value = true
       } else if (payload.type === 'drop') {
-        const inside = inDropZone(payload.position.x, payload.position.y)
         dropActive.value = false
-        if (inside) void importDroppedFile(payload.paths[0])
+        void importDroppedFile(payload.paths[0])
       } else {
         dropActive.value = false
       }
     })
   } catch {
-    // 拖拽事件不可用（如纯浏览器 dev）时静默降级为仅点击导入
+    // 拖拽事件不可用（如纯浏览器 dev）时静默降级为工具栏导入入口
   }
 })
 
@@ -882,7 +897,8 @@ async function onDeleted(id: string): Promise<void> {
   dropStat(id)
   // 活动里指向已删项目的行同步移除，避免留下点进去「项目已不存在」的死行
   activities.value = activities.value.filter((a) => a.project_id !== id)
-  if (api.activeProject.value?.id === id) {
+  if (activeProjectId.value === id) {
+    activeProjectId.value = null
     await api.setActiveProject(null).catch(() => undefined)
   }
 }
@@ -902,10 +918,18 @@ useWindowDrag(topBarEl)
           <img :src="logo" alt="" width="18" height="18" />
         </span>
         <span class="top-title">Miyo</span>
-        <span class="top-tag">{{ t('app.tagline') }}</span>
       </button>
-      <ProjectTabs class="top-tabs" @new-project="showCreate = true" />
+      <DashboardNav class="dash-nav-inline" />
       <div class="top-right">
+        <button
+          class="top-quick miyo-btn miyo-btn-sm"
+          type="button"
+          :title="t('projectlist.scratchHint')"
+          :aria-label="t('projectlist.quickRequest')"
+          @click="showScratch = true"
+        >
+          <Icon name="send" :size="13" /> <span class="top-quick-label">{{ t('projectlist.quickRequest') }}</span>
+        </button>
         <HeaderUpdateTag />
         <span class="miyo-update-wrap">
           <IconButton
@@ -919,11 +943,66 @@ useWindowDrag(topBarEl)
       <WindowControls />
     </header>
 
-    <div class="dash-subnav">
-      <DashboardNav />
-    </div>
-
     <div class="dash-body">
+      <aside class="hub-sidebar" :aria-label="t('projectlist.workspaceSection')">
+        <div class="hub-sidebar-scroll">
+          <p class="hub-sidebar-label">{{ t('projectlist.workspaceSection') }}</p>
+          <button
+            class="hub-nav-item"
+            :class="{ active: teamFilter === TEAM_ALL }"
+            type="button"
+            @click="teamFilter = TEAM_ALL"
+          >
+            <Icon name="folder" :size="14" />
+            <span class="hub-nav-name">{{ t('projectlist.allProjects') }}</span>
+            <span class="hub-nav-count num">{{ totalProjects }}</span>
+          </button>
+          <p class="hub-sidebar-label hub-sidebar-label--teams">{{ t('projectlist.teamsSection') }}</p>
+          <button
+            v-for="team in sidebarTeams"
+            :key="team.id"
+            class="hub-nav-item"
+            :class="{ active: teamFilter === team.id }"
+            type="button"
+            @click="teamFilter = team.id"
+          >
+            <span class="team-dot" :class="teamTone(team.id)" aria-hidden="true"></span>
+            <span class="hub-nav-name">{{ team.name }}</span>
+            <span class="hub-nav-count num">{{ team.count }}</span>
+          </button>
+          <button class="hub-team-manage" type="button" @click="showTeamMgr = true">
+            <Icon name="users" :size="14" /> {{ t('team.manage') }}
+          </button>
+        </div>
+        <div class="hub-asset-card">
+          <p class="hub-asset-title">{{ t('projectlist.assetsOverview') }}</p>
+          <div class="dash-stats hub-asset-stats">
+            <span class="dash-stat" :title="t('projectlist.statApisHint')">
+              <b class="num">{{ statText(totalApis) }}</b>
+              <span>{{ t('projectlist.statApisShort') }}</span>
+            </span>
+            <span class="dash-stat" :title="t('projectlist.statScenariosHint')">
+              <b class="num">{{ statText(totalScenarios) }}</b>
+              <span>{{ t('projectlist.statScenariosShort') }}</span>
+            </span>
+            <span
+              class="dash-stat"
+              :title="t('projectlist.statRequestsHint', { ok: requestBreakdown.ok, fail: requestBreakdown.fail })"
+            >
+              <b class="num">{{ statText(totalRequests) }}</b>
+              <span>{{ t('projectlist.statRequestsShort') }}</span>
+            </span>
+            <button
+              v-if="statsError"
+              class="stats-retry miyo-btn miyo-btn-sm miyo-btn-danger"
+              type="button"
+              @click="loadCounts"
+            >
+              <Icon name="refresh" :size="11" /> {{ t('projectlist.statsRetry') }}
+            </button>
+          </div>
+        </div>
+      </aside>
       <main class="dash-main">
         <div v-if="loadError" class="miyo-inline-error" role="alert">
           <span class="miyo-inline-error-text">{{ t('workspace.loadFail', { v: loadError }) }}</span>
@@ -935,54 +1014,34 @@ useWindowDrag(topBarEl)
         <template v-else>
           <section class="dash-head">
             <div class="dash-head-copy">
-              <div class="dash-title-row">
-                <h1 class="dash-title">{{ t('projectlist.heading') }}</h1>
-                <span class="dash-count num">{{ resultSummary }}</span>
-                <div class="dash-stats">
-                  <span class="dash-stat" :title="t('projectlist.statProjectsHint')">
-                    {{ t('projectlist.totalProjects') }} <b class="num">{{ statText(totalProjects, false) }}</b>
-                  </span>
-                  <span class="dash-stat" :title="t('projectlist.statApisHint')">
-                    {{ t('projectlist.totalApis') }} <b class="num">{{ statText(totalApis) }}</b>
-                  </span>
-                  <span class="dash-stat" :title="t('projectlist.statScenariosHint')">
-                    {{ t('projectlist.totalScenarios') }} <b class="num">{{ statText(totalScenarios) }}</b>
-                  </span>
-                  <span
-                    class="dash-stat"
-                    :title="t('projectlist.statRequestsHint', { ok: requestBreakdown.ok, fail: requestBreakdown.fail })"
-                  >
-                    {{ t('projectlist.totalRequests') }} <b class="num">{{ statText(totalRequests) }}</b>
-                  </span>
-                  <button
-                    v-if="statsError"
-                    class="stats-retry miyo-btn miyo-btn-sm miyo-btn-danger"
-                    type="button"
-                    @click="loadCounts"
-                  >
-                    <Icon name="refresh" :size="11" /> {{ t('projectlist.statsRetry') }}
-                  </button>
-                </div>
-              </div>
-              <p class="dash-sub">{{ greeting }} · {{ t('projectlist.heroSub') }}</p>
+              <h1 class="dash-title">{{ t('projectlist.heading') }}</h1>
+              <p class="dash-count num">{{ resultSummary }}</p>
             </div>
             <div class="dash-head-actions">
               <button
                 class="miyo-btn miyo-btn-sm"
                 type="button"
-                :title="t('projectlist.scratchHint')"
-                @click="showScratch = true"
+                :title="t('projectlist.importHint')"
+                @click="showImport = true"
               >
-                <Icon name="send" :size="13" /> {{ t('projectlist.quickRequest') }}
+                <Icon name="download" :size="13" /> {{ t('projectlist.importProject') }}
               </button>
-              <button class="miyo-btn miyo-btn-sm miyo-btn-primary" type="button" @click="showCreate = true">
+              <button
+                class="miyo-btn miyo-btn-sm miyo-btn-primary"
+                type="button"
+                @click="showCreate = true"
+              >
                 <Icon name="plus" :size="14" /> {{ t('projectlist.newProject') }}
               </button>
             </div>
           </section>
 
           <!-- 最近活动：单行摘要条（默认折叠），有数据时按需展开完整列表 -->
-          <section class="recent-strip" :class="{ open: activitiesOpen }">
+          <section
+            v-if="activitiesState !== 'ready' || recentActivities.length"
+            class="recent-strip"
+            :class="{ open: activitiesOpen }"
+          >
             <div class="recent-head">
               <span class="recent-title">
                 <Icon name="history" :size="13" /> {{ t('projectlist.recentActivity') }}
@@ -1101,7 +1160,7 @@ useWindowDrag(topBarEl)
               <button v-if="hasActiveFilters" class="clear-btn miyo-btn" type="button" @click="closeFilters">
                 <Icon name="x" :size="12" /> {{ t('projectlist.clearFilters') }}
               </button>
-              <button class="miyo-btn miyo-btn-sm" type="button" @click="showTeamMgr = true">
+              <button class="miyo-btn miyo-btn-sm toolbar-team-manage" type="button" @click="showTeamMgr = true">
                 <Icon name="users" :size="13" /> {{ t('team.manage') }}
               </button>
             </div>
@@ -1125,12 +1184,12 @@ useWindowDrag(topBarEl)
                   >
                     <Icon name="chevron-down" :size="13" />
                   </button>
+                  <span class="team-dot" :class="teamTone(g.team.id)" aria-hidden="true"></span>
                   <h2 class="team-name">{{ g.team.name }}</h2>
                   <!-- 单团队视角：括号计数；全部分组：等宽胶囊 Badge -->
-                  <span v-if="isSingleTeamView" class="team-count-text">
-                    ({{ t('projectlist.teamCount', { n: g.projects.length }) }})
+                  <span class="team-count-text">
+                    {{ t('projectlist.teamProjectCount', { n: g.projects.length }) }}
                   </span>
-                  <span v-else class="team-badge">{{ g.projects.length }}</span>
                 </div>
                 <div class="team-divider-actions">
                   <button
@@ -1158,9 +1217,15 @@ useWindowDrag(topBarEl)
                   </button>
                 </div>
               </header>
+              <div
+                class="team-body"
+                :class="{ collapsed: isGroupCollapsed(g.team.id) }"
+                :inert="isGroupCollapsed(g.team.id) ? true : undefined"
+              >
+                <div class="team-body-inner">
               <!-- 网格模式：卡片拖拽（仅手动排序） -->
               <div
-                v-if="viewMode === 'grid' && !isGroupCollapsed(g.team.id)"
+                v-if="viewMode === 'grid' && g.projects.length"
                 class="card-grid team-grid"
                 :data-team-id="g.team.id"
               >
@@ -1170,9 +1235,8 @@ useWindowDrag(topBarEl)
                   :project="p"
                   :count="counts[p.id] ?? 0"
                   :scenario-count="scenarioCounts[p.id] ?? 0"
-                  :ok-count="okCounts[p.id] ?? 0"
-                  :fail-count="failCounts[p.id] ?? 0"
                   :quality="qualityOf(p.id)"
+                  :latest="latestEndpoints[p.id] ?? null"
                   :active="isActive(p)"
                   :menu-open="menuOpenId === p.id"
                   :draggable="dragEnabled"
@@ -1185,18 +1249,24 @@ useWindowDrag(topBarEl)
               </div>
               <!-- 列表模式：紧凑行（名称 / API 数 / 场景数 / 更新时间 / 状态） -->
               <div
-                v-else-if="viewMode === 'list' && !isGroupCollapsed(g.team.id)"
+                v-else-if="viewMode === 'list' && g.projects.length"
                 class="team-list"
                 :data-team-id="g.team.id"
               >
+                <div class="list-head" aria-hidden="true">
+                  <span>{{ t('projectlist.listColName') }}</span>
+                  <span>{{ t('projectlist.listColDesc') }}</span>
+                  <span class="list-head-num">{{ t('projectlist.listColApis') }}</span>
+                  <span class="list-head-num">{{ t('projectlist.listColScenarios') }}</span>
+                  <span class="list-head-num">{{ t('projectlist.listColUpdated') }}</span>
+                  <span></span>
+                </div>
                 <ProjectListRow
                   v-for="p in g.projects"
                   :key="p.id"
                   :project="p"
                   :count="counts[p.id] ?? 0"
                   :scenario-count="scenarioCounts[p.id] ?? 0"
-                  :ok-count="okCounts[p.id] ?? 0"
-                  :fail-count="failCounts[p.id] ?? 0"
                   :quality="qualityOf(p.id)"
                   :active="isActive(p)"
                   :menu-open="menuOpenId === p.id"
@@ -1207,9 +1277,11 @@ useWindowDrag(topBarEl)
                   @delete="openDelete(p)"
                 />
               </div>
-              <p v-if="!g.projects.length && !isGroupCollapsed(g.team.id)" class="team-empty">
+              <p v-else-if="!g.projects.length" class="team-empty">
                 {{ t('projectlist.teamNoProjects') }}
               </p>
+                </div>
+              </div>
             </section>
           </div>
 
@@ -1222,37 +1294,6 @@ useWindowDrag(topBarEl)
                 <Skeleton width="35%" height="11px" />
               </div>
             </div>
-          </div>
-
-          <!-- Dropzone（有项目时才出现）与空态互斥：空列表下不给两条并排空盒 -->
-          <div
-            v-if="!loading && filtered.length"
-            ref="dropEl"
-            class="add-card"
-            :class="{ 'drop-active': dropActive, busy: dropBusy }"
-            role="button"
-            tabindex="0"
-            :aria-label="t('projectlist.dropzoneAria')"
-            :aria-busy="dropBusy"
-            @click="droppedText = ''; showImport = true"
-            @keydown.enter="droppedText = ''; showImport = true"
-          >
-            <span class="add-icon">
-              <Icon :name="dropActive ? 'download' : 'folder-plus'" :size="20" />
-            </span>
-            <p class="add-text">
-              <template v-if="dropBusy">{{ t('projectlist.dropReading') }}</template>
-              <template v-else-if="dropActive">{{ t('projectlist.dropActiveHint') }}</template>
-              <template v-else>{{ t('projectlist.dropHint') }}</template>
-            </p>
-            <button
-              v-if="!dropActive && !dropBusy"
-              class="miyo-btn miyo-btn-sm"
-              type="button"
-              @click.stop="droppedText = ''; showImport = true"
-            >
-              <Icon name="download" :size="13" /> {{ t('projectlist.pickFile') }}
-            </button>
           </div>
 
           <EmptyState
@@ -1308,11 +1349,30 @@ useWindowDrag(topBarEl)
     />
 
     <SettingsDialog v-if="showSettings" @close="showSettings = false" @restored="onRestored" />
+
+    <div
+      v-if="dropActive || dropBusy"
+      class="drop-overlay"
+      :class="{ busy: dropBusy }"
+      role="status"
+      aria-live="polite"
+    >
+      <div class="drop-overlay-inner">
+        <span v-if="dropBusy" class="drop-spinner" aria-hidden="true"></span>
+        <span v-else class="drop-overlay-icon" aria-hidden="true">
+          <Icon name="download" :size="26" />
+        </span>
+        <p class="drop-overlay-text">
+          {{ dropBusy ? t('projectlist.dropReading') : t('projectlist.dropActiveHint') }}
+        </p>
+      </div>
+    </div>
   </div>
 </template>
 
 <style scoped>
 .dash {
+  position: relative;
   height: 100%;
   display: flex;
   flex-direction: column;
@@ -1325,37 +1385,18 @@ useWindowDrag(topBarEl)
   flex-shrink: 0;
   display: flex;
   align-items: center;
-  gap: 12px;
-  padding: 0 16px;
+  gap: 8px;
+  min-width: 0;
+  padding: 0 12px;
   border-bottom: 1px solid var(--border);
   background: var(--bg-panel);
   cursor: grab;
   user-select: none;
 }
 
-/* 顶栏下的紧凑工作台导航条（Dashboard Shell 专属；替代常驻左侧导航） */
-.dash-subnav {
-  flex-shrink: 0;
-  border-bottom: 1px solid var(--border);
-  background: var(--bg-panel);
-}
-
-/* 标签条在顶栏内占满品牌与设置之间 */
-.top-tabs {
-  flex: 1 1 auto;
-  min-width: 0;
-}
-
-/* 首页顶栏同样绑了窗口拖拽：项目标签区里的按下必须留给标签条自己（横拖平移），
-   否则一按就被 startDragging 接管、指针事件全丢（v0.0.57 用户实测「拖不动」）。 */
-.dash-top :deep(.proj-tabs),
-.dash-top :deep(.proj-tab) {
-  cursor: default;
-}
-
 /* Windows 自绘窗口控制钮贴窗口右缘（抵消顶栏右内边距） */
 .dash-top :deep(.win-controls) {
-  margin-right: -16px;
+  margin-right: -12px;
 }
 
 .top-brand {
@@ -1387,7 +1428,7 @@ useWindowDrag(topBarEl)
   justify-content: center;
   color: var(--text-on-accent);
   border-radius: var(--radius-md);
-  background: var(--grad-primary);
+  background: var(--accent);
 }
 
 .top-title {
@@ -1415,6 +1456,15 @@ useWindowDrag(topBarEl)
   margin-left: auto;
   display: flex;
   align-items: center;
+  gap: 6px;
+}
+.top-quick {
+  flex-shrink: 0;
+}
+@media (max-width: 1100px) {
+  .top-quick-label {
+    display: none;
+  }
 }
 
 /* ---------- 主体：内容区（全宽 + 最大宽度约束，不再有常驻侧栏） ---------- */
@@ -1422,8 +1472,151 @@ useWindowDrag(topBarEl)
   flex: 1;
   min-height: 0;
   display: flex;
-  flex-direction: column;
+  flex-direction: row;
   background: var(--bg-app);
+}
+
+/* ---------- 左侧工作区侧栏：全部项目 / 团队分组 / 资产概览 ---------- */
+.hub-sidebar {
+  width: 228px;
+  flex-shrink: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  padding: 14px 10px 12px;
+  border-right: 1px solid var(--border);
+  background: var(--bg-panel);
+}
+.hub-sidebar-scroll {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.hub-sidebar-label {
+  margin: 0;
+  padding: 6px 10px;
+  font-size: var(--fs-xxs);
+  font-weight: 600;
+  color: var(--text-3);
+  letter-spacing: 0.04em;
+}
+.hub-sidebar-label--teams {
+  margin-top: 12px;
+}
+.hub-nav-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  min-height: 32px;
+  padding: 0 10px;
+  border: none;
+  border-radius: var(--radius-md);
+  background: none;
+  color: var(--text-2);
+  font-family: inherit;
+  font-size: var(--fs-sm);
+  text-align: left;
+  cursor: pointer;
+  transition:
+    background var(--dur) var(--ease),
+    color var(--dur) var(--ease);
+}
+.hub-nav-item:hover {
+  background: var(--bg-hover);
+  color: var(--text-1);
+}
+.hub-nav-item.active {
+  background: var(--accent-tint);
+  color: var(--text-1);
+}
+.hub-nav-item.active > svg {
+  color: var(--accent);
+}
+.hub-nav-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.hub-nav-count {
+  flex-shrink: 0;
+  font-family: var(--font-mono);
+  font-size: var(--fs-xxs);
+  color: var(--text-3);
+}
+.hub-nav-item.active .hub-nav-count {
+  color: var(--text-2);
+}
+.hub-team-manage {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 32px;
+  margin-top: 4px;
+  padding: 0 10px;
+  border: none;
+  border-radius: var(--radius-md);
+  background: none;
+  color: var(--text-3);
+  font-family: inherit;
+  font-size: var(--fs-sm);
+  text-align: left;
+  cursor: pointer;
+  transition:
+    background var(--dur) var(--ease),
+    color var(--dur) var(--ease);
+}
+.hub-team-manage:hover {
+  background: var(--bg-hover);
+  color: var(--text-1);
+}
+.hub-asset-card {
+  margin-top: 10px;
+  padding: 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  background: var(--bg-card);
+}
+.hub-asset-title {
+  margin: 0 0 10px;
+  font-size: var(--fs-xxs);
+  font-weight: 600;
+  color: var(--text-3);
+}
+
+/* 团队颜色标记：共享类，侧栏与分组标题一致 */
+.team-dot {
+  width: 8px;
+  height: 8px;
+  flex-shrink: 0;
+  border-radius: 2px;
+  background: var(--text-3);
+}
+.team-dot.tone-0 {
+  background: var(--accent);
+}
+.team-dot.tone-1 {
+  background: var(--info);
+}
+.team-dot.tone-2 {
+  background: var(--success);
+}
+.team-dot.tone-3 {
+  background: var(--warning);
+}
+
+@media (max-width: 1100px) {
+  .hub-sidebar {
+    display: none;
+  }
+  .dash-body {
+    flex-direction: column;
+  }
 }
 
 /* 统一左右内边距；纵向节奏由 flex gap 统一控制（不允许横向滚动）。
@@ -1496,22 +1689,16 @@ useWindowDrag(topBarEl)
   flex: 1 1 420px;
   min-width: 0;
 }
-.dash-title-row {
-  display: flex;
-  align-items: baseline;
-  gap: 8px 12px;
-  flex-wrap: wrap;
-  min-width: 0;
-}
 .dash-title {
   margin: 0;
   font-size: var(--fs-xl);
-  font-weight: 600;
+  font-weight: 700;
   letter-spacing: -0.01em;
   color: var(--text-1);
   line-height: 1.2;
 }
 .dash-count {
+  margin: 5px 0 0;
   font-size: var(--fs-xs);
   color: var(--text-3);
   white-space: nowrap;
@@ -1521,8 +1708,6 @@ useWindowDrag(topBarEl)
   align-items: center;
   gap: 4px 14px;
   flex-wrap: wrap;
-  padding-left: 14px;
-  border-left: 1px solid var(--border);
   min-width: 0;
 }
 .dash-stat {
@@ -1531,11 +1716,37 @@ useWindowDrag(topBarEl)
   white-space: nowrap;
 }
 .dash-stat b {
-  margin-left: 3px;
   font-family: var(--font-mono);
   font-weight: 600;
   color: var(--text-1);
   font-variant-numeric: tabular-nums;
+}
+.hub-asset-stats.dash-stats {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+  flex-wrap: nowrap;
+}
+.hub-asset-stats .dash-stat {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+  font-size: var(--fs-xxs);
+  white-space: nowrap;
+}
+.hub-asset-stats .dash-stat b {
+  margin: 0;
+  font-size: var(--fs-lg);
+  line-height: 1.1;
+  color: var(--text-1);
+}
+.hub-asset-stats .dash-stat > span {
+  color: var(--text-3);
+}
+.hub-asset-stats .stats-retry {
+  grid-column: 1 / -1;
+  margin: 6px 0 0;
 }
 .dash-sub {
   margin: 4px 0 0;
@@ -1552,13 +1763,6 @@ useWindowDrag(topBarEl)
   flex-wrap: wrap;
   flex-shrink: 0;
 }
-@media (max-width: 1180px) {
-  .dash-stats {
-    border-left: 0;
-    padding-left: 0;
-  }
-}
-
 /* ---------- 最近活动：单行摘要条（默认折叠，有数据时按需展开） ---------- */
 .recent-strip {
   display: flex;
@@ -1943,69 +2147,56 @@ useWindowDrag(topBarEl)
   margin-top: 8px;
 }
 
-/* ---------- 底部 Dropzone：拖入导入 + 点击创建 ---------- */
-.add-card {
+/* ---------- 拖拽覆盖层：仅文件进入窗口 / 读取中显示 ---------- */
+.drop-overlay {
+  position: absolute;
+  inset: 0;
+  z-index: var(--z-dropzone, 100);
   display: flex;
   align-items: center;
-  gap: 8px;
-  padding: 6px 10px;
-  border: 1px dashed var(--border);
-  border-radius: var(--radius);
-  background: transparent;
-  transition:
-    border-color var(--dur) var(--ease),
-    background var(--dur) var(--ease),
-    box-shadow var(--dur) var(--ease),
-    transform var(--dur) var(--ease);
+  justify-content: center;
+  padding: 24px;
+  background: color-mix(in srgb, var(--bg-app) 88%, transparent);
+  pointer-events: none;
 }
-.add-card:hover {
-  border-color: color-mix(in srgb, var(--accent) 40%, transparent);
-  background: color-mix(in srgb, var(--accent) 5%, transparent);
+.drop-overlay-inner {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+  width: min(420px, 100%);
+  padding: 28px 32px;
+  border: 1px dashed color-mix(in srgb, var(--accent) 55%, var(--border));
+  border-radius: var(--radius-lg);
+  background: var(--bg-panel);
+  color: var(--text-2);
+  text-align: center;
+  box-shadow: var(--shadow);
 }
-/* 拖拽悬停：实线主色框 + 光晕 + 轻微上浮，明确「可以放了」 */
-.add-card.drop-active {
+.drop-overlay.busy .drop-overlay-inner {
   border-style: solid;
-  border-color: var(--accent);
-  background: var(--accent-tint);
-  box-shadow:
-    0 0 0 4px color-mix(in srgb, var(--accent) 12%, transparent),
-    var(--shadow-lg);
-  transform: translateY(-1px);
 }
-
-/* 读取文件中：保留描边提示，点击暂不生效（避免重复打开导入弹窗） */
-.add-card.busy {
-  border-style: solid;
-  border-color: color-mix(in srgb, var(--accent) 45%, transparent);
-  cursor: progress;
-}
-.add-card.busy .add-icon,
-.add-card.busy .add-text {
-  color: var(--accent);
-}
-
-.add-icon {
+.drop-overlay-icon {
   display: inline-flex;
-  color: var(--text-3);
-  transition: color var(--dur) var(--ease);
-}
-.add-card:hover .add-icon {
   color: var(--accent);
 }
-
-.add-text {
+.drop-overlay-text {
   margin: 0;
-  flex: 1;
-  min-width: 0;
-  font-size: var(--fs-xs);
-  color: var(--text-3);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  transition: color var(--dur) var(--ease);
+  font-size: var(--fs-sm);
+  color: var(--text-1);
 }
-.add-card:hover .add-text {
-  color: var(--accent-hover);
+.drop-spinner {
+  width: 22px;
+  height: 22px;
+  border: 2px solid var(--accent-tint);
+  border-top-color: var(--accent);
+  border-radius: 50%;
+  animation: drop-spin 0.7s linear infinite;
+}
+@keyframes drop-spin {
+  to {
+    transform: rotate(360deg);
+  }
 }
 
 /* ---------- 工具栏：搜索 / 分组 / 排序 | 计数 | 视图切换 / 清空 / 团队 / 新建 ---------- */
@@ -2027,6 +2218,14 @@ useWindowDrag(topBarEl)
   align-items: center;
   gap: 8px;
   margin-left: auto;
+}
+.toolbar-team-manage {
+  display: none;
+}
+@media (max-width: 1100px) {
+  .toolbar-team-manage {
+    display: inline-flex;
+  }
 }
 
 /* 结果统计：无筛选弱化展示；筛选中高亮提示当前是子集 */
@@ -2125,49 +2324,93 @@ useWindowDrag(topBarEl)
    长内容把轨道撑出容器（曾导致横向滚动条、卡片被切出屏幕）。 */
 .card-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(var(--card-min, 236px), 1fr));
-  gap: 10px;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 290px), 1fr));
+  align-items: stretch;
+  gap: 12px;
 }
 
 /* ---------- 列表模式：紧凑行 ---------- */
 .team-list {
   display: flex;
   flex-direction: column;
-  margin-top: 6px;
-  border: 1px solid var(--border);
-  border-radius: var(--radius-md);
-  overflow: hidden;
-  background: var(--bg-panel);
+  margin-top: 2px;
+  border-top: 1px solid var(--border);
+}
+
+/* 列表列头：与 ProjectListRow 同一列网格，轻量分隔不抢项目名 */
+.list-head {
+  display: grid;
+  grid-template-columns: minmax(140px, 1.1fr) minmax(160px, 2fr) 64px 64px 84px 28px;
+  align-items: center;
+  gap: 14px;
+  min-height: 24px;
+  padding: 0 10px;
+  font-family: var(--font-mono);
+  font-size: var(--fs-xxs);
+  color: var(--text-3);
+  border-bottom: 1px solid var(--border);
+  white-space: nowrap;
+}
+.list-head-num {
+  text-align: right;
+}
+@media (max-width: 1180px) {
+  .list-head {
+    grid-template-columns: minmax(130px, 1.1fr) minmax(100px, 1.5fr) 56px 56px 76px 26px;
+    gap: 10px;
+  }
+}
+@media (max-width: 900px) {
+  .list-head {
+    grid-template-columns: minmax(120px, 1fr) minmax(0, 1fr) 52px 26px;
+    gap: 8px;
+  }
+  .list-head > :nth-child(4),
+  .list-head > :nth-child(5) {
+    display: none;
+  }
 }
 
 /* ---------- 团队分组：轻量 Divider（无大卡片外壳，网格直接铺在主背景上） ---------- */
 .team-groups {
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: 14px;
 }
 .team-group {
   display: flex;
   flex-direction: column;
 }
 
+/* 折叠动画：grid-template-rows 过渡，折叠时 inert 防止隐藏行仍可聚焦 */
+.team-body {
+  display: grid;
+  grid-template-rows: 1fr;
+  transition: grid-template-rows 160ms var(--ease);
+}
+.team-body.collapsed {
+  grid-template-rows: 0fr;
+}
+.team-body-inner {
+  min-height: 0;
+  overflow: visible;
+}
+.team-body.collapsed .team-body-inner {
+  overflow: hidden;
+}
+
 .team-divider {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: 6px 2px 5px;
-  margin-top: 2px;
-  border-bottom: 1px solid var(--border);
+  padding: 4px 2px;
+  margin-top: 0;
+  border-bottom: 1px solid color-mix(in srgb, var(--border) 72%, transparent);
 }
 .team-divider-actions {
   display: flex;
   align-items: center;
   gap: 2px;
-  opacity: 0;
-  transition: opacity var(--dur) var(--ease);
-}
-.team-group:hover .team-divider-actions,
-.team-divider:focus-within .team-divider-actions {
   opacity: 1;
 }
 .team-divider-left {
@@ -2175,6 +2418,9 @@ useWindowDrag(topBarEl)
   align-items: center;
   gap: 8px;
   min-width: 0;
+}
+.team-divider .team-dot {
+  margin-left: 2px;
 }
 
 /* 分组折叠按钮：chevron 旋转反馈 */
@@ -2250,7 +2496,8 @@ useWindowDrag(topBarEl)
 /* ---------- 加载骨架（与卡片网格同列型） ---------- */
 .sk-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(var(--card-min, 236px), 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 220px), 280px));
+  justify-content: start;
   gap: 10px;
 }
 .sk-card {

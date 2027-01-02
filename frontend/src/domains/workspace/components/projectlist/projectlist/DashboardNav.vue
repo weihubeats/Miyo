@@ -2,7 +2,7 @@
 /**
  * DashboardNav：Dashboard Shell 的紧凑工作台导航条（顶栏下方横向排布）。
  *
- * - 仅保留已实现的全局入口（仪表板 / 集成测试 / 实时调试 / AI 测试 / 插件中心）；
+ * - 仅保留已实现的全局入口（项目 / 集成测试 / 实时调试 / AI 测试 / 插件中心）；
  * - 插件导航项由 PluginManager 动态注册（激活态才出现；停用 / 卸载即消失）；
  * - 不再占用左侧固定宽度：横向导航条 + 溢出可横滚，项目内容区独占整宽；
  * - 项目内模块（接口树 / 场景 / 历史 / 文档）随项目走工作区，不在导航重复；
@@ -89,7 +89,7 @@ function iconOf(item: NavEntry): IconName {
 </script>
 
 <template>
-  <nav class="dash-nav" :aria-label="t('pnav.mainNav')">
+  <nav class="dash-nav" data-no-window-drag :aria-label="t('pnav.mainNav')">
     <button
       v-for="item in NAV_ITEMS"
       :key="item.key"
@@ -121,12 +121,14 @@ function iconOf(item: NavEntry): IconName {
 
 <style scoped>
 .dash-nav {
-  /* 紧凑横向工作台导航条：替代常驻左侧栏，窄窗可横向滚动 */
-  width: 100%;
+  /* 融入应用顶栏的紧凑横向导航：窄窗可横向滚动 */
+  flex: 1 1 auto;
+  min-width: 0;
+  height: 100%;
   display: flex;
   align-items: center;
-  gap: 4px;
-  padding: 6px 16px;
+  gap: 2px;
+  padding: 0 4px;
   background: transparent;
   overflow-x: auto;
   scrollbar-width: none;

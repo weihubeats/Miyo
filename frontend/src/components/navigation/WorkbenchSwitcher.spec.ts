@@ -53,7 +53,7 @@ describe('WorkbenchSwitcher 工作台切换', () => {
 
     await openMenu(wrapper)
     const labels = wrapper.findAll('.wb-item .wb-item-label').map((n) => n.text())
-    expect(labels).toEqual(['仪表板', 'API 调试', '集成测试', '实时调试', 'AI 自动化测试', '插件中心'])
+    expect(labels).toEqual(['项目', 'API 调试', '集成测试', '实时调试', 'AI 自动化测试', '插件中心'])
 
     await itemByText(wrapper, '集成测试').trigger('click')
     await vi.waitFor(() => expect(router.currentRoute.value.path).toBe('/integration'))

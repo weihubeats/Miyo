@@ -28,7 +28,7 @@ beforeEach(async () => {
   }
 })
 
-/** 挂载仪表板导航（真实 pinia + router，无组件桩）。 */
+/** 挂载项目导航（真实 pinia + router，无组件桩）。 */
 async function mountNav(): Promise<string[]> {
   if (!router.currentRoute.value.matched.length) {
     await router.push('/projects')
@@ -56,7 +56,7 @@ describe('Core 无插件回归（最终验收标准）', () => {
     }
   })
 
-  it('未安装插件：仪表板导航只渲染核心项', async () => {
+  it('未安装插件：项目导航只渲染核心项', async () => {
     invokeMock.mockImplementation(async (cmd: string) => {
       if (cmd.endsWith('plugin_list_installed')) return []
       throw new Error(`unexpected ${cmd}`)
@@ -66,7 +66,7 @@ describe('Core 无插件回归（最终验收标准）', () => {
 
     const labels = await mountNav()
     expect(labels).toHaveLength(CORE_NAV_ROUTES.length)
-    expect(labels).toContain('仪表板')
+    expect(labels).toContain('项目')
     expect(labels).toContain('插件中心')
     expect(labels.join('|')).not.toContain('Java')
   })
@@ -84,10 +84,10 @@ describe('Core 无插件回归（最终验收标准）', () => {
     await usePluginManager().boot()
     await router.push('/projects')
     const wrapper = mount(DashboardNav, { global: { plugins: [router] } })
-    expect(wrapper.text()).toContain('仪表板')
+    expect(wrapper.text()).toContain('项目')
     useLocaleStore().setMode('en')
     await nextTick()
-    expect(wrapper.text()).toContain('Dashboard')
+    expect(wrapper.text()).toContain('Projects')
     expect(wrapper.text()).toContain('Plugins')
     wrapper.unmount()
   })

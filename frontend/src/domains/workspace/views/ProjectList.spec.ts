@@ -116,10 +116,28 @@ describe('ProjectList：加载与渲染', () => {
     setActivePinia(createPinia())
     useLocaleStore().setMode('zh')
     localStorage.clear()
+    localStorage.setItem('miyo.dash.viewMode', 'grid')
     backend.projects.length = 0
     backend.setActive(null)
     backend.projects.push(makeProject('p-1', '支付网关'), makeProject('p-2', '用户中心'))
     vi.clearAllMocks()
+  })
+
+  it('新用户首次进入默认使用 List 模式，已保存的视图偏好优先', async () => {
+    localStorage.clear()
+    const wrapper = mountList()
+    await flushPromises()
+    expect(wrapper.find('.team-list').exists()).toBe(true)
+    expect(wrapper.findAll('.proj-row')).toHaveLength(2)
+    expect(wrapper.find('.card-grid').exists()).toBe(false)
+    wrapper.unmount()
+
+    localStorage.setItem('miyo.dash.viewMode', 'grid')
+    const grid = mountList()
+    await flushPromises()
+    expect(grid.find('.team-grid').exists()).toBe(true)
+    expect(grid.find('.team-list').exists()).toBe(false)
+    grid.unmount()
   })
 
   it('挂载即拉取项目并渲染名称（时间线分组）', async () => {
@@ -211,11 +229,63 @@ describe('ProjectList：加载与渲染', () => {
   })
 })
 
+it('左侧边栏：团队计数与筛选联动，卡片展示最近接口', async () => {
+    setActivePinia(createPinia())
+    useLocaleStore().setMode('zh')
+    localStorage.clear()
+    localStorage.setItem('miyo.dash.viewMode', 'grid')
+    backend.projects.length = 0
+    backend.projects.push(makeProject('p-1', '支付网关'), makeProject('p-2', '用户中心'))
+    vi.clearAllMocks()
+    const now = '2026-01-01T00:00:00.000Z'
+    apiMock.listTeams.mockResolvedValueOnce([
+      { id: 't-1', name: '支付团队', created_at: now, updated_at: now },
+      { id: 't-2', name: '平台团队', created_at: now, updated_at: now },
+    ] as never)
+    backend.projects[0]!.team_id = 't-1'
+    backend.projects[1]!.team_id = 't-2'
+    apiMock.listProjectStats.mockResolvedValueOnce([
+      {
+        project_id: 'p-1',
+        endpoint_count: 1,
+        scenario_count: 0,
+        request_count: 0,
+        latest_method: 'GET',
+        latest_path: '/pay',
+      },
+      {
+        project_id: 'p-2',
+        endpoint_count: 0,
+        scenario_count: 0,
+        request_count: 0,
+        latest_method: null,
+        latest_path: null,
+      },
+    ])
+    const wrapper = mountList()
+    await flushPromises()
+    await nextTick()
+    const nav = wrapper.findAll('.hub-nav-item')
+    expect(nav).toHaveLength(3)
+    expect(nav[1]!.text()).toContain('支付团队')
+    expect(nav[1]!.text()).toContain('1')
+    expect(wrapper.find('.proj-endpoint-path').text()).toBe('/pay')
+    await nav[1]!.trigger('click')
+    await nextTick()
+    expect(wrapper.findAll('.proj-card')).toHaveLength(1)
+    expect(wrapper.find('.dash-count').text()).toContain('匹配 1/2 个项目')
+    await nav[0]!.trigger('click')
+    await nextTick()
+    expect(wrapper.findAll('.proj-card')).toHaveLength(2)
+    wrapper.unmount()
+})
+
 describe('ProjectList：仪表板第五轮精修', () => {
   beforeEach(() => {
     setActivePinia(createPinia())
     useLocaleStore().setMode('zh')
     localStorage.clear()
+    localStorage.setItem('miyo.dash.viewMode', 'grid')
     backend.projects.length = 0
     backend.setActive(null)
     backend.projects.push(makeProject('p-1', '支付网关'), makeProject('p-2', '用户中心'))
@@ -225,7 +295,7 @@ describe('ProjectList：仪表板第五轮精修', () => {
     apiMock.listRecentActivities.mockResolvedValue([])
   })
 
-  it('欢迎卡统计：项目 / 接口 / 场景 / 请求总数来自 listProjectStats 聚合', async () => {
+  it('标题统计：接口 / 场景 / 请求总数来自 listProjectStats 聚合', async () => {
     apiMock.listProjectStats.mockResolvedValue([
       {
         project_id: 'p-1',
@@ -247,12 +317,13 @@ describe('ProjectList：仪表板第五轮精修', () => {
     const wrapper = mountList()
     await flushPromises()
     const values = wrapper.findAll('.dash-stat b').map((v) => v.text())
-    expect(values).toEqual(['2', '5', '1', '12'])
+    expect(values).toEqual(['5', '1', '12'])
+    expect(wrapper.find('.dash-count').text()).toContain('2 个项目 · 1 个团队')
     wrapper.unmount()
   })
 
   /**
-   * 四个统计都是跨项目汇总，首页没有「按维度看明细」的落点：
+   * 三个统计都是跨项目汇总，首页没有「按维度看明细」的落点：
    * 做成可点击只会把用户带进无关项目（旧实现点接口/场景/请求都跳最近项目）。
    */
   it('统计数字不可点击：不是按钮，点击不触发任何导航', async () => {
@@ -261,7 +332,7 @@ describe('ProjectList：仪表板第五轮精修', () => {
     const wrapper = mountList()
     await flushPromises()
     const stats = wrapper.findAll('.dash-stat')
-    expect(stats).toHaveLength(4)
+    expect(stats).toHaveLength(3)
     for (const stat of stats) {
       expect(stat.element.tagName).not.toBe('BUTTON')
       await stat.trigger('click')
@@ -335,7 +406,8 @@ describe('ProjectList：仪表板第五轮精修', () => {
     expect(wrapper.find('.team-grid').exists()).toBe(true)
     await wrapper.find('.team-collapse').trigger('click')
     await nextTick()
-    expect(wrapper.find('.team-grid').exists()).toBe(false)
+    expect(wrapper.find('.team-group.collapsed').exists()).toBe(true)
+    expect(wrapper.find('.team-body.collapsed').exists()).toBe(true)
     expect(JSON.parse(localStorage.getItem('miyo.dash.collapsedTeams') ?? '{}')).toEqual({
       '00000000-0000-0000-0000-000000000001': true,
     })
@@ -385,11 +457,32 @@ describe('ProjectList：仪表板第五轮精修', () => {
     wrapper.unmount()
   })
 
-  it('无请求历史时活动卡展示空态，不模拟数据', async () => {
+  it('无请求历史时最近活动区域整体隐藏，不占首屏空间', async () => {
     const wrapper = mountList()
     await flushPromises()
     expect(wrapper.findAll('.tl-item')).toHaveLength(0)
-    expect(wrapper.text()).toContain('暂无活动')
+    expect(wrapper.find('.recent-strip').exists()).toBe(false)
+    expect(wrapper.text()).not.toContain('暂无活动')
+    wrapper.unmount()
+  })
+
+  it('最近活动加载中展示紧凑 Skeleton', async () => {
+    apiMock.listRecentActivities.mockImplementationOnce(() => new Promise(() => {}))
+    const wrapper = mountList()
+    await flushPromises()
+    expect(wrapper.find('.recent-strip').exists()).toBe(true)
+    expect(wrapper.find('.recent-loading').exists()).toBe(true)
+    wrapper.unmount()
+  })
+
+  it('首页顶栏融合全局导航，不显示项目标签，标题无欢迎文案', async () => {
+    const wrapper = mountList()
+    await flushPromises()
+    expect(wrapper.find('.dash-top .dash-nav').exists()).toBe(true)
+    expect(wrapper.find('.dash-top .ptabs').exists()).toBe(false)
+    expect(wrapper.find('.dash-subnav').exists()).toBe(false)
+    expect(wrapper.find('.dash-title').text()).toBe('项目')
+    expect(wrapper.find('.dash-head').text()).not.toContain('欢迎回来')
     wrapper.unmount()
   })
 })
@@ -399,6 +492,7 @@ describe('ProjectList：仪表板第六轮精修', () => {
     setActivePinia(createPinia())
     useLocaleStore().setMode('zh')
     localStorage.clear()
+    localStorage.setItem('miyo.dash.viewMode', 'grid')
     backend.projects.length = 0
     backend.setActive(null)
     backend.projects.push(makeProject('p-1', '支付网关'), makeProject('p-2', '用户中心'))
@@ -412,7 +506,7 @@ describe('ProjectList：仪表板第六轮精修', () => {
     apiMock.listProjectStats.mockImplementation(() => new Promise(() => {}))
     const wrapper = mountList()
     await flushPromises()
-    expect(wrapper.findAll('.dash-stat b').map((v) => v.text())).toEqual(['2', '—', '—', '—'])
+    expect(wrapper.findAll('.dash-stat b').map((v) => v.text())).toEqual(['—', '—', '—'])
     wrapper.unmount()
   })
 
@@ -420,7 +514,7 @@ describe('ProjectList：仪表板第六轮精修', () => {
     apiMock.listProjectStats.mockRejectedValue(new Error('db down'))
     const wrapper = mountList()
     await flushPromises()
-    expect(wrapper.findAll('.dash-stat b').map((v) => v.text())).toEqual(['2', '—', '—', '—'])
+    expect(wrapper.findAll('.dash-stat b').map((v) => v.text())).toEqual(['—', '—', '—'])
     expect(wrapper.find('.stats-retry').exists()).toBe(true)
     wrapper.unmount()
   })
@@ -440,7 +534,7 @@ describe('ProjectList：仪表板第六轮精修', () => {
     ])
     const wrapper = mountList()
     await flushPromises()
-    const requestStat = wrapper.findAll('.dash-stat')[3]!
+    const requestStat = wrapper.findAll('.dash-stat')[2]!
     expect(requestStat.find('b').text()).toBe('10')
     expect(requestStat.attributes('title')).toContain('成功 7')
     expect(requestStat.attributes('title')).toContain('失败 3')
@@ -453,9 +547,9 @@ describe('ProjectList：仪表板第六轮精修', () => {
     await flushPromises()
     expect(wrapper.text()).toContain('活动记录加载失败')
     expect(wrapper.text()).not.toContain('暂无活动')
-    await wrapper.find('.stats-retry').trigger('click')
+    await wrapper.find('.recent-strip .stats-retry').trigger('click')
     await flushPromises()
-    expect(wrapper.text()).toContain('暂无活动')
+    expect(wrapper.find('.recent-strip').exists()).toBe(false)
     wrapper.unmount()
   })
 
@@ -512,10 +606,11 @@ describe('ProjectList：仪表板第六轮精修', () => {
     const wrapper = mountList()
     await flushPromises()
     // 无搜索：按偏好保持折叠
-    expect(wrapper.find('.team-grid').exists()).toBe(false)
+    expect(wrapper.find('.team-group.collapsed').exists()).toBe(true)
     await wrapper.find('.toolbar-filter .si-input').setValue('支付')
     await nextTick()
     // 搜索命中落在折叠组里：临时展开，能看到卡片
+    expect(wrapper.find('.team-group.collapsed').exists()).toBe(false)
     expect(wrapper.findAll('.proj-title').map((n) => n.text())).toEqual(['支付网关'])
     expect(localStorage.getItem('miyo.dash.collapsedTeams')).toBe(
       JSON.stringify({ '00000000-0000-0000-0000-000000000001': true }),
@@ -561,14 +656,15 @@ describe('ProjectList：仪表板第六轮精修', () => {
     ])
     const wrapper = mountList()
     await flushPromises()
-    expect(wrapper.findAll('.dash-stat b').map((v) => v.text())).toEqual(['2', '3', '1', '2'])
+    expect(wrapper.findAll('.dash-stat b').map((v) => v.text())).toEqual(['3', '1', '2'])
     await wrapper.find('.recent-toggle').trigger('click')
     await nextTick()
     expect(wrapper.findAll('.tl-item')).toHaveLength(1)
     const vm = wrapper.vm as unknown as { onDeleted: (id: string) => Promise<void> }
     await vm.onDeleted('p-1')
     await flushPromises()
-    expect(wrapper.findAll('.dash-stat b').map((v) => v.text())).toEqual(['1', '0', '0', '0'])
+    expect(wrapper.findAll('.dash-stat b').map((v) => v.text())).toEqual(['0', '0', '0'])
+    expect(wrapper.find('.dash-count').text()).toContain('1 个项目')
     expect(wrapper.findAll('.tl-item')).toHaveLength(0)
     wrapper.unmount()
   })

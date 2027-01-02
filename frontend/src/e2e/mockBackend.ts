@@ -214,6 +214,32 @@ function recordHistory(args: {
   return h
 }
 
+
+function recentActivities(limit = 6): Any[] {
+  return clone(
+    state.histories
+      .slice()
+      .sort((a, b) => String(b.created_at ?? '').localeCompare(String(a.created_at ?? '')))
+      .slice(0, limit)
+      .map((h) => {
+        const p = state.projects.find((x) => x.id === h.project_id)
+        const ep = state.endpoints.find((x) => x.id === h.endpoint_id)
+        return {
+          id: h.id,
+          project_id: h.project_id,
+          project_name: p?.name ?? h.project_id,
+          endpoint_id: h.endpoint_id ?? null,
+          endpoint_name: ep?.name ?? null,
+          method: h.method ?? 'GET',
+          url: h.url ?? '',
+          status: h.status ?? null,
+          duration_ms: h.duration_ms ?? null,
+          created_at: h.created_at ?? now(),
+        }
+      }),
+  )
+}
+
 function runScenarioExecution(scenario: Any, environmentId: string | null): Any {
   const results: Any[] = []
   const variables: Record<string, string> = {}
@@ -659,15 +685,30 @@ export async function invokeMock<T>(cmd: string, args: Any = {}): Promise<T> {
     case 'update_projects_order':
       return undefined as T
     case 'list_project_stats':
-      return state.projects.map((p) => ({
-        project_id: p.id,
-        endpoint_count: state.endpoints.filter((e) => e.project_id === p.id).length,
-        updated_at: p.updated_at,
-      })) as T
+      return state.projects.map((p) => {
+        const eps = state.endpoints.filter((e) => e.project_id === p.id)
+        const histories = state.histories.filter((h) => h.project_id === p.id)
+        const latest = [...eps].sort((a, b) => String(b.updated_at).localeCompare(String(a.updated_at)))[0]
+        const failed = histories.filter((h) => {
+          const st = Number(h.status)
+          return (st >= 400) || (h.status == null && h.error)
+        }).length
+        return {
+          project_id: p.id,
+          endpoint_count: eps.length,
+          scenario_count: state.scenarios.filter((s) => s.project_id === p.id).length,
+          request_count: histories.length,
+          ok_count: histories.length - failed,
+          fail_count: failed,
+          latest_method: latest?.method ?? null,
+          latest_path: latest?.path ?? null,
+          updated_at: p.updated_at,
+        }
+      }) as T
     case 'list_project_quality':
       return state.projects.map((p) => ({ project_id: p.id, total_runs: 0, passed_runs: 0, failed_runs: 0 })) as T
     case 'list_recent_activities':
-      return [] as T
+      return recentActivities(args.limit ?? 6) as T
     case 'list_teams':
       return listResponse(state.teams) as T
     case 'create_team': {
@@ -817,7 +858,7 @@ export async function invokeMock<T>(cmd: string, args: Any = {}): Promise<T> {
       persist()
       return 0 as T
     case 'list_recent_activities':
-      return [] as T
+      return recentActivities(args.limit ?? 6) as T
     case 'get_response_body':
       return '' as T
     case 'parse_curl_command':
