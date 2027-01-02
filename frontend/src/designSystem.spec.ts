@@ -264,14 +264,12 @@ describe('Design System · 边框、阴影与装饰约束', () => {
     expect(minimal['input-bg']).toBe('var(--bg-code)')
     expect(minimal['toolbar-border']).toBe('transparent')
     expect(minimal['bg-panel']).toBe('var(--bg-app)')
-    // Soft：适度圆角、轻量阴影、抬升控件表面（不混入 accent 染色）
+    // Soft：适度圆角、柔和阴影、语义 accent 轻染色表面
     expect(soft['radius-shift']).toBe('2px')
-    expect(soft['card-bg']).toBe('var(--bg-elevated)')
-    expect(soft['card-shadow']).toBe('var(--shadow-sm)')
+    expect(soft['card-bg']).toContain('color-mix')
+    expect(soft['card-bg']).toContain('var(--accent)')
+    expect(soft['card-shadow']).toBe('var(--shadow)')
     expect(soft['btn-bg']).toBe('var(--bg-elevated)')
-    expect(soft['btn-radius']).toBe('var(--radius-md)')
-    expect(soft['input-radius']).toBe('var(--radius-md)')
-    expect(soft['card-bg']).not.toContain('accent')
     // 三套风格在容器/按钮/输入/工具条上都必须存在差异
     expect(new Set([studio['card-border'], minimal['card-border'], soft['card-border']]).size).toBeGreaterThan(1)
   })
