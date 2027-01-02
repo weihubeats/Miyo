@@ -1,0 +1,9 @@
+{
+  "_comment": "Threshods are calibrated from perf/results/baseline-*.json. p95 regression fails only when afterP95 > max(beforeP95 * multiplier, beforeP95 + floorMs).",
+  "frontend::app.cold_start": { "p95Multiplier": 1.5, "p95FloorMs": 50 },
+  "frontend::endpoint_tree.first_render": { "p95Multiplier": 1.6, "p95FloorMs": 20 },
+  "frontend::quicksearch.response": { "p95Multiplier": 1.5, "p95FloorMs": 10 },
+  "frontend::ai_chat.first_display": { "p95Multiplier": 1.6, "p95FloorMs": 20 },
+  "backend::sqlite.endpoints.list_summaries": { "p95Multiplier": 1.6, "p95FloorMs": 5 },
+  "backend::http.request": { "p95Multiplier": 1.6, "p95FloorMs": 10 }
+}

@@ -15,6 +15,7 @@ import { migrateLegacyStorageKeys } from '@/utils/legacyStorage'
 import './fonts.css'
 import './style.css'
 import tooltipOverflow from '@/directives/tooltipOverflow'
+import { installPerfBridge, recordPerf } from '@/utils/perfMetrics'
 import focusEnd from '@/directives/focusEnd'
 import {
   applyDiagCssOverrides,
@@ -40,6 +41,7 @@ if (windowLabel) {
   document.documentElement.setAttribute('data-window', windowLabel)
 }
 
+installPerfBridge()
 const pinia = createPinia()
 
 // 品牌更名（RustFox → Miyo）的 localStorage 旧键迁移：必须先于任何读偏好键的
@@ -104,6 +106,9 @@ async function bootstrap(): Promise<void> {
       .directive('tooltip-overflow', tooltipOverflow)
       .directive('focus-end', focusEnd)
       .mount('#app')
+    requestAnimationFrame(() => {
+      recordPerf('app.cold_start', performance.now(), { count: 1 })
+    })
     // 测试出口：spec 需要直接触发 errorHandler 验证上报链路（生产环境无副作用）。
     ;(window as unknown as { __MIYO_TEST_HOOKS__?: unknown }).__MIYO_TEST_HOOKS__ = {
       errorHandler: app.config.errorHandler,

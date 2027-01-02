@@ -45,3 +45,10 @@ java/dist/
 /frontend/playwright-report/
 /frontend/playwright-report-website/
 /frontend/test-results/
+
+# Performance results (generated locally / by scheduled stress runs)
+/perf/datasets/*.json
+/perf/results/raw/
+
+# Local perf screenshots
+/frontend/test-artifacts/

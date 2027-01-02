@@ -1,0 +1,209 @@
+{
+  "kind": "frontend",
+  "preset": "lightweight",
+  "generatedAt": "2027-01-01T16:56:48.656Z",
+  "metadata": {
+    "machine": "weihunoMacBook-Pro-2.local",
+    "platform": "darwin",
+    "release": "24.6.0",
+    "arch": "arm64",
+    "cpus": "Apple M1",
+    "cpuCount": 8,
+    "totalMemoryBytes": 17179869184,
+    "node": "v22.23.4",
+    "args": {
+      "preset": "lightweight",
+      "sizes": {
+        "endpoints": 1000,
+        "scenarios": 100,
+        "aiMessages": 1000,
+        "workflowSteps": 50,
+        "history": 1000
+      }
+    }
+  },
+  "summaries": [
+    {
+      "name": "ai_chat.first_display",
+      "unit": "ms",
+      "count": 1,
+      "min": 4,
+      "avg": 4,
+      "p50": 4,
+      "p95": 4,
+      "p99": 4,
+      "max": 4,
+      "latestMeta": {
+        "count": 0,
+        "domNodes": 193,
+        "memoryBytes": 18568674
+      }
+    },
+    {
+      "name": "ai_chat.history_paging",
+      "unit": "ms",
+      "count": 2,
+      "min": 0.7,
+      "avg": 0.85,
+      "p50": 0.7,
+      "p95": 1,
+      "p99": 1,
+      "max": 1,
+      "latestMeta": {
+        "count": 50,
+        "domNodes": 457,
+        "memoryBytes": 23216234
+      }
+    },
+    {
+      "name": "app.cold_start",
+      "unit": "ms",
+      "count": 1,
+      "min": 157.3,
+      "avg": 157.3,
+      "p50": 157.3,
+      "p95": 157.3,
+      "p99": 157.3,
+      "max": 157.3,
+      "latestMeta": {
+        "count": 1,
+        "domNodes": 71,
+        "memoryBytes": 15635467
+      }
+    },
+    {
+      "name": "ipc.payload_bytes",
+      "unit": "bytes",
+      "count": 22,
+      "min": 4,
+      "avg": 954.818,
+      "p50": 47,
+      "p95": 6416,
+      "p99": 6416,
+      "max": 6416,
+      "latestMeta": {
+        "count": 1,
+        "bytes": 6416,
+        "ipcBytes": 6416,
+        "domNodes": 457,
+        "memoryBytes": 23216234
+      }
+    },
+    {
+      "name": "workspace.first_load",
+      "unit": "ms",
+      "count": 1,
+      "min": 5.7,
+      "avg": 5.7,
+      "p50": 5.7,
+      "p95": 5.7,
+      "p99": 5.7,
+      "max": 5.7,
+      "latestMeta": {
+        "rows": 0,
+        "count": 1,
+        "domNodes": 193,
+        "memoryBytes": 18568674
+      }
+    },
+    {
+      "name": "workspace.project_switch",
+      "unit": "ms",
+      "count": 1,
+      "min": 5.7,
+      "avg": 5.7,
+      "p50": 5.7,
+      "p95": 5.7,
+      "p99": 5.7,
+      "max": 5.7,
+      "latestMeta": {
+        "rows": 0,
+        "count": 1,
+        "domNodes": 193,
+        "memoryBytes": 18568674
+      }
+    },
+    {
+      "name": "json_block.render",
+      "unit": "ms",
+      "count": 1,
+      "min": 0.752,
+      "avg": 0.752,
+      "p50": 0.752,
+      "p95": 0.752,
+      "p99": 0.752,
+      "max": 0.752,
+      "latestMeta": {
+        "count": 1,
+        "domNodes": 3
+      }
+    },
+    {
+      "name": "scenario_library.filter",
+      "unit": "ms",
+      "count": 2,
+      "min": 0.2,
+      "avg": 0.35,
+      "p50": 0.2,
+      "p95": 0.5,
+      "p99": 0.5,
+      "max": 0.5,
+      "latestMeta": {
+        "rows": 100,
+        "count": 100,
+        "domNodes": 5357,
+        "memoryBytes": 38809106
+      }
+    },
+    {
+      "name": "workflow_editor.input_latency",
+      "unit": "ms",
+      "count": 1,
+      "min": 10.9,
+      "avg": 10.9,
+      "p50": 10.9,
+      "p95": 10.9,
+      "p99": 10.9,
+      "max": 10.9,
+      "latestMeta": {
+        "count": 1,
+        "domNodes": 1105,
+        "memoryBytes": 47885076
+      }
+    },
+    {
+      "name": "endpoint_tree.first_render",
+      "unit": "ms",
+      "count": 1,
+      "min": 36,
+      "avg": 36,
+      "p50": 36,
+      "p95": 36,
+      "p99": 36,
+      "max": 36,
+      "latestMeta": {
+        "rows": 100,
+        "count": 1,
+        "domNodes": 1766,
+        "memoryBytes": 48773657
+      }
+    },
+    {
+      "name": "quicksearch.response",
+      "unit": "ms",
+      "count": 1,
+      "min": 1.6,
+      "avg": 1.6,
+      "p50": 1.6,
+      "p95": 1.6,
+      "p99": 1.6,
+      "max": 1.6,
+      "latestMeta": {
+        "rows": 1000,
+        "count": 10,
+        "domNodes": 3306,
+        "memoryBytes": 31160261
+      }
+    }
+  ]
+}
