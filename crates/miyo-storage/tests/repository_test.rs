@@ -1572,3 +1572,344 @@ async fn test_case_run_history_roundtrip() {
         .unwrap()
         .is_empty());
 }
+
+async fn make_endpoint(
+    db: &SqlitePool,
+    project_id: Uuid,
+    folder_id: Option<Uuid>,
+    name: &str,
+    method: HttpMethod,
+    path: &str,
+    sort_order: i64,
+) -> miyo_core::model::Endpoint {
+    let created = repo::create_endpoint(db, project_id, folder_id, name)
+        .await
+        .unwrap();
+    let mut ep = created.clone();
+    ep.method = method;
+    ep.path = path.to_string();
+    ep.sort_order = sort_order;
+    repo::update_endpoint(db, &ep).await.unwrap()
+}
+
+#[tokio::test]
+async fn list_endpoints_paged_filters_and_sorts_in_sql() {
+    let db = pool().await;
+    let project = repo::create_project(&db, "P1", "").await.unwrap();
+    let other = repo::create_project(&db, "P2", "").await.unwrap();
+    let folder = repo::create_folder(&db, project.id, None, "F")
+        .await
+        .unwrap();
+
+    let alpha = make_endpoint(
+        &db,
+        project.id,
+        Some(folder.id),
+        "Order Alpha",
+        HttpMethod::GET,
+        "/orders",
+        2,
+    )
+    .await;
+    let beta = make_endpoint(
+        &db,
+        project.id,
+        None,
+        "Beta",
+        HttpMethod::POST,
+        "/beta/items",
+        1,
+    )
+    .await;
+    let chinese = make_endpoint(
+        &db,
+        project.id,
+        Some(folder.id),
+        "订单查询",
+        HttpMethod::GET,
+        "/orders/{id}",
+        1,
+    )
+    .await;
+    let literal = make_endpoint(
+        &db,
+        project.id,
+        None,
+        "100% done",
+        HttpMethod::DELETE,
+        "/x_y",
+        1,
+    )
+    .await;
+    make_endpoint(
+        &db,
+        other.id,
+        None,
+        "Other project",
+        HttpMethod::GET,
+        "/orders",
+        0,
+    )
+    .await;
+
+    // 固定同 sort_order 的 created_at，验证 id 作为最终稳定排序键。
+    let fixed = "2026-01-01T00:00:00+00:00";
+    for id in [beta.id, chinese.id, literal.id] {
+        sqlx::query("UPDATE endpoints SET created_at = ? WHERE id = ?")
+            .bind(fixed)
+            .bind(id.to_string())
+            .execute(&db)
+            .await
+            .unwrap();
+    }
+    let mut tied = [beta.id, chinese.id, literal.id];
+    tied.sort();
+    let expected_tied: Vec<Uuid> = tied.to_vec();
+
+    let all = repo::list_endpoints_paged(&db, project.id, &repo::EndpointPageQuery::default())
+        .await
+        .unwrap();
+    assert_eq!(all.len(), 4, "项目隔离：其他项目接口不可见");
+    assert_eq!(
+        all.iter().map(|e| e.id).collect::<Vec<_>>(),
+        vec![
+            expected_tied[0],
+            expected_tied[1],
+            expected_tied[2],
+            alpha.id
+        ],
+        "sort_order → created_at → id 稳定排序"
+    );
+    assert!(all.iter().all(|e| e.project_id == project.id));
+
+    let by_method = repo::list_endpoints_paged(
+        &db,
+        project.id,
+        &repo::EndpointPageQuery {
+            method: Some("post".into()),
+            ..Default::default()
+        },
+    )
+    .await
+    .unwrap();
+    assert_eq!(
+        by_method.iter().map(|e| e.id).collect::<Vec<_>>(),
+        vec![beta.id]
+    );
+
+    let by_folder = repo::list_endpoints_paged(
+        &db,
+        project.id,
+        &repo::EndpointPageQuery {
+            folder_id: Some(folder.id),
+            ..Default::default()
+        },
+    )
+    .await
+    .unwrap();
+    assert_eq!(by_folder.len(), 2);
+    assert!(by_folder.iter().all(|e| e.folder_id == Some(folder.id)));
+
+    let by_name = repo::list_endpoints_paged(
+        &db,
+        project.id,
+        &repo::EndpointPageQuery {
+            name: Some("ORDER".into()),
+            ..Default::default()
+        },
+    )
+    .await
+    .unwrap();
+    assert_eq!(
+        by_name.iter().map(|e| e.id).collect::<Vec<_>>(),
+        vec![chinese.id, alpha.id],
+        "name 同时匹配名称或路径，大小写不敏感"
+    );
+
+    let by_path = repo::list_endpoints_paged(
+        &db,
+        project.id,
+        &repo::EndpointPageQuery {
+            path: Some("/orders".into()),
+            ..Default::default()
+        },
+    )
+    .await
+    .unwrap();
+    assert_eq!(by_path.len(), 2);
+
+    let literal_percent = repo::list_endpoints_paged(
+        &db,
+        project.id,
+        &repo::EndpointPageQuery {
+            name: Some("%".into()),
+            ..Default::default()
+        },
+    )
+    .await
+    .unwrap();
+    assert_eq!(
+        literal_percent.iter().map(|e| e.id).collect::<Vec<_>>(),
+        vec![literal.id],
+        "% 按字面量匹配，不作通配符"
+    );
+
+    let page = repo::list_endpoints_paged(
+        &db,
+        project.id,
+        &repo::EndpointPageQuery {
+            limit: Some(2),
+            offset: 1,
+            ..Default::default()
+        },
+    )
+    .await
+    .unwrap();
+    assert_eq!(page.len(), 2);
+    assert_eq!(page[0].id, expected_tied[1]);
+    assert_eq!(page[1].id, expected_tied[2]);
+
+    let beyond = repo::list_endpoints_paged(
+        &db,
+        project.id,
+        &repo::EndpointPageQuery {
+            offset: 99,
+            ..Default::default()
+        },
+    )
+    .await
+    .unwrap();
+    assert!(beyond.is_empty(), "offset 越界返回空结果");
+
+    let none = repo::list_endpoints_paged(
+        &db,
+        project.id,
+        &repo::EndpointPageQuery {
+            name: Some("no-such-endpoint".into()),
+            ..Default::default()
+        },
+    )
+    .await
+    .unwrap();
+    assert!(none.is_empty(), "无匹配筛选返回空结果");
+
+    let empty_project = repo::create_project(&db, "Empty", "").await.unwrap();
+    let empty =
+        repo::list_endpoints_paged(&db, empty_project.id, &repo::EndpointPageQuery::default())
+            .await
+            .unwrap();
+    assert!(empty.is_empty());
+}
+
+#[tokio::test]
+async fn list_endpoints_paged_clamps_limit_and_keeps_pages_stable() {
+    let db = pool().await;
+    let project = repo::create_project(&db, "Large", "").await.unwrap();
+    for i in 0..105 {
+        make_endpoint(
+            &db,
+            project.id,
+            None,
+            &format!("E{i:03}"),
+            HttpMethod::GET,
+            &format!("/e/{i}"),
+            i,
+        )
+        .await;
+    }
+
+    let default_page =
+        repo::list_endpoints_paged(&db, project.id, &repo::EndpointPageQuery::default())
+            .await
+            .unwrap();
+    assert_eq!(
+        default_page.len(),
+        repo::ENDPOINT_LIST_DEFAULT_LIMIT,
+        "缺省 limit 为 100"
+    );
+
+    let huge = repo::list_endpoints_paged(
+        &db,
+        project.id,
+        &repo::EndpointPageQuery {
+            limit: Some(usize::MAX),
+            ..Default::default()
+        },
+    )
+    .await
+    .unwrap();
+    assert_eq!(
+        huge.len(),
+        repo::ENDPOINT_LIST_MAX_LIMIT,
+        "超大 limit 钳制到上限"
+    );
+
+    let zero = repo::list_endpoints_paged(
+        &db,
+        project.id,
+        &repo::EndpointPageQuery {
+            limit: Some(0),
+            ..Default::default()
+        },
+    )
+    .await
+    .unwrap();
+    assert_eq!(zero.len(), 1, "limit=0 按 1 处理");
+
+    let mut paged = Vec::new();
+    let mut offset = 0usize;
+    loop {
+        let page = repo::list_endpoints_paged(
+            &db,
+            project.id,
+            &repo::EndpointPageQuery {
+                limit: Some(30),
+                offset,
+                ..Default::default()
+            },
+        )
+        .await
+        .unwrap();
+        let count = page.len();
+        paged.extend(page.into_iter().map(|e| e.id));
+        if count < 30 {
+            break;
+        }
+        offset += count;
+    }
+    assert_eq!(paged.len(), 105);
+    let unique: std::collections::HashSet<_> = paged.iter().copied().collect();
+    assert_eq!(unique.len(), 105, "连续翻页无重复、无遗漏");
+}
+
+#[tokio::test]
+async fn list_endpoint_summaries_returns_lightweight_fields_in_order() {
+    let db = pool().await;
+    let project = repo::create_project(&db, "Summary", "").await.unwrap();
+    let other = repo::create_project(&db, "Other", "").await.unwrap();
+    let folder = repo::create_folder(&db, project.id, None, "F")
+        .await
+        .unwrap();
+    let second = make_endpoint(
+        &db,
+        project.id,
+        Some(folder.id),
+        "B",
+        HttpMethod::POST,
+        "/b",
+        2,
+    )
+    .await;
+    let first = make_endpoint(&db, project.id, None, "A", HttpMethod::GET, "/a", 1).await;
+    make_endpoint(&db, other.id, None, "Other", HttpMethod::GET, "/o", 0).await;
+
+    let summaries = repo::list_endpoint_summaries(&db, project.id)
+        .await
+        .unwrap();
+    assert_eq!(summaries.len(), 2);
+    assert_eq!(summaries[0].id, first.id);
+    assert_eq!(summaries[1].id, second.id);
+    assert_eq!(summaries[1].folder_id, Some(folder.id));
+    assert_eq!(summaries[1].method, HttpMethod::POST);
+    assert_eq!(summaries[1].path, "/b");
+}

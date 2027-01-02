@@ -8,7 +8,7 @@ use chrono::{DateTime, Utc};
 use sqlx::SqlitePool;
 use uuid::Uuid;
 
-use miyo_core::{AppError, Result};
+use miyo_core::{perf::PerfTimer, AppError, Result};
 
 /// ai_messages 行元组（sqlx query_as 解包用）。
 type AiMessageTuple = (
@@ -88,6 +88,32 @@ pub async fn list_ai_sessions(db: &SqlitePool, project_id: Uuid) -> Result<Vec<A
             })
         })
         .collect()
+}
+
+/// 按 id 读取会话（用于命令层归属校验；不存在返回 None）。
+pub async fn get_ai_session(db: &SqlitePool, session_id: Uuid) -> Result<Option<AiSession>> {
+    let row: Option<(String, String, String, String, String)> = sqlx::query_as(
+        "SELECT id, project_id, title, created_at, updated_at
+         FROM ai_sessions WHERE id = ?",
+    )
+    .bind(session_id.to_string())
+    .fetch_optional(db)
+    .await
+    .map_err(db_err)?;
+    row.map(|(id, pid, title, created, updated)| {
+        Ok(AiSession {
+            id: Uuid::parse_str(&id).map_err(uuid_err)?,
+            project_id: Uuid::parse_str(&pid).map_err(uuid_err)?,
+            title,
+            created_at: DateTime::parse_from_rfc3339(&created)
+                .map_err(ts_err)?
+                .with_timezone(&Utc),
+            updated_at: DateTime::parse_from_rfc3339(&updated)
+                .map_err(ts_err)?
+                .with_timezone(&Utc),
+        })
+    })
+    .transpose()
 }
 
 /// 触碰会话（更新 updated_at；可选改标题——首条用户消息生成标题时用）。
@@ -180,6 +206,11 @@ pub async fn append_ai_messages_bulk(db: &SqlitePool, msgs: &[AiMessageRow]) -> 
     Ok(first_seq)
 }
 
+/// 会话消息默认页大小（首次打开 / 上滑加载历史 / 增量拉取共用）。
+pub const AI_MESSAGE_PAGE_DEFAULT_LIMIT: i64 = 50;
+/// 单页上限，避免异常 limit 一次拉回整段历史。
+pub const AI_MESSAGE_PAGE_MAX_LIMIT: i64 = 200;
+
 /// 会话消息 seq 游标分页（长会话治理：`after_seq` 之后最多 limit 条，升序）。
 /// `after_seq = 0` 等价于从头取。全量 [`list_ai_messages`] 保留（LLM 上下文
 /// 组装语义需要全量），前端历史渲染走本接口。
@@ -218,6 +249,61 @@ pub async fn list_ai_messages_after(
             },
         )
         .collect()
+}
+
+/// 历史分页：取 `before_seq` 之前（不含）的最近 limit 条，最终按 seq 升序返回。
+///
+/// 走 `(session_id, seq)` 复合索引倒序扫描 + LIMIT，避免 OFFSET 在超长会话里
+/// 先跳过大量行。
+pub async fn list_ai_messages_before(
+    db: &SqlitePool,
+    session_id: Uuid,
+    before_seq: i64,
+    limit: i64,
+) -> Result<Vec<AiMessageRow>> {
+    let timer = PerfTimer::start("sqlite.ai_messages.page_before");
+    let rows: Vec<AiMessageTuple> = sqlx::query_as(
+        "SELECT id, seq, role, content, tool_calls_json, tool_call_id, artifact_json, created_at
+         FROM ai_messages WHERE session_id = ? AND seq < ? ORDER BY seq DESC LIMIT ?",
+    )
+    .bind(session_id.to_string())
+    .bind(before_seq)
+    .bind(limit.max(1))
+    .fetch_all(db)
+    .await
+    .map_err(db_err)?;
+    let mut out: Vec<AiMessageRow> = rows
+        .into_iter()
+        .map(
+            |(id, seq, role, content, calls, call_id, artifact, created)| {
+                Ok(AiMessageRow {
+                    id: Uuid::parse_str(&id).map_err(uuid_err)?,
+                    session_id,
+                    seq,
+                    role,
+                    content,
+                    tool_calls_json: calls,
+                    tool_call_id: call_id,
+                    artifact_json: artifact,
+                    created_at: DateTime::parse_from_rfc3339(&created)
+                        .map_err(ts_err)?
+                        .with_timezone(&Utc),
+                })
+            },
+        )
+        .collect::<Result<Vec<_>>>()?;
+    out.reverse();
+    timer.with_rows(out.len()).finish();
+    Ok(out)
+}
+
+/// 最新一页消息（缺省首次加载），内部等价于 `before_seq = i64::MAX`。
+pub async fn list_ai_messages_latest(
+    db: &SqlitePool,
+    session_id: Uuid,
+    limit: i64,
+) -> Result<Vec<AiMessageRow>> {
+    list_ai_messages_before(db, session_id, i64::MAX, limit).await
 }
 
 /// 会话消息（seq 升序）。
@@ -328,5 +414,51 @@ mod tests {
         touch_ai_session(&db, s.id, Some("新标题")).await.unwrap();
         let list = list_ai_sessions(&db, s.project_id).await.unwrap();
         assert_eq!(list[0].title, "新标题");
+    }
+
+    #[tokio::test]
+    async fn long_session_pages_latest_before_and_after_without_offset() {
+        let db = memory_pool().await.unwrap();
+        let s = session(&db).await;
+        let rows: Vec<AiMessageRow> = (1..=5000)
+            .map(|i| AiMessageRow {
+                id: Uuid::new_v4(),
+                session_id: s.id,
+                seq: 0,
+                role: if i % 2 == 0 { "assistant" } else { "user" }.into(),
+                content: Some(format!("message {i}")),
+                tool_calls_json: None,
+                tool_call_id: None,
+                artifact_json: None,
+                created_at: Utc::now(),
+            })
+            .collect();
+        append_ai_messages_bulk(&db, &rows).await.unwrap();
+
+        let latest = list_ai_messages_latest(&db, s.id, AI_MESSAGE_PAGE_DEFAULT_LIMIT)
+            .await
+            .unwrap();
+        assert_eq!(latest.len(), 50);
+        assert_eq!(latest.first().unwrap().seq, 4951);
+        assert_eq!(latest.last().unwrap().seq, 5000);
+        assert!(latest.windows(2).all(|w| w[0].seq < w[1].seq));
+
+        let older = list_ai_messages_before(&db, s.id, latest[0].seq, 50)
+            .await
+            .unwrap();
+        assert_eq!(older.len(), 50);
+        assert_eq!(older.first().unwrap().seq, 4901);
+        assert_eq!(older.last().unwrap().seq, 4950);
+        assert!(older.windows(2).all(|w| w[0].seq < w[1].seq));
+
+        let after = list_ai_messages_after(&db, s.id, older.last().unwrap().seq, 50)
+            .await
+            .unwrap();
+        assert_eq!(after.len(), 50);
+        assert_eq!(after.first().unwrap().seq, 4951);
+        assert_eq!(after.last().unwrap().seq, 5000);
+
+        let beyond_oldest = list_ai_messages_before(&db, s.id, 1, 50).await.unwrap();
+        assert!(beyond_oldest.is_empty());
     }
 }

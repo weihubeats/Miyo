@@ -3,7 +3,7 @@
 use tauri::State;
 use uuid::Uuid;
 
-use miyo_core::model::{Endpoint, HttpMethod};
+use miyo_core::model::{Endpoint, EndpointSummary, HttpMethod};
 use miyo_storage::repository as repo;
 
 use crate::error::{CommandError, CommandResult};
@@ -16,6 +16,17 @@ pub async fn list_endpoints(
     project_id: Uuid,
 ) -> CommandResult<Vec<Endpoint>> {
     repo::list_endpoints(&state.db, project_id)
+        .await
+        .map_err(Into::into)
+}
+
+/// 列出项目下的轻量接口摘要（不含 RequestSpec）。
+#[tauri::command(rename_all = "camelCase")]
+pub async fn list_endpoint_summaries(
+    state: State<'_, AppState>,
+    project_id: Uuid,
+) -> CommandResult<Vec<EndpointSummary>> {
+    repo::list_endpoint_summaries(&state.db, project_id)
         .await
         .map_err(Into::into)
 }

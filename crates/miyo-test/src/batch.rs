@@ -18,6 +18,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 
 use futures::future::join_all;
+use miyo_core::perf::record as perf_record;
 use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
 
@@ -217,6 +218,7 @@ where
     S: FnMut(&BatchPlanItem),
     P: FnMut(BatchProgress),
 {
+    let perf_started = std::time::Instant::now();
     let total = items.len();
     let wave_size = policy.wave_size();
     let mut pending: VecDeque<BatchPlanItem> = items.into();
@@ -357,6 +359,12 @@ where
         }
     }
     on_progress(progress_of(&outcomes, total, 0));
+    perf_record(
+        "batch.schedule.execute",
+        perf_started.elapsed().as_secs_f64() * 1000.0,
+        Some(total),
+        None,
+    );
 
     BatchSummary {
         outcomes,

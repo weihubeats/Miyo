@@ -24,11 +24,13 @@ pub struct ListEndpointsArgs {
     pub name: Option<String>,
     /// 可选，HTTP 方法过滤（GET/POST/…，大小写不敏感）
     pub method: Option<String>,
+    /// 可选，路径子串过滤（大小写不敏感）
+    pub path: Option<String>,
     /// 可选，分组 UUID 过滤
     pub folder_id: Option<String>,
-    /// 可选，分页条数（配合 offset；缺省全量）
+    /// 可选，分页条数（缺省 100，最大 100）
     pub limit: Option<u64>,
-    /// 可选，分页偏移（缺省 0）
+    /// 可选，分页偏移（缺省 0；连续翻页时传上一页 offset + limit）
     pub offset: Option<u64>,
 }
 
@@ -71,7 +73,15 @@ mod tests {
         let s = generated_tool_schemas()["list_endpoints"].clone();
         assert_eq!(s["type"], "object");
         assert_eq!(s["required"], json!(["projectId"]));
-        for key in ["projectId", "name", "method", "folderId", "limit", "offset"] {
+        for key in [
+            "projectId",
+            "name",
+            "path",
+            "method",
+            "folderId",
+            "limit",
+            "offset",
+        ] {
             assert!(s["properties"].get(key).is_some(), "缺属性 {key}");
         }
         // doc 注释 → description（LLM 文档随结构体单源）

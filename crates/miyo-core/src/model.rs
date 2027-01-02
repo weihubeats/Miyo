@@ -1252,6 +1252,21 @@ pub struct Endpoint {
     pub updated_at: DateTime<Utc>,
 }
 
+/// 接口摘要：接口树 / 搜索 / 分页列表使用的轻量 DTO（不含 RequestSpec）。
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+pub struct EndpointSummary {
+    pub id: Uuid,
+    pub project_id: Uuid,
+    pub folder_id: Option<Uuid>,
+    pub name: String,
+    pub method: HttpMethod,
+    pub path: String,
+    pub description: String,
+    pub status: EndpointStatus,
+    pub sort_order: i64,
+}
+
 /// 环境变量（支持远程 / 本地双值：本地值优先覆盖远程值）。
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS))]

@@ -2,13 +2,60 @@
 
 use crate::db::db_err;
 use chrono::Utc;
-use sqlx::SqlitePool;
+use sqlx::{QueryBuilder, Sqlite, SqlitePool};
 use uuid::Uuid;
 
-use miyo_core::model::{Endpoint, EndpointStatus, HttpMethod, RequestSpec};
-use miyo_core::{AppError, Result};
+use miyo_core::model::{Endpoint, EndpointStatus, EndpointSummary, HttpMethod, RequestSpec};
+use miyo_core::{perf::PerfTimer, AppError, Result};
 
 use super::rows::EndpointRow;
+
+/// 接口列表默认页大小，也是单页上限：避免 Agent / MCP 一次拉走全量接口。
+pub const ENDPOINT_LIST_DEFAULT_LIMIT: usize = 100;
+pub const ENDPOINT_LIST_MAX_LIMIT: usize = 100;
+
+/// 数据库级接口列表筛选与分页参数。所有字段最终都经参数绑定进入 SQL。
+#[derive(Debug, Clone, Default)]
+pub struct EndpointPageQuery {
+    /// 名称或路径子串（大小写不敏感，通配符按字面量匹配）。
+    pub name: Option<String>,
+    /// 路径子串（大小写不敏感，通配符按字面量匹配）。
+    pub path: Option<String>,
+    /// HTTP 方法（大小写不敏感）。
+    pub method: Option<String>,
+    pub folder_id: Option<Uuid>,
+    /// 缺省 100，超过 100 钳制到 100，0 按 1 处理。
+    pub limit: Option<usize>,
+    pub offset: usize,
+}
+
+impl EndpointPageQuery {
+    fn resolved_limit(&self) -> usize {
+        self.limit
+            .unwrap_or(ENDPOINT_LIST_DEFAULT_LIMIT)
+            .clamp(1, ENDPOINT_LIST_MAX_LIMIT)
+    }
+}
+
+fn escape_like(input: &str) -> String {
+    let mut out = String::with_capacity(input.len());
+    for ch in input.chars() {
+        if matches!(ch, '\\' | '%' | '_') {
+            out.push('\\');
+        }
+        out.push(ch);
+    }
+    out
+}
+
+fn push_like_filter(builder: &mut QueryBuilder<'_, Sqlite>, column: &str, needle: &str) {
+    builder.push("lower(");
+    builder.push(column);
+    builder.push(") LIKE ");
+    let pattern = format!("%{}%", escape_like(&needle.to_ascii_lowercase()));
+    builder.push_bind(pattern);
+    builder.push(" ESCAPE '\\'");
+}
 
 /// 触摸父项目更新时间：接口增删改视为项目活跃（仪表板最近活动排序 / 卡片更新时间）。
 pub async fn touch_project(db: &SqlitePool, project_id: &Uuid) -> Result<()> {
@@ -168,7 +215,75 @@ pub async fn duplicate_endpoint(db: &SqlitePool, endpoint_id: Uuid) -> Result<En
     Ok(duplicate)
 }
 
+/// 接口摘要列表：只读树形列表所需列，避免把 request_json 全量反序列化进内存。
+pub async fn list_endpoint_summaries(
+    db: &SqlitePool,
+    project_id: Uuid,
+) -> Result<Vec<EndpointSummary>> {
+    let timer = PerfTimer::start("sqlite.endpoints.list_summaries");
+    #[derive(sqlx::FromRow)]
+    struct SummaryRow {
+        id: String,
+        project_id: String,
+        folder_id: Option<String>,
+        name: String,
+        method: String,
+        path: String,
+        description: String,
+        status: String,
+        sort_order: i64,
+    }
+    let rows: Vec<SummaryRow> = sqlx::query_as(
+        "SELECT id, project_id, folder_id, name, method, path, description, status, sort_order
+         FROM endpoints WHERE project_id = ? ORDER BY sort_order, created_at, id",
+    )
+    .bind(project_id.to_string())
+    .fetch_all(db)
+    .await
+    .map_err(db_err)?;
+    let out: Result<Vec<EndpointSummary>> = rows
+        .into_iter()
+        .map(|row| {
+            let status = match row.status.as_str() {
+                "designing" => EndpointStatus::Designing,
+                "developing" => EndpointStatus::Developing,
+                "testing" => EndpointStatus::Testing,
+                "released" => EndpointStatus::Released,
+                "deprecated" => EndpointStatus::Deprecated,
+                _ => EndpointStatus::Developing,
+            };
+            Ok(EndpointSummary {
+                id: row
+                    .id
+                    .parse()
+                    .map_err(|_| AppError::Validation(format!("无效接口 id：{}", row.id)))?,
+                project_id: row.project_id.parse().map_err(|_| {
+                    AppError::Validation(format!("无效项目 id：{}", row.project_id))
+                })?,
+                folder_id: row
+                    .folder_id
+                    .map(|v| {
+                        v.parse()
+                            .map_err(|_| AppError::Validation(format!("无效文件夹 id：{v}")))
+                    })
+                    .transpose()?,
+                name: row.name,
+                method: row.method.parse()?,
+                path: row.path,
+                description: row.description,
+                status,
+                sort_order: row.sort_order,
+            })
+        })
+        .collect();
+    if let Ok(ref list) = out {
+        timer.with_rows(list.len()).finish();
+    }
+    out
+}
+
 pub async fn list_endpoints(db: &SqlitePool, project_id: Uuid) -> Result<Vec<Endpoint>> {
+    let timer = PerfTimer::start("sqlite.endpoints.list_full");
     let rows: Vec<EndpointRow> = sqlx::query_as(
         "SELECT id, project_id, folder_id, name, method, path, description, status,
                 sort_order, request_json, created_at, updated_at
@@ -178,7 +293,60 @@ pub async fn list_endpoints(db: &SqlitePool, project_id: Uuid) -> Result<Vec<End
     .fetch_all(db)
     .await
     .map_err(db_err)?;
-    rows.into_iter().map(EndpointRow::into_model).collect()
+    let out: Result<Vec<Endpoint>> = rows.into_iter().map(EndpointRow::into_model).collect();
+    if let Ok(ref list) = out {
+        timer.with_rows(list.len()).finish();
+    }
+    out
+}
+
+/// 数据库级筛选 + 分页查询。保留完整 Endpoint 返回结构以兼容既有调用方，
+/// 但过滤、稳定排序和 LIMIT/OFFSET 全部在 SQLite 内完成。
+pub async fn list_endpoints_paged(
+    db: &SqlitePool,
+    project_id: Uuid,
+    query: &EndpointPageQuery,
+) -> Result<Vec<Endpoint>> {
+    let mut builder = QueryBuilder::<Sqlite>::new(
+        "SELECT id, project_id, folder_id, name, method, path, description, status,
+                sort_order, request_json, created_at, updated_at
+         FROM endpoints WHERE project_id = ",
+    );
+    builder.push_bind(project_id.to_string());
+    if let Some(name) = query.name.as_deref() {
+        builder.push(" AND (");
+        push_like_filter(&mut builder, "name", name);
+        builder.push(" OR ");
+        push_like_filter(&mut builder, "path", name);
+        builder.push(")");
+    }
+    if let Some(path) = query.path.as_deref() {
+        builder.push(" AND ");
+        push_like_filter(&mut builder, "path", path);
+    }
+    if let Some(method) = query.method.as_deref() {
+        builder.push(" AND method = ");
+        builder.push_bind(method.to_ascii_uppercase());
+    }
+    if let Some(folder_id) = query.folder_id {
+        builder.push(" AND folder_id = ");
+        builder.push_bind(folder_id.to_string());
+    }
+    builder.push(" ORDER BY sort_order, created_at, id LIMIT ");
+    builder.push_bind(query.resolved_limit() as i64);
+    builder.push(" OFFSET ");
+    builder.push_bind(query.offset.min(i64::MAX as usize) as i64);
+    let timer = PerfTimer::start("sqlite.endpoints.list_paged");
+    let rows: Vec<EndpointRow> = builder
+        .build_query_as()
+        .fetch_all(db)
+        .await
+        .map_err(db_err)?;
+    let out: Result<Vec<Endpoint>> = rows.into_iter().map(EndpointRow::into_model).collect();
+    if let Ok(ref list) = out {
+        timer.with_rows(list.len()).finish();
+    }
+    out
 }
 
 /// 带 id：原样写入接口（upsert，同一 id 重复保存时更新而非报主键冲突）。

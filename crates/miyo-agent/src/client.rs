@@ -153,10 +153,22 @@ impl ControlClient {
         self.get_json("/agent/projects").await
     }
 
-    /// 项目下的接口列表。
+    /// 项目下的完整接口列表（自动翻页；需要全量上下文的资源读取用）。
     pub async fn list_endpoints(&self, project_id: Uuid) -> Result<Vec<Endpoint>, AppError> {
-        self.get_json(&format!("/agent/endpoints/{project_id}"))
-            .await
+        const PAGE_SIZE: usize = 100;
+        let mut all = Vec::new();
+        let mut offset = 0usize;
+        loop {
+            let query = format!("limit={PAGE_SIZE}&offset={offset}");
+            let page = self.list_endpoints_filtered(project_id, &query).await?;
+            let count = page.len();
+            all.extend(page);
+            if count < PAGE_SIZE {
+                break;
+            }
+            offset = offset.saturating_add(count);
+        }
+        Ok(all)
     }
 
     /// 单个接口完整定义（大项目避免全量拉取）。

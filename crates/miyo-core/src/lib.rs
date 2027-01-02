@@ -2,6 +2,7 @@ pub mod curl_parser;
 pub mod error;
 pub mod model;
 pub mod paths;
+pub mod perf;
 pub mod render;
 pub mod sensitive;
 pub mod text;

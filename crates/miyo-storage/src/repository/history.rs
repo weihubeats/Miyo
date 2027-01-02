@@ -5,7 +5,7 @@ use sqlx::SqlitePool;
 use uuid::Uuid;
 
 use miyo_core::model::RequestHistory;
-use miyo_core::Result;
+use miyo_core::{perf::PerfTimer, Result};
 
 use super::rows::HistoryRow;
 
@@ -98,6 +98,7 @@ pub async fn list_request_histories(
     endpoint_id: Option<Uuid>,
     limit: i64,
 ) -> Result<Vec<RequestHistory>> {
+    let timer = PerfTimer::start("sqlite.history.list");
     const BASE: &str = "SELECT id, project_id, endpoint_id, method, url, status, duration_ms,
                 request_summary_json, response_summary_json, created_at
          FROM request_histories";
@@ -120,7 +121,11 @@ pub async fn list_request_histories(
         .await
         .map_err(db_err)?,
     };
-    rows.into_iter().map(HistoryRow::into_model).collect()
+    let out: Result<Vec<RequestHistory>> = rows.into_iter().map(HistoryRow::into_model).collect();
+    if let Ok(ref list) = out {
+        timer.with_rows(list.len()).finish();
+    }
+    out
 }
 
 /// 清空项目请求历史；`endpoint_id` 为 Some 时仅清该接口的记录。返回删除条数。

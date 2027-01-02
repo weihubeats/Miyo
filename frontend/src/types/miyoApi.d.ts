@@ -15,6 +15,7 @@
 import type { AuthSpec } from '@/types/generated/AuthSpec';
 import type { BodySpec } from '@/types/generated/BodySpec';
 import type { Endpoint } from '@/types/generated/Endpoint';
+import type { EndpointSummary } from '@/types/generated/EndpointSummary';
 import type { EnvironmentVariable } from '@/types/generated/EnvironmentVariable';
 import type { Folder } from '@/types/generated/Folder';
 import type { HttpMethod } from '@/types/generated/HttpMethod';
@@ -34,6 +35,7 @@ import type { TestCaseStatus } from '@/types/generated/TestCaseStatus';
 export type { AuthSpec };
 export type { BodySpec };
 export type { Endpoint };
+export type { EndpointSummary };
 export type { EnvironmentVariable };
 export type { Folder };
 export type { HttpMethod };
@@ -1040,8 +1042,6 @@ export interface AiSessionView {
 }
 
 /** AI 聊天消息（持久化视图；role: user / assistant / tool / artifact）。 */
-
-/** AI 聊天消息（持久化视图；role: user / assistant / tool / artifact）。 */
 export interface AiMessageView {
   id: string
   seq: number
@@ -1051,6 +1051,14 @@ export interface AiMessageView {
   tool_call_id: string | null
   artifact: AiArtifact | null
   created_at: string
+}
+
+/** 会话消息分页响应（Tauri IPC，camelCase 分页游标）。 */
+export interface AiMessagePage {
+  messages: AiMessageView[]
+  hasMore: boolean
+  nextCursor: number | null
+  previousCursor: number | null
 }
 
 /** 结构化产物（右栏预览面板数据源）。 */
@@ -1500,6 +1508,8 @@ export interface RunTestBatchArgs {
 
 /** 批次进度事件负载（事件 `miyo:test-batch-progress`）。 */
 export interface TestBatchProgressEvent {
+  /** 批次所属项目：前端据此丢弃切换项目后的迟到事件。 */
+  project_id: string
   batch_id: string
   status: string
   total: number

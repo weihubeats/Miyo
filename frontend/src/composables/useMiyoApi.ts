@@ -27,6 +27,7 @@ import type {
   AiSessionView,
   AiSettingsView,
   AiMessageView,
+  AiMessagePage,
   AuthSpec,
   AgentIntegrationStatus,
   AgentStatusInfo,
@@ -60,6 +61,7 @@ import type {
   CommandError,
   CurlParsed,
   Endpoint,
+  EndpointSummary,
   CollectionResult,
   CookieEntry,
   EndpointResult,
@@ -302,6 +304,9 @@ export function useMiyoApi() {
   // ---------- 接口 ----------
   const listEndpoints = (projectId: string) =>
     run(() => call<Endpoint[]>('list_endpoints', { projectId }))
+
+  const listEndpointSummaries = (projectId: string) =>
+    run(() => call<EndpointSummary[]>('list_endpoint_summaries', { projectId }))
 
   const getEndpoint = (endpointId: string) => run(() => call<Endpoint>('get_endpoint', { endpointId }))
 
@@ -1120,6 +1125,7 @@ export function useMiyoApi() {
     setActiveProject,
     getActiveProject,
     listEndpoints,
+    listEndpointSummaries,
     getEndpoint,
     saveEndpoint,
     deleteEndpoint,
@@ -1308,6 +1314,15 @@ export function useMiyoApi() {
   },
   async aiGetSession(sessionId: string): Promise<AiMessageView[]> {
     return invoke('plugin:miyo|ai_get_session', { sessionId })
+  },
+  async aiGetSessionPage(args: {
+    projectId: string
+    sessionId: string
+    beforeSeq?: number | null
+    afterSeq?: number | null
+    limit?: number
+  }): Promise<AiMessagePage> {
+    return invoke('plugin:miyo|ai_get_session_page', args)
   },
   async aiDeleteSession(sessionId: string): Promise<void> {
     await invoke('plugin:miyo|ai_delete_session', { sessionId })

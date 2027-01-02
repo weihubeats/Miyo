@@ -15,6 +15,7 @@ use miyo_core::model::{
     ApiKeyLocation, AuthSpec, BodySpec, GraphQLError, GraphQLErrorLocation, GraphQLResponse,
     GraphQLSpec, HttpMethod, KeyValue, MultipartField, MultipartValueType, RequestSpec,
 };
+use miyo_core::perf::record as perf_record;
 use miyo_core::variable::{resolve_variables, VariableMap};
 use miyo_core::AppError;
 
@@ -361,16 +362,31 @@ pub fn graphql_request_json(spec: &GraphQLSpec, vars: &VariableMap) -> Result<St
             serde_json::Value::String(operation_name),
         );
     }
-    serde_json::to_string(&serde_json::Value::Object(payload))
-        .map_err(|e| AppError::Validation(format!("GraphQL 请求构建失败：{e}")))
+    let serialize_start = std::time::Instant::now();
+    let body = serde_json::to_string(&serde_json::Value::Object(payload))
+        .map_err(|e| AppError::Validation(format!("GraphQL 请求构建失败：{e}")))?;
+    perf_record(
+        "http.request_serialize",
+        serialize_start.elapsed().as_secs_f64() * 1000.0,
+        None,
+        Some(body.len()),
+    );
+    Ok(body)
 }
 
 /// 解析 GraphQL 响应，区分 `data` 与 `errors`。
 ///
 /// 非 JSON 响应返回错误；JSON 合法但缺少 data / errors 时对应字段为空。
 pub fn parse_graphql_response(body: &[u8]) -> Result<GraphQLResponse, AppError> {
+    let parse_start = std::time::Instant::now();
     let value: serde_json::Value = serde_json::from_slice(body)
         .map_err(|e| AppError::Validation(format!("GraphQL 响应不是合法 JSON：{e}")))?;
+    perf_record(
+        "http.response_parse",
+        parse_start.elapsed().as_secs_f64() * 1000.0,
+        None,
+        Some(body.len()),
+    );
     let data = value.get("data").cloned();
     let errors = value
         .get("errors")
@@ -1108,6 +1124,7 @@ async fn send_request_inner(
     // 耗时口径：含响应体下载（与 Postman 一致）——大文件场景只计到响应头
     // 会把 30s 的下载显示成 80ms，严重误导。
     let duration_ms = start.elapsed().as_secs_f64() * 1000.0;
+    perf_record("http.request", duration_ms, None, Some(size_bytes));
     Ok(HttpResponseData {
         status,
         headers,
