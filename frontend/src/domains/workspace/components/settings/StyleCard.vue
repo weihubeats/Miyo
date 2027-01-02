@@ -11,6 +11,7 @@
  * 祖先），与页面其余部分互不影响；选中态/焦点管理同 ThemeCard。
  */
 import { useId } from 'vue'
+import MiniWorkbench from './MiniWorkbench.vue'
 
 defineProps<{
   label: string
@@ -39,22 +40,7 @@ const descId = useId()
     @click="emit('select')"
   >
     <span class="sc-preview" :data-style="styleId" aria-hidden="true">
-      <span class="sc-window">
-        <span class="sc-toolbar">
-          <span class="sc-dot" /><span class="sc-dot" /><span class="sc-dot" />
-          <span class="sc-bar" />
-        </span>
-        <span class="sc-body">
-          <span class="sc-card">
-            <span class="sc-line" />
-            <span class="sc-input" />
-            <span class="sc-actions">
-              <span class="sc-btn primary" />
-              <span class="sc-btn" />
-            </span>
-          </span>
-        </span>
-      </span>
+      <MiniWorkbench />
     </span>
     <span class="sc-meta">
       <span class="sc-name">{{ label }}</span>
@@ -92,103 +78,15 @@ const descId = useId()
   background: var(--accent-tint);
 }
 
-/* ---- 迷你界面：全部消费组件语义 token（flex 子元素显式 width，防 WKWebView 塌缩） ---- */
+/* ---- 预览容器：data-style 作用域化到子树，MiniWorkbench 全部消费真实 Token ---- */
 .sc-preview {
   display: flex;
-  flex-direction: column;
   width: 100%;
-  height: 74px;
+  height: 108px;
   border-radius: var(--radius-sm);
   overflow: hidden;
   border: 1px solid var(--border);
   background: var(--bg-app);
-}
-.sc-window {
-  flex: 1;
-  display: flex;
-  flex-direction: column;
-  width: 100%;
-  margin: 5px;
-  background: var(--bg-panel);
-  border: 1px solid var(--toolbar-border);
-  border-radius: var(--radius-sm);
-  overflow: hidden;
-}
-.sc-toolbar {
-  display: flex;
-  align-items: center;
-  gap: 3px;
-  width: 100%;
-  padding: 3px 5px;
-  border-bottom: 1px solid var(--toolbar-border);
-  background: var(--bg-panel);
-}
-.sc-dot {
-  width: 4px;
-  height: 4px;
-  flex: none;
-  border-radius: var(--radius-pill);
-  background: var(--text-3);
-  opacity: 0.55;
-}
-.sc-bar {
-  flex: 1;
-  width: auto;
-  height: 4px;
-  margin-left: 3px;
-  border-radius: var(--radius-pill);
-  background: var(--accent);
-  opacity: 0.4;
-}
-.sc-body {
-  flex: 1;
-  display: flex;
-  width: 100%;
-  padding: 5px;
-}
-.sc-card {
-  flex: 1;
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-  width: 100%;
-  padding: 6px;
-  background: var(--card-bg);
-  border: 1px solid var(--card-border);
-  border-radius: var(--card-radius);
-  box-shadow: var(--card-shadow);
-}
-.sc-line {
-  width: 62%;
-  height: 4px;
-  border-radius: var(--radius-pill);
-  background: var(--text-2);
-  opacity: 0.55;
-}
-.sc-input {
-  width: 100%;
-  height: 9px;
-  border: 1px solid var(--input-border);
-  border-radius: var(--radius-sm);
-  background: var(--input-bg);
-}
-.sc-actions {
-  display: flex;
-  gap: 4px;
-  width: 100%;
-}
-.sc-btn {
-  width: 22px;
-  height: 9px;
-  border-radius: calc(var(--radius-sm) + 1px);
-  border: 1px solid var(--btn-border);
-  background: var(--btn-bg);
-}
-.sc-btn.primary {
-  width: 30px;
-  border-color: transparent;
-  background: var(--grad-primary);
-  box-shadow: 0 1px 4px var(--primary-glow);
 }
 
 /* ---- 文案区 ---- */

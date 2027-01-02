@@ -371,6 +371,10 @@ function clearFilter(): void {
   border-bottom: 1px solid var(--border);
   background: var(--bg-code);
   color: var(--text-3);
+  transition: box-shadow var(--dur) var(--ease);
+}
+.kvt-search:focus-within {
+  box-shadow: inset 0 0 0 1px var(--accent);
 }
 .kvt-search-icon {
   flex-shrink: 0;
@@ -413,6 +417,11 @@ function clearFilter(): void {
   background: var(--bg-hover);
   color: var(--text-1);
 }
+.kvt-search-clear:focus-visible,
+.kvt-add:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: -1px;
+}
 
 .kvt-empty {
   padding: 14px 8px;
@@ -446,7 +455,7 @@ function clearFilter(): void {
 .kvt-head {
   display: flex;
   align-items: center;
-  height: 28px;
+  height: var(--row-h);
   border-bottom: 1px solid var(--border);
   /* 表头带走 --bg-code（slate-50/深 #121318）：--bg-panel 改白后与数据行
      同色仅剩 border-bottom，恢复「白卡内浅灰表头带」的层次 */
@@ -461,7 +470,7 @@ function clearFilter(): void {
 .kvt-row {
   display: flex;
   align-items: center;
-  min-height: 28px;
+  min-height: var(--row-h);
   border-bottom: 1px solid var(--border);
   transition: background var(--dur) var(--ease);
 }
@@ -511,7 +520,7 @@ function clearFilter(): void {
 }
 
 .kvt-input {
-  height: 28px;
+  height: var(--row-h);
   border: none;
   background: transparent;
   color: var(--text-1);
@@ -523,9 +532,16 @@ function clearFilter(): void {
 .kvt-input::placeholder {
   color: var(--text-3);
 }
+.kvt-input:hover:not(:focus) {
+  background: var(--bg-hover);
+}
 .kvt-input:focus {
   background: var(--bg-elevated);
   box-shadow: inset 0 0 0 1px var(--accent);
+}
+.kvt-input:disabled {
+  opacity: var(--opacity-disabled);
+  cursor: not-allowed;
 }
 
 .kvt-actions {

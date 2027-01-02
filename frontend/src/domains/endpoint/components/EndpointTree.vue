@@ -1192,7 +1192,7 @@ function onBatchMenuSelect(item: MenuItem): void {
   display: flex;
   align-items: center;
   gap: 6px;
-  min-height: 30px;
+  min-height: calc(30px * var(--density));
   padding: 3px 8px;
   border-radius: var(--radius-md);
   cursor: default;
@@ -1210,7 +1210,7 @@ function onBatchMenuSelect(item: MenuItem): void {
   align-items: center;
   gap: 5px;
   width: 100%;
-  min-height: 26px;
+  min-height: calc(26px * var(--density));
   padding: 2px 8px;
   border: none;
   border-radius: var(--radius-md);

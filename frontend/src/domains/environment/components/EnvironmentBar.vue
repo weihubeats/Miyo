@@ -71,7 +71,7 @@ function onQuickManage(): void {
   align-items: center;
   height: 32px;
   border: 1px solid var(--border);
-  border-radius: var(--radius-pill);
+  border-radius: var(--radius-md);
   background: var(--bg-hover);
   overflow: hidden;
   transition:

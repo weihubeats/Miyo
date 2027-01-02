@@ -44,8 +44,8 @@ const emit = defineEmits<{ click: [event: MouseEvent] }>()
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 28px;
-  height: 28px;
+  width: var(--h-sm);
+  height: var(--h-sm);
   flex-shrink: 0;
   border: none;
   background: transparent;
@@ -55,15 +55,14 @@ const emit = defineEmits<{ click: [event: MouseEvent] }>()
   padding: 0;
   transition:
     background var(--dur) var(--ease),
-    color var(--dur) var(--ease),
-    transform var(--dur) var(--ease);
+    color var(--dur) var(--ease);
 }
 .ib:hover:not(:disabled) {
   background: var(--bg-hover);
   color: var(--text-1);
 }
 .ib:active:not(:disabled) {
-  transform: scale(0.92);
+  background: var(--bg-active);
 }
 .ib:focus-visible {
   outline: 2px solid var(--accent);

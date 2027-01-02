@@ -13,6 +13,11 @@ const STORAGE_KEY = 'miyo-e2e-backend-v1'
 const now = () => new Date().toISOString()
 const uid = (p: string) => `${p}_${Math.random().toString(36).slice(2, 10)}`
 
+/** 延迟执行的场景运行：供取消 / 中止测试使用。 */
+const pendingScenarioRuns = new Map<string, { run: Any; timer: ReturnType<typeof setTimeout>; resolve: (v: any) => void }>()
+/** 延迟完成的批次运行：供暂停 / 恢复 / 取消测试使用。 */
+const pendingBatches = new Map<string, { timer: ReturnType<typeof setTimeout>; complete: () => void }>()
+
 interface State {
   projects: Any[]
   teams: Any[]
@@ -31,6 +36,7 @@ interface State {
   testCaseRuns: Any[]
   aiSessions: Any[]
   aiSettings: Any
+  aiDrafts: Any[]
   plugins: Any[]
   mockRules: Any[]
   mockRunning: boolean
@@ -59,6 +65,7 @@ function emptyState(): State {
     testCaseRuns: [],
     aiSessions: [],
     aiSettings: { baseUrl: '', apiKey: '', model: '', temperature: null, maxTokens: null },
+    aiDrafts: [],
     plugins: [
       {
         id: 'com.miyo.java-debug',
@@ -226,7 +233,7 @@ function runScenarioExecution(scenario: Any, environmentId: string | null): Any 
       extracted[target] = `value-for-${target}-${idx + 1}`
       variables[target] = extracted[target]
     }
-    const pass = !scenario.__failStep || scenario.__failStep !== idx
+    const pass = scenario.__failStep === undefined || scenario.__failStep !== idx
     const status = pass ? 200 : 500
     results.push({
       endpoint_id: ep?.id ?? null,
@@ -339,15 +346,43 @@ function handleBatchRun(rawArgs: Any): Any {
       error: fail ? 'assertion failed' : null,
     }
   })
-  batch.items = items
-  batch.passed_count = items.filter((i) => i.status === 'passed').length
-  batch.failed_count = items.filter((i) => i.status === 'failed').length
-  batch.pending_count = 0
-  batch.status = batch.failed_count > 0 ? 'failed' : 'completed'
-  batch.finished_at = now()
-  batch.duration_ms = 100
+  const deferMs = Number(suite?.__delayMs ?? (state as Any).__batchDelayMs ?? 0)
+  const finish = () => {
+    batch.items = items
+    batch.passed_count = items.filter((i) => i.status === 'passed').length
+    batch.failed_count = items.filter((i) => i.status === 'failed').length
+    batch.pending_count = 0
+    batch.status = batch.failed_count > 0 ? 'failed' : 'completed'
+    batch.finished_at = now()
+    batch.duration_ms = 100
+    persist()
+    queueMicrotask(() => {
+      emitSync('miyo:test-batch-progress', {
+        batch_id: batchId,
+        status: batch.status,
+        total: batch.total_count,
+        done: items.length,
+        passed: batch.passed_count,
+        failed: batch.failed_count,
+        skipped: 0,
+        cancelled: 0,
+        running: 0,
+      })
+    })
+  }
+  if (deferMs > 0) {
+    batch.items = items.map((i) => ({ ...i, status: 'pending' }))
+    batch.status = 'running'
+    state.batches.unshift(batch)
+    const timer = setTimeout(() => {
+      pendingBatches.delete(batchId)
+      if (batch.status === 'running') finish()
+    }, deferMs)
+    pendingBatches.set(batchId, { timer, complete: finish })
+    return batch
+  }
+  finish()
   state.batches.unshift(batch)
-  // 模拟实时进度事件；状态以 command 返回值为准。
   queueMicrotask(() => {
     emitSync('miyo:test-batch-progress', {
       batch_id: batchId,
@@ -364,9 +399,82 @@ function handleBatchRun(rawArgs: Any): Any {
   return batch
 }
 
+function mockPluginManifest(id: string, opts: { highRisk?: boolean; unsigned?: boolean } = {}) {
+  const permissions = opts.highRisk ? ['runtime.process.start', 'std.network'] : ['std.network']
+  return {
+    id,
+    name: 'Kafka 调试工作台',
+    description: 'Kafka 调试与消费组观察',
+    version: '0.1.3',
+    permissions,
+    platforms: ['macos-arm64', 'macos-x64', 'linux-x64', 'windows-x64'],
+    authors: ['Miyo'],
+    entry: 'index.html',
+    min_app_version: '0.0.86',
+    sdk_version: 1,
+    kind: 'ui-sidecar',
+    nav: [{ id: 'kafka', label: 'Kafka 调试工作台', route: `/p/com-miyo-kafka` }],
+  }
+}
+
+function mockPluginView(id: string, opts: { highRisk?: boolean; unsigned?: boolean } = {}) {
+  return {
+    id,
+    kind: 'ui-sidecar',
+    version: '0.1.3',
+    state: 'installed',
+    source: 'local',
+    manifest: mockPluginManifest(id, opts),
+    integrity: 'sha256-e2e',
+    signed: !opts.unsigned,
+    granted_permissions: opts.highRisk ? ['runtime.process.start', 'std.network'] : ['std.network'],
+    install_path: '/e2e/plugins/kafka',
+    error: null,
+    installed_at: now(),
+    updated_at: now(),
+    enabled: false,
+    files_verified: true,
+    last_verified_at: now(),
+  }
+}
+
 function handlePluginCommand(cmd: string, args: Any): unknown | undefined {
   if (cmd === 'plugin_list_installed') return clone(state.plugins)
-  if (cmd === 'plugin_list_catalog') return []
+  if (cmd === 'plugin_list_catalog') {
+    const java = state.plugins.find((p) => p.id === 'com.miyo.java-debug')
+    return [
+      {
+        manifest: {
+          id: 'com.miyo.java-debug',
+          name: 'Java 方法调试',
+          name_key: 'pnav.javaDebug',
+          description: '发现本机 Java 进程、注入调试 Agent、类 / Bean / 方法浏览与受控调用。',
+          description_key: 'plugins.javaDebugDesc',
+          version: '0.1.0',
+          authors: ['Miyo'],
+          icon: 'package',
+          kind: 'ui',
+          min_app_version: '0.0.86',
+          sdk_version: 1,
+          permissions: [
+            'std.storage',
+            'std.env.read',
+            'std.notify',
+            'std.log',
+            'std.events',
+            'java.process.discover',
+            'java.runtime.attach',
+            'java.class.inspect',
+            'java.method.invoke',
+          ],
+        },
+        source: 'builtin',
+        installed: Boolean(java),
+        installed_version: java ? java.version : null,
+        compatible: true,
+      },
+    ]
+  }
   if (cmd === 'plugin_market_index') {
     return {
       schemaVersion: 1,
@@ -375,72 +483,97 @@ function handlePluginCommand(cmd: string, args: Any): unknown | undefined {
       platform: 'macos-arm64',
       plugins: [
         {
-          id: 'com.miyo.kafka',
-          name: 'Kafka 调试工作台',
+          id: 'com.miyo.java-debug',
+          name: 'Java 方法调试',
           authors: ['Miyo'],
-          version: '0.1.3',
-          description: 'Kafka 调试与消费组观察',
-          category: 'middleware',
-          permissions: ['sidecar.spawn', 'std.network'],
+          version: '0.1.0',
+          description: '发现本机 Java 进程、注入调试 Agent、类 / Bean / 方法浏览与受控调用。',
+          category: 'debuggers',
+          permissions: [
+            'std.storage',
+            'std.env.read',
+            'std.notify',
+            'std.log',
+            'std.events',
+            'java.process.discover',
+            'java.runtime.attach',
+            'java.class.inspect',
+            'java.method.invoke',
+          ],
           min_app_version: '0.0.86',
           sdk_version: 1,
-          changelog: '',
-          download_url: 'https://example.test/kafka.miyo',
-          platforms: ['macos-arm64', 'macos-x64', 'linux-x64', 'windows-x64'],
-          downloads: { 'macos-arm64': 'https://example.test/kafka.miyo' },
-          installed: false,
-          installable: true,
+          changelog: '0.1.0 Java Debug 2.0：Attach 链路（launcher sidecar + 注入式 Agent + Spring 捕获）。',
+          download_url: '',
+          downloads: null,
+        },
+        {
+          id: 'com.miyo.kafka',
+          name: 'Kafka 调试',
+          authors: ['Miyo'],
+          version: '0.1.3',
+          description: 'Kafka 集群、Topic、消息生产与消费调试工作台。',
+          category: 'messaging',
+          permissions: ['std.storage', 'std.events', 'runtime.process.start', 'runtime.process.stop'],
+          min_app_version: '0.0.86',
+          sdk_version: 1,
+          changelog: '0.1.3 统一下拉组件；修复 Topic 消费者查询与 Group 保留逻辑。',
+          download_url: '',
+          icon: 'data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCA2NCA2NCI+PHJlY3Qgd2lkdGg9IjY0IiBoZWlnaHQ9IjY0IiByeD0iMTIiIGZpbGw9IiNmZmZmZmYiLz48ZyB0cmFuc2Zvcm09InRyYW5zbGF0ZSgxMiAxMikgc2NhbGUoMS42NjY3KSIgZmlsbD0iIzExMTExMSI+PHBhdGggZD0iTTkuNzEgMi4xMzZhMS40MyAxLjQzIDAgMCAwLTIuMDQ3IDBoLS4wMDdhMS40OCAxLjQ4IDAgMCAwLS40MjEgMS4wNDJjMCAuNDEuMTYxLjc3Ny40MjIgMS4wMzlsLjAwNy4wMDdjLjI1Ny4yNjQuNjE2LjQyNiAxLjAxOS40MjYuNDA0IDAgLjc2Ni0uMTYyIDEuMDI3LS40MjZsLjAwMy0uMDA3Yy4yNjEtLjI2Mi40MjEtLjYyOS40MjEtMS4wMzkgMC0uNDA4LS4xNTktLjc3Ny0uNDIxLTEuMDQySDkuNzF6TTguNjgzIDIyLjI5NWMuNDA0IDAgLjc2Ni0uMTY3IDEuMDI3LS40MjlsLjAwMy0uMDA4Yy4yNjEtLjI2MS40MjEtLjYzMS40MjEtMS4wMzYgMC0uNDEtLjE1OS0uNzc4LS40MjEtMS4wNDRIOS43MWExLjQyIDEuNDIgMCAwIDAtMS4wMjctLjQzMiAxLjQgMS40IDAgMCAwLTEuMDIuNDMyaC0uMDA3Yy0uMjYuMjY2LS40MjIuNjM0LS40MjIgMS4wNDQgMCAuNDA2LjE2MS43NzUuNDIyIDEuMDM2bC4wMDcuMDA4Yy4yNTguMjYyLjYxNy40MjkgMS4wMi40Mjl6bTcuODktNC40NjJjLjM1OS0uMDk2LjY4My0uMzMuODgyLS42ODRsLjAyNy0uMDUyYTEuNDcgMS40NyAwIDAgMCAuMTE0LTEuMDY3IDEuNDU0IDEuNDU0IDAgMCAwLS42NzUtLjg5NmwtLjAyMS0uMDE0YTEuNDI1IDEuNDI1IDAgMCAwLTEuMDc4LS4xMzJjLS4zNi4wOTEtLjY4NC4zMzUtLjg4MS42ODYtLjIuMzQ5LS4yNDEuNzUtLjE0NiAxLjExOS4wOTkuMzYzLjMzLjY5MS42NzUuODk2aC4wMDJjLjM0Ni4yMDMuNzM3LjIzOSAxLjEwMS4xNDR6bS02LjQwNS03LjM0MmEyLjA4MyAyLjA4MyAwIDAgMC0xLjQ4NS0uNjI3Yy0uNTggMC0xLjEwMy4yNDItMS40ODIuNjI3LS4zNzguMzg1LS42MTIuOTE2LS42MTIgMS41MDdzLjIzMyAxLjEyNC42MTIgMS41MTRhMi4wOCAyLjA4IDAgMCAwIDIuOTY3IDBjLjM3OS0uMzkuNjEyLS45MjMuNjEyLTEuNTE0cy0uMjMzLTEuMTIyLS42MTItMS41MDd6bS0uODM1LTIuNTFjLjg0My4xNDEgMS42LjU1MiAyLjE3OCAxLjE0NGguMDA0Yy4wOTIuMDkzLjE4Mi4xOTYuMjY1LjI5OWwxLjQ0Ni0uODUxYTMuMTc2IDMuMTc2IDAgMCAxLS4wNDctMS44MDggMy4xNDkgMy4xNDkgMCAwIDEgMS40NTYtMS45MjZsLjAyNS0uMDE2YTMuMDYyIDMuMDYyIDAgMCAxIDIuMzQ1LS4zMDZjLjc3LjIxIDEuNDY1LjcyMSAxLjg5OCAxLjQ4MnYuMDAyYy40MzEuNzU3LjUxOCAxLjYyNi4zMTMgMi40MDhhMy4xNDUgMy4xNDUgMCAwIDEtMS40NTYgMS45MjhsLS4xOTguMTE4aC0uMDJhMy4wOTUgMy4wOTUgMCAwIDEtMi4xNTQuMjAxIDMuMTI3IDMuMTI3IDAgMCAxLTEuNTE0LS45NDRsLTEuNDQ0Ljg0OGE0LjE2MiA0LjE2MiAwIDAgMSAwIDIuODc5bDEuNDQ0Ljg0NmMuNDEzLS40Ny45MzktLjc4OSAxLjUxNC0uOTQ0YTMuMDQxIDMuMDQxIDAgMCAxIDIuMzcxLjMxOWwuMDQ4LjAyM3YuMDAyYTMuMTcgMy4xNyAwIDAgMSAxLjQwOCAxLjkwNiAzLjIxNSAzLjIxNSAwIDAgMS0uMzEzIDIuNDA1bC0uMDI2LjA1My0uMDAzLS4wMDVhMy4xNDcgMy4xNDcgMCAwIDEtMS44NjcgMS40MzYgMy4wOTYgMy4wOTYgMCAwIDEtMi4zNzEtLjMxOHYtLjAwNmEzLjE1NiAzLjE1NiAwIDAgMS0xLjQ1Ni0xLjkyNyAzLjE3NSAzLjE3NSAwIDAgMSAuMDQ3LTEuODA1bC0xLjQ0Ni0uODQ4YTMuOTA1IDMuOTA1IDAgMCAxLS4yNjUuMjk0bC0uMDA0LjAwNWEzLjkzOCAzLjkzOCAwIDAgMS0yLjE3OCAxLjEzOHYxLjY5OWEzLjA5IDMuMDkgMCAwIDEgMS41Ni44NjJsLjAwMi4wMDRjLjU2NS41NzIuOTE0IDEuMzY4LjkxNCAyLjI0MyAwIC44NzMtLjM1IDEuNjY0LS45MTQgMi4yMzlsLS4wMDIuMDA5YTMuMSAzLjEgMCAwIDEtMi4yMS45MzEgMy4xIDMuMSAwIDAgMS0yLjIwNi0uOTNoLS4wMDJ2LS4wMDlhMy4xODYgMy4xODYgMCAwIDEtLjkxNi0yLjIzOWMwLS44NzUuMzUtMS42NzIuOTE2LTIuMjQzdi0uMDA0aC4wMDJhMy4xIDMuMSAwIDAgMSAxLjU1OC0uODYydi0xLjY5OWEzLjkyNiAzLjkyNiAwIDAgMS0yLjE3Ni0xLjEzOGwtLjAwNi0uMDA1YTQuMDk4IDQuMDk4IDAgMCAxLTEuMTczLTIuODc0YzAtMS4xMjIuNDUyLTIuMTM2IDEuMTczLTIuODcyaC4wMDZhMy45NDcgMy45NDcgMCAwIDEgMi4xNzYtMS4xNDRWNi4yODlhMy4xMzcgMy4xMzcgMCAwIDEtMS41NTgtLjg2NGgtLjAwMnYtLjAwNGEzLjE5MiAzLjE5MiAwIDAgMS0uOTE2LTIuMjQzYzAtLjg3MS4zNS0xLjY2OS45MTYtMi4yNDNsLjAwMi0uMDAyQTMuMDg0IDMuMDg0IDAgMCAxIDguNjgzIDBjLjg2MSAwIDEuNjQxLjM1NSAyLjIxLjkzMnYuMDAyaC4wMDJjLjU2NS41NzQuOTE0IDEuMzcyLjkxNCAyLjI0MyAwIC44NzYtLjM1IDEuNjY3LS45MTQgMi4yNDNsLS4wMDIuMDA1YTMuMTQyIDMuMTQyIDAgMCAxLTEuNTYuODY0djEuNjkyem04LjEyMS0xLjEyOWwtLjAxMi0uMDE5YTEuNDUyIDEuNDUyIDAgMCAwLS44Ny0uNjY4IDEuNDMgMS40MyAwIDAgMC0xLjEwMy4xNDZoLjAwMmMtLjM0Ny4yLS41OC41MjktLjY3Ny44OTYtLjA5NS4zNjUtLjA1NC43NjguMTQ2IDEuMTE5bC4wMDcuMDA5Yy4yLjM0Ny41MTkuNTc5Ljg3NC42NzMuMzU3LjEwMy43NTUuMDU5IDEuMDk4LS4xNDRsLjAxOS0uMDA5YTEuNDcgMS40NyAwIDAgMCAuNjU3LS44ODUgMS40OTMgMS40OTMgMCAwIDAtLjE0MS0xLjExOCIvPjwvZz48L3N2Zz4=',
+          downloads: {
+            'linux-x64': 'https://example.test/com.miyo.kafka-0.1.3-linux-x64.miyo',
+            'macos-arm64': 'https://example.test/com.miyo.kafka-0.1.3-macos-arm64.miyo',
+            'macos-x64': 'https://example.test/com.miyo.kafka-0.1.3-macos-x64.miyo',
+            'windows-x64': 'https://example.test/com.miyo.kafka-0.1.3-windows-x64.miyo',
+          },
+        },
+        {
+          id: 'com.miyo.xxl-job',
+          name: 'XXL-JOB 管理工作台',
+          authors: ['Miyo'],
+          version: '0.0.1',
+          description: 'XXL-JOB 调度管理工作台：多 Admin 实例管理、任务管理与手动触发、GLUE 源码与历史版本、Cron 调试、执行器管理、调度 / 执行日志。',
+          category: 'scheduling',
+          permissions: ['std.storage', 'std.events', 'runtime.process.start', 'runtime.process.stop'],
+          min_app_version: '0.0.86',
+          sdk_version: 1,
+          changelog: '0.0.1 首个独立发布：Admin 实例管理、调度总览、任务管理、GLUE 开发工作台、Cron 调试、执行器管理与调度日志工作台。',
+          download_url: '',
+          icon: 'data:image/webp;base64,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',
+          downloads: {
+            'linux-x64': 'https://example.test/com.miyo.xxl-job-0.0.1-linux-x64.miyo',
+            'macos-arm64': 'https://example.test/com.miyo.xxl-job-0.0.1-macos-arm64.miyo',
+            'macos-x64': 'https://example.test/com.miyo.xxl-job-0.0.1-macos-x64.miyo',
+            'windows-x64': 'https://example.test/com.miyo.xxl-job-0.0.1-windows-x64.miyo',
+          },
         },
       ],
     }
   }
   if (cmd === 'plugin_inspect_package' || cmd === 'plugin_inspect_from_url') {
+    const src = String(args.path ?? args.url ?? '')
+    const unsigned = src.includes('unsigned')
+    const highRisk = src.includes('high') || (src.includes('kafka') && !unsigned)
     return {
-      id: 'com.miyo.kafka',
-      name: 'Kafka 调试工作台',
-      version: '0.1.3',
-      author: 'Miyo',
-      description: 'Kafka 调试与消费组观察',
-      permissions: ['sidecar.spawn', 'std.network'],
-      signed: true,
-      trust: 'official',
-      valid: true,
-      platform: 'macos-arm64',
-      files: [],
+      manifest: mockPluginManifest('com.miyo.kafka', { highRisk, unsigned }),
+      integrity: 'sha256-e2e',
+      signed: !unsigned,
+      origin: cmd === 'plugin_inspect_from_url' ? 'remote' : 'package',
+      path: src,
     }
   }
   if (cmd === 'plugin_install_from_path' || cmd === 'plugin_install_from_cached' || cmd === 'plugin_update_from_path') {
-    let plugin = state.plugins.find((p) => p.id === 'com.miyo.kafka')
-    if (!plugin) {
-      plugin = {
-        id: 'com.miyo.kafka',
-        kind: 'ui-sidecar',
-        version: '0.1.3',
-        state: 'installed',
-        source: 'local',
-        manifest: {
-          id: 'com.miyo.kafka',
-          name: 'Kafka 调试工作台',
-          description: 'Kafka 调试与消费组观察',
-          version: '0.1.3',
-          permissions: ['sidecar.spawn', 'std.network'],
-          platforms: ['macos-arm64', 'macos-x64', 'linux-x64', 'windows-x64'],
-          authors: ['Miyo'],
-          nav: [{ id: 'kafka', label: 'Kafka 调试工作台', route: '/p/com-miyo-kafka' }],
-        },
-        integrity: 'sha256-e2e',
-        signed: true,
-        granted_permissions: [],
-        install_path: '/e2e/plugins/kafka',
-        error: null,
-        installed_at: now(),
-        updated_at: now(),
-        enabled: false,
-        files_verified: true,
-        last_verified_at: now(),
-      }
-      state.plugins.push(plugin)
+    const src = String(args.path ?? args.url ?? '')
+    const unsigned = src.includes('unsigned')
+    const highRisk = src.includes('high') || (src.includes('kafka') && !unsigned)
+    const id = src.includes('fail') ? 'com.miyo.kafka-fail' : 'com.miyo.kafka'
+    let plugin = state.plugins.find((p) => p.id === id)
+    if (!plugin || cmd === 'plugin_install_from_path') {
+      plugin = mockPluginView(id, { highRisk, unsigned })
+      const idx = state.plugins.findIndex((p) => p.id === id)
+      if (idx >= 0) state.plugins[idx] = plugin
+      else state.plugins.push(plugin)
     }
+    persist()
     return clone(plugin)
   }
   if (cmd === 'plugin_set_enabled') {
@@ -450,10 +583,12 @@ function handlePluginCommand(cmd: string, args: Any): unknown | undefined {
       plugin.state = plugin.enabled ? 'enabled' : 'installed'
       plugin.updated_at = now()
     }
+    persist()
     return clone(plugin)
   }
   if (cmd === 'plugin_uninstall') {
     state.plugins = state.plugins.filter((p) => p.id !== args.id)
+    persist()
     return null
   }
   if (cmd === 'plugin_sidecar_start') {
@@ -471,7 +606,17 @@ function handlePluginCommand(cmd: string, args: Any): unknown | undefined {
   if (cmd === 'plugin_data_get') return null
   if (cmd === 'plugin_data_set') return null
   if (cmd === 'plugin_session_create') return 'e2e-session-token'
-  if (cmd === 'plugin_report_error') return null
+  if (cmd === 'plugin_report_error') {
+    const plugin = state.plugins.find((p) => p.id === args.id)
+    if (plugin) {
+      plugin.enabled = false
+      plugin.state = 'error'
+      plugin.error = String(args.message ?? '')
+      plugin.updated_at = now()
+      persist()
+    }
+    return null
+  }
   if (cmd === 'plugin_rollback') return { version: '0.1.3' }
   return undefined
 }
@@ -701,6 +846,52 @@ export async function invokeMock<T>(cmd: string, args: Any = {}): Promise<T> {
       const scenarioId = args.scenario_id ?? args.scenarioId ?? args.id
       const sc = state.scenarios.find((s) => s.id === scenarioId) ?? state.scenarios[0]
       if (!sc) throw { code: 'NOT_FOUND', message: 'scenario not found' }
+      const delayMs = Number(sc.__runDelayMs ?? 0)
+      if (delayMs > 0) {
+        const runId = args.run_id ?? uid('run')
+        const envId = args.environmentId ?? args.environment_id ?? null
+        const run: Any = {
+          id: runId,
+          scenario_id: sc.id,
+          scenario_name: sc.name,
+          project_id: sc.project_id,
+          environment_id: envId,
+          status: 'running',
+          trigger: 'manual',
+          started_at: now(),
+          finished_at: null,
+          duration_ms: null,
+          total_steps: (sc.steps ?? []).length,
+          ok_count: 0,
+          fail_count: 0,
+          skipped_count: 0,
+          failure_kind: null,
+          failed_step_index: null,
+          failed_step_name: null,
+          recovered: false,
+          variables: {},
+          results: [],
+          cancelled: false,
+          stopped_on_failure: false,
+          vars_snapshots: [],
+          warnings: [],
+        }
+        state.scenarioRuns.unshift(run)
+        persist()
+        return await new Promise<T>((resolve) => {
+          const timer = setTimeout(() => {
+            pendingScenarioRuns.delete(runId)
+            const idx = state.scenarioRuns.indexOf(run)
+            if (idx >= 0) state.scenarioRuns.splice(idx, 1)
+            const done = runScenarioExecution(sc, envId)
+            done.id = runId
+            state.scenarioRuns.unshift(done)
+            persist()
+            resolve(clone(done) as T)
+          }, delayMs)
+          pendingScenarioRuns.set(runId, { run, timer, resolve })
+        })
+      }
       const run = runScenarioExecution(sc, args.environmentId ?? args.environment_id ?? null)
       if (args.run_id) run.id = args.run_id
       persist()
@@ -773,8 +964,32 @@ export async function invokeMock<T>(cmd: string, args: Any = {}): Promise<T> {
       return { total: state.scenarioRuns.length, ok: 0, failed: 0 } as T
     case 'list_recent_scenario_runs':
       return clone(state.scenarioRuns).slice(0, args.limit ?? 20) as T
-    case 'cancel_scenario_run':
+    case 'cancel_scenario_run': {
+      const runId = args.runId ?? args.run_id
+      const pending = pendingScenarioRuns.get(runId) ?? [...pendingScenarioRuns.values()].find((p) => p.run.status === 'running')
+      if (pending) {
+        clearTimeout(pending.timer)
+        pendingScenarioRuns.delete(pending.run.id)
+        pending.run.status = 'cancelled'
+        pending.run.cancelled = true
+        pending.run.finished_at = now()
+        pending.run.duration_ms = 1
+        pending.run.failure_kind = 'cancelled'
+        persist()
+        pending.resolve(clone(pending.run) as T)
+      } else {
+        const running = state.scenarioRuns.find((r) => (r.id === runId || !runId) && r.status === 'running')
+        if (running) {
+          running.status = 'cancelled'
+          running.cancelled = true
+          running.finished_at = now()
+          running.duration_ms = 1
+          running.failure_kind = 'cancelled'
+          persist()
+        }
+      }
       return true as T
+    }
     case 'delete_scenario_run':
       state.scenarioRuns = state.scenarioRuns.filter((r) => r.id !== args.runId)
       persist()
@@ -841,23 +1056,71 @@ export async function invokeMock<T>(cmd: string, args: Any = {}): Promise<T> {
         }),
       ) as T
     case 'get_test_batch':
-      return clone(state.batches.find((b) => b.id === args.batchId) ?? null) as T
+      return clone(state.batches.find((b) => b.id === (args.id ?? args.batchId)) ?? null) as T
     case 'cancel_test_batch':
     case 'pause_test_batch':
     case 'resume_test_batch': {
-      const b = state.batches.find((x) => x.id === args.batchId)
+      const batchId = args.id ?? args.batchId
+      const b = state.batches.find((x) => x.id === batchId)
+      const pending = pendingBatches.get(batchId)
+      if (b && bare === 'cancel_test_batch') {
+        if (pending) clearTimeout(pending.timer)
+        pendingBatches.delete(batchId)
+        b.status = 'cancelled'
+        b.finished_at = now()
+        b.cancelled_count = (b.items ?? []).filter((i: Any) => i.status === 'pending').length
+        b.items = (b.items ?? []).map((i: Any) => (i.status === 'pending' ? { ...i, status: 'cancelled' } : i))
+      } else if (b && bare === 'pause_test_batch') {
+        if (pending) clearTimeout(pending.timer)
+        b.status = 'paused'
+      } else if (b && bare === 'resume_test_batch') {
+        if (pending) {
+          pending.timer = setTimeout(() => {
+            pendingBatches.delete(batchId)
+            if (b.status === 'running') pending.complete()
+          }, 400)
+          b.status = 'running'
+        } else {
+          b.status = 'completed'
+        }
+      }
       if (b) {
-        b.status = bare === 'cancel_test_batch' ? 'cancelled' : bare === 'pause_test_batch' ? 'paused' : 'completed'
+        b.updated_at = now()
+        persist()
+        if (bare === 'pause_test_batch' || bare === 'resume_test_batch') {
+          queueMicrotask(() => {
+            emitSync('miyo:test-batch-progress', {
+              batch_id: b.id,
+              status: b.status,
+              total: b.total_count,
+              done: (b.items ?? []).length,
+              passed: b.passed_count ?? 0,
+              failed: b.failed_count ?? 0,
+              skipped: 0,
+              cancelled: 0,
+              running: b.status === 'running' ? 1 : 0,
+            })
+          })
+        }
       }
       persist()
       return clone(b) as T
     }
     case 'delete_test_batch':
-      state.batches = state.batches.filter((b) => b.id !== args.batchId)
+      state.batches = state.batches.filter((b) => b.id !== (args.id ?? args.batchId))
       persist()
       return undefined as T
-    case 'recover_test_batches':
-      return [] as T
+    case 'recover_test_batches': {
+      const recovered = state.batches
+        .filter((b) => b.status === 'running')
+        .map((b) => {
+          b.status = 'interrupted'
+          b.updated_at = now()
+          return b
+        })
+      persist()
+      return clone(recovered) as T
+    }
 
     // ---- 测试用例 ----
     case 'list_test_cases':
@@ -1011,7 +1274,8 @@ export async function invokeMock<T>(cmd: string, args: Any = {}): Promise<T> {
       const sid = session.id
       const pid = session.project_id
       queueMicrotask(() => {
-        if (String(message ?? '').includes('审批')) {
+        const text = String(message ?? '')
+        if (text.includes('审批')) {
           emitSync('miyo:ai-chat', {
             sessionId: sid,
             projectId: pid,
@@ -1040,7 +1304,125 @@ export async function invokeMock<T>(cmd: string, args: Any = {}): Promise<T> {
           })
           return
         }
-        for (const chunk of ['正在分析：', String(message ?? '')]) {
+        const emitArtifact = (artifactType: string, data: Any) => {
+          const session = state.aiSessions.find((s) => s.id === sid)
+          if (session) {
+            session.messages.push({
+              id: uid('msg'),
+              role: 'artifact',
+              content: '',
+              artifact: { type: artifactType, data },
+              created_at: now(),
+            })
+            session.updated_at = now()
+            persist()
+          }
+          emitSync('miyo:ai-chat', { sessionId: sid, projectId: pid, type: 'delta', delta: `已生成${artifactType}` })
+          emitSync('miyo:ai-chat', { sessionId: sid, projectId: pid, type: 'artifact', artifactType, data })
+          emitSync('miyo:ai-chat', { sessionId: sid, projectId: pid, type: 'done' })
+        }
+        if (text.includes('分析场景运行') || text.includes('失败分析')) {
+          emitArtifact('failure_analysis', {
+            ok: false,
+            total_steps: 1,
+            failed: 1,
+            root_cause_summary: '断言失败：响应状态与预期不符',
+            rerun_advice: { should_rerun: true, reason: '修复草稿已生成' },
+            failed_steps: [
+              {
+                index: 0,
+                name: '下单',
+                method: 'POST',
+                error_type: 'assertion',
+                error: 'expected 200, got 500',
+                status: 500,
+                possible_causes: ['服务端异常', '请求参数缺失'],
+                suggestions: ['检查订单接口入参', '确认测试环境可用'],
+                assertion_failures: [],
+                root_cause: true,
+              },
+            ],
+            disclaimer: 'E2E mock analysis',
+          })
+          return
+        }
+        if (text.includes('修复建议') || text.includes('修复')) {
+          const sc = state.scenarios[0]
+          const steps = (sc?.steps ?? []).map((st: Any) => ({ ...st, enabled: true }))
+          if (steps.length > 0) {
+            steps[0] = { ...steps[0], extract: [{ name: 'orderNo', from: 'body', path: '$.orderNo' }] }
+          }
+          emitArtifact('fix_proposal', {
+            run_id: 'run-e2e',
+            scenario_id: sc?.id ?? 'sc-ai',
+            analysis: {
+              ok: false,
+              total_steps: steps.length || 1,
+              failed: 1,
+              root_cause_summary: '断言失败：响应状态与预期不符',
+              rerun_advice: { should_rerun: true, reason: '修复草稿已生成' },
+              failed_steps: [
+                {
+                  index: 0,
+                  name: '下单',
+                  method: 'POST',
+                  error_type: 'assertion',
+                  error: 'expected 200, got 500',
+                  status: 500,
+                  possible_causes: ['服务端异常'],
+                  suggestions: ['补充 extract 以传递链路变量'],
+                  assertion_failures: [],
+                  root_cause: true,
+                },
+              ],
+              disclaimer: 'E2E mock analysis',
+            },
+            changes: [
+              {
+                step_index: 0,
+                step_name: '下单',
+                kind: 'extract',
+                field: 'extract',
+                before: '[]',
+                after: 'orderNo ← $.orderNo',
+                reason: '下一步依赖订单号',
+              },
+            ],
+            draft_steps: steps,
+          })
+          return
+        }
+        if (text.includes('场景草稿') || text.includes('生成场景')) {
+          const eps = state.endpoints.filter((ep) => ep.project_id === pid)
+          const scenarioId = `sc-ai-${uid('x')}`
+          emitArtifact('scenario_draft', {
+            scenario: {
+              id: scenarioId,
+              project_id: pid,
+              name: 'AI 生成下单支付链路',
+              description: '由 AI 测试工作区生成的场景草稿',
+              category: '',
+              folder_id: null,
+              sort_order: state.scenarios.length,
+              __failStep: 0,
+              steps: (eps.length ? eps : [{ id: 'ep-missing' }]).slice(0, 2).map((ep: Any, i: number) => ({
+                endpoint_id: ep.id,
+                name: ep.name ?? `步骤 ${i + 1}`,
+                enabled: true,
+                extract: i === 0 ? [{ name: 'orderId', from: 'body', path: '$.id' }] : [],
+                assertions: [{ type: 'status', op: 'eq', expected: 200 }],
+              })),
+              created_at: now(),
+              updated_at: now(),
+            },
+            adjustments: [],
+            warnings: [],
+            var_dependencies: [],
+            write_operations: [],
+          })
+          return
+        }
+        for (const chunk of ['正在分析：', text]) {
           emitSync('miyo:ai-chat', { sessionId: sid, projectId: pid, type: 'delta', delta: chunk })
         }
         emitSync('miyo:ai-chat', { sessionId: sid, projectId: pid, type: 'done' })
@@ -1080,13 +1462,48 @@ export async function invokeMock<T>(cmd: string, args: Any = {}): Promise<T> {
     case 'ai_generate_test_case_drafts':
     case 'ai_propose_fix':
       return [] as T
-    case 'ai_save_scenario_draft':
-      return uid('draft') as T
-    case 'ai_list_scenario_drafts':
-      return [] as T
-    case 'ai_apply_scenario_draft':
-    case 'ai_revert_scenario_draft':
+    case 'ai_save_scenario_draft': {
+      const draft = {
+        id: uid('draft'),
+        scenario_id: args.scenarioId ?? args.scenario_id ?? null,
+        base: clone(args.base),
+        draft: clone(args.draft),
+        summary: args.summary ?? '',
+        source: args.source ?? 'chat',
+        created_at: now(),
+        applied_at: null,
+      }
+      state.aiDrafts.unshift(draft)
+      persist()
+      return draft.id as T
+    }
+    case 'ai_list_scenario_drafts': {
+      const sid = args.scenarioId ?? args.scenario_id
+      const limit = Number(args.limit ?? 20)
+      return clone(state.aiDrafts.filter((d) => !sid || d.scenario_id === sid).slice(0, limit)) as T
+    }
+    case 'ai_apply_scenario_draft': {
+      const id = args.draftId ?? args.draft_id
+      const draft = state.aiDrafts.find((d) => d.id === id)
+      if (draft) {
+        const idx = state.scenarios.findIndex((s) => s.id === draft.scenario_id)
+        if (idx >= 0) state.scenarios[idx] = { ...state.scenarios[idx], ...draft.draft, steps: clone(draft.draft.steps) }
+        draft.applied_at = now()
+        persist()
+      }
       return undefined as T
+    }
+    case 'ai_revert_scenario_draft': {
+      const id = args.draftId ?? args.draft_id
+      const draft = state.aiDrafts.find((d) => d.id === id)
+      if (draft) {
+        const idx = state.scenarios.findIndex((s) => s.id === draft.scenario_id)
+        if (idx >= 0) state.scenarios[idx] = { ...state.scenarios[idx], ...draft.base, steps: clone(draft.base.steps) }
+        draft.applied_at = null
+        persist()
+      }
+      return undefined as T
+    }
 
     default:
       if (bare.startsWith('list_')) return [] as T
@@ -1101,6 +1518,8 @@ export interface E2EWindowApi {
   seed: (patch: Partial<State>) => void
   emit: (event: string, payload?: unknown) => void
   calls: string[]
+  /** mock 的 @tauri-apps/plugin-dialog open() 返回值（本地包安装等流程用）。 */
+  dialogPick?: string | string[] | null
   makeProject: typeof makeProject
   makeEndpoint: typeof makeEndpoint
   makeEnvironment: typeof makeEnvironment

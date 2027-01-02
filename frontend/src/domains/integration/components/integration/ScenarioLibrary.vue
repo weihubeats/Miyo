@@ -885,12 +885,14 @@ async function onImport(): Promise<void> {
             @click="viewMode = 'card'"
           />
         </div>
-        <button class="miyo-btn miyo-btn-sm" type="button" @click="openCreateFolder(null)">
-          <Icon name="folder-plus" :size="13" /> {{ t('integration.folderNew') }}
-        </button>
-        <button class="miyo-btn miyo-btn-sm miyo-btn-primary" type="button" @click="onCreate">
-          <Icon name="plus" :size="13" /> {{ t('integration.libNew') }}
-        </button>
+        <div class="lib-toolbar-actions">
+          <button class="miyo-btn miyo-btn-sm" type="button" @click="openCreateFolder(null)">
+            <Icon name="folder-plus" :size="13" /> {{ t('integration.folderNew') }}
+          </button>
+          <button class="miyo-btn miyo-btn-sm miyo-btn-primary" type="button" @click="onCreate">
+            <Icon name="plus" :size="13" /> {{ t('integration.libNew') }}
+          </button>
+        </div>
       </div>
 
       <!-- 分类过滤 chips -->
@@ -1346,6 +1348,14 @@ async function onImport(): Promise<void> {
 .lib-status-filter {
   flex: none;
   width: 108px;
+}
+
+.lib-toolbar-actions {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-left: auto;
 }
 
 .lib-view-toggle {

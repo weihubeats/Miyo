@@ -432,6 +432,11 @@ defineExpose({ expandAll, collapseAll, matchCount })
   min-width: 0;
   white-space: pre;
   color: var(--text-1);
+  transition: background var(--dur) var(--ease);
+}
+.jt-line:hover,
+.jt-line:focus-within {
+  background: var(--bg-hover);
 }
 
 .jt-gutter {
@@ -532,6 +537,11 @@ defineExpose({ expandAll, collapseAll, matchCount })
 .jt-act:hover {
   background: var(--bg-hover);
   color: var(--text-1);
+}
+.jt-toggle:focus-visible,
+.jt-act:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 1px;
 }
 
 /* 语法着色（--tok-* 统一色阶，与请求 Body 编辑器共用，见 constants/editorTheme.ts）。

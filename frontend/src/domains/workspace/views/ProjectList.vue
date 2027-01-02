@@ -162,8 +162,17 @@ const activities = ref<RecentActivity[]>([])
 /** 三态：loading（加载中）/ error（失败可重试）/ ready（已拿到结果，可能为空）。 */
 const activitiesState = ref<'loading' | 'error' | 'ready'>('loading')
 
-/** 最多展示 4 条：摘要卡高度固定，多出的记录留给历史页。 */
-const recentActivities = computed(() => activities.value.slice(0, 4))
+/** 最近活动默认折叠为单行摘要，展开后展示完整列表（最多 6 条）。 */
+const recentActivities = computed(() => activities.value)
+const activitiesOpen = ref(false)
+const activitySummary = computed(() => {
+  const first = activities.value[0]
+  if (!first) return ''
+  return t('projectlist.activitiesSummary', {
+    n: activities.value.length,
+    project: first.project_name,
+  })
+})
 
 async function loadActivities(): Promise<void> {
   activitiesState.value = 'loading'
@@ -910,9 +919,11 @@ useWindowDrag(topBarEl)
       <WindowControls />
     </header>
 
-    <div class="dash-body">
+    <div class="dash-subnav">
       <DashboardNav />
+    </div>
 
+    <div class="dash-body">
       <main class="dash-main">
         <div v-if="loadError" class="miyo-inline-error" role="alert">
           <span class="miyo-inline-error-text">{{ t('workspace.loadFail', { v: loadError }) }}</span>
@@ -922,137 +933,118 @@ useWindowDrag(topBarEl)
         </div>
 
         <template v-else>
-          <section class="summary-grid">
-            <!-- 卡片 1：Hero 欢迎语 + 真实统计（可点击跳转） -->
-            <div class="stat-card">
-              <span class="stat-icon tint-indigo"><Icon name="gauge" :size="17" /></span>
-              <div class="stat-body">
-                <div class="hero-greet">
-                  <p class="hero-title">{{ greeting }}</p>
-                  <p class="hero-sub">
-                    {{ t('projectlist.heroSub') }}
-                    <button
-                      v-if="statsError"
-                      class="stats-retry miyo-btn miyo-btn-sm miyo-btn-danger"
-                      type="button"
-                      @click="loadCounts"
-                    >
-                      <Icon name="refresh" :size="11" /> {{ t('projectlist.statsRetry') }}
-                    </button>
-                  </p>
-                </div>
-                <!--
-                  四个数字都是跨项目汇总，首页没有「按维度看明细」的对应物，
-                  故一律不可点击（做成按钮只会把用户带进无关项目）。
-                  title 保留为悬停说明，解释数字口径。
-                -->
-                <div class="hero-stats">
-                  <div class="hero-stat" :title="t('projectlist.statProjectsHint')">
-                    <span class="hero-value num">{{ statText(totalProjects, false) }}</span>
-                    <span class="hero-label"><Icon name="folder" :size="12" /> {{ t('projectlist.totalProjects') }}</span>
-                  </div>
-                  <span class="hero-divider" aria-hidden="true"></span>
-                  <div class="hero-stat" :title="t('projectlist.statApisHint')">
-                    <span class="hero-value num">{{ statText(totalApis) }}</span>
-                    <span class="hero-label"><Icon name="plug" :size="12" /> {{ t('projectlist.totalApis') }}</span>
-                  </div>
-                  <span class="hero-divider" aria-hidden="true"></span>
-                  <div class="hero-stat" :title="t('projectlist.statScenariosHint')">
-                    <span class="hero-value num">{{ statText(totalScenarios) }}</span>
-                    <span class="hero-label"><Icon name="play" :size="12" /> {{ t('projectlist.totalScenarios') }}</span>
-                  </div>
-                  <span class="hero-divider" aria-hidden="true"></span>
-                  <div
-                    class="hero-stat"
+          <section class="dash-head">
+            <div class="dash-head-copy">
+              <div class="dash-title-row">
+                <h1 class="dash-title">{{ t('projectlist.heading') }}</h1>
+                <span class="dash-count num">{{ resultSummary }}</span>
+                <div class="dash-stats">
+                  <span class="dash-stat" :title="t('projectlist.statProjectsHint')">
+                    {{ t('projectlist.totalProjects') }} <b class="num">{{ statText(totalProjects, false) }}</b>
+                  </span>
+                  <span class="dash-stat" :title="t('projectlist.statApisHint')">
+                    {{ t('projectlist.totalApis') }} <b class="num">{{ statText(totalApis) }}</b>
+                  </span>
+                  <span class="dash-stat" :title="t('projectlist.statScenariosHint')">
+                    {{ t('projectlist.totalScenarios') }} <b class="num">{{ statText(totalScenarios) }}</b>
+                  </span>
+                  <span
+                    class="dash-stat"
                     :title="t('projectlist.statRequestsHint', { ok: requestBreakdown.ok, fail: requestBreakdown.fail })"
                   >
-                    <span class="hero-value num">{{ statText(totalRequests) }}</span>
-                    <span class="hero-label"><Icon name="zap" :size="12" /> {{ t('projectlist.totalRequests') }}</span>
-                  </div>
-                </div>
-              </div>
-            </div>
-
-            <!-- 卡片 2：快速开始（右列 2×2 操作入口，填满 hero 右侧留白） -->
-            <div class="stat-card">
-              <span class="stat-icon tint-amber"><Icon name="zap" :size="16" /></span>
-              <div class="stat-body">
-                <span class="stat-label">{{ t('projectlist.quickStart') }}</span>
-                <div class="quick-grid">
-                  <button class="miyo-btn miyo-btn-primary" type="button" :title="t('projectlist.scratchHint')" @click="showScratch = true">
-                    <Icon name="send" :size="13" /> {{ t('projectlist.quickRequest') }}
-                  </button>
-                  <button class="miyo-btn" type="button" :title="t('projectlist.newProject')" @click="showCreate = true">
-                    <Icon name="plus" :size="13" /> {{ t('projectlist.createProject') }}
-                  </button>
+                    {{ t('projectlist.totalRequests') }} <b class="num">{{ statText(totalRequests) }}</b>
+                  </span>
                   <button
-                    class="miyo-btn"
-                    type="button"
-                    :title="t('projectlist.importHint')"
-                    @click="droppedText = ''; showImport = true"
-                  >
-                    <Icon name="download" :size="13" /> {{ t('projectlist.importProject') }}
-                  </button>
-                  <button class="miyo-btn" type="button" :title="t('pnav.realtimeHint')" @click="router.push('/realtime')">
-                    <Icon name="globe" :size="13" /> {{ t('pnav.realtime') }}
-                  </button>
-                </div>
-              </div>
-            </div>
-            <!-- 卡片 3：最近活动（通栏时间线：方法 / 项目 / 接口 / 状态 / 耗时 / 时间） -->
-            <div class="stat-card">
-              <span class="stat-icon tint-violet"><Icon name="history" :size="16" /></span>
-              <div class="stat-body">
-                <div class="stat-head">
-                  <span class="stat-label">{{ t('projectlist.recentActivity') }}</span>
-                  <button
-                    v-if="activitiesState === 'error'"
+                    v-if="statsError"
                     class="stats-retry miyo-btn miyo-btn-sm miyo-btn-danger"
                     type="button"
-                    @click="loadActivities"
+                    @click="loadCounts"
                   >
-                    <Icon name="refresh" :size="11" /> {{ t('projectlist.activityRetry') }}
+                    <Icon name="refresh" :size="11" /> {{ t('projectlist.statsRetry') }}
                   </button>
                 </div>
-                <!-- 三态：加载中给骨架，失败给重试，成功后才谈「暂无活动」 -->
-                <div v-if="activitiesState === 'loading'" class="tl-skeleton" aria-busy="true">
-                  <Skeleton v-for="i in 3" :key="i" width="100%" height="30px" radius="8px" />
-                </div>
-                <div v-else-if="recentActivities.length" class="timeline">
-                  <button
-                    v-for="a in recentActivities"
-                    :key="a.id"
-                    class="tl-item"
-                    type="button"
-                    :title="a.url"
-                    @click="enterActivity(a)"
-                  >
-                    <span class="tl-badge" :class="methodBadgeTone(actTone(a))">{{ actBadgeText(a) }}</span>
-                    <span class="tl-main">
-                      <!-- 第 1 行：项目名（左）+ 状态 / 耗时 / 时间（右） -->
-                      <span class="tl-line">
-                        <span class="tl-name">{{ a.project_name }}</span>
-                        <span class="tl-meta">
-                          <span class="tl-status" :class="statusCls(a.status)">{{ a.status ?? '—' }}</span>
-                          <span v-if="a.duration_ms != null" class="tl-dur num">{{ formatDurationShort(a.duration_ms) }}</span>
-                          <span class="tl-time">{{ timeAgo(a.created_at) }}</span>
-                        </span>
-                      </span>
-                      <!-- 第 2 行：接口名 + 路径（路径去掉域名只留 pathname） -->
-                      <span class="tl-path mono">
-                        <span v-if="a.endpoint_name" class="tl-epname">{{ a.endpoint_name }}</span>
-                        <span class="tl-url">{{ activityPath(a) }}</span>
-                      </span>
-                    </span>
-                  </button>
-                </div>
-                <span v-else-if="activitiesState === 'error'" class="stat-sub">
-                  {{ t('projectlist.activityLoadFail') }}
-                </span>
-                <span v-else class="stat-sub">{{ t('projectlist.noActivity') }}</span>
               </div>
+              <p class="dash-sub">{{ greeting }} · {{ t('projectlist.heroSub') }}</p>
             </div>
+            <div class="dash-head-actions">
+              <button
+                class="miyo-btn miyo-btn-sm"
+                type="button"
+                :title="t('projectlist.scratchHint')"
+                @click="showScratch = true"
+              >
+                <Icon name="send" :size="13" /> {{ t('projectlist.quickRequest') }}
+              </button>
+              <button class="miyo-btn miyo-btn-sm miyo-btn-primary" type="button" @click="showCreate = true">
+                <Icon name="plus" :size="14" /> {{ t('projectlist.newProject') }}
+              </button>
+            </div>
+          </section>
 
+          <!-- 最近活动：单行摘要条（默认折叠），有数据时按需展开完整列表 -->
+          <section class="recent-strip" :class="{ open: activitiesOpen }">
+            <div class="recent-head">
+              <span class="recent-title">
+                <Icon name="history" :size="13" /> {{ t('projectlist.recentActivity') }}
+              </span>
+              <span v-if="activitiesState === 'ready' && recentActivities.length" class="recent-summary">
+                {{ activitySummary }}
+              </span>
+              <span v-else-if="activitiesState === 'ready'" class="recent-summary muted">
+                {{ t('projectlist.noActivity') }}
+              </span>
+              <span class="recent-spacer" />
+              <button
+                v-if="activitiesState === 'error'"
+                class="stats-retry miyo-btn miyo-btn-sm miyo-btn-danger"
+                type="button"
+                @click="loadActivities"
+              >
+                <Icon name="refresh" :size="11" /> {{ t('projectlist.activityRetry') }}
+              </button>
+              <button
+                v-if="recentActivities.length"
+                class="recent-toggle"
+                type="button"
+                :aria-expanded="activitiesOpen"
+                @click="activitiesOpen = !activitiesOpen"
+              >
+                {{ activitiesOpen ? t('projectlist.activitiesCollapse') : t('projectlist.activitiesExpand') }}
+                <Icon name="chevron-down" :size="12" />
+              </button>
+            </div>
+            <div v-if="activitiesState === 'loading'" class="recent-loading" aria-busy="true">
+              <Skeleton width="100%" height="14px" radius="4px" />
+            </div>
+            <div v-else-if="activitiesState === 'error'" class="recent-error">
+              {{ t('projectlist.activityLoadFail') }}
+            </div>
+            <div v-else-if="activitiesOpen && recentActivities.length" class="timeline recent-timeline">
+              <button
+                v-for="a in recentActivities"
+                :key="a.id"
+                class="tl-item"
+                type="button"
+                :title="a.url"
+                @click="enterActivity(a)"
+              >
+                <span class="tl-badge" :class="methodBadgeTone(actTone(a))">{{ actBadgeText(a) }}</span>
+                <span class="tl-main">
+                  <span class="tl-line">
+                    <span class="tl-name">{{ a.project_name }}</span>
+                    <span class="tl-meta">
+                      <span class="tl-status" :class="statusCls(a.status)">{{ a.status ?? '—' }}</span>
+                      <span v-if="a.duration_ms != null" class="tl-dur num">{{ formatDurationShort(a.duration_ms) }}</span>
+                      <span class="tl-time">{{ timeAgo(a.created_at) }}</span>
+                    </span>
+                  </span>
+                  <span class="tl-path mono">
+                    <span v-if="a.endpoint_name" class="tl-epname">{{ a.endpoint_name }}</span>
+                    <span class="tl-url">{{ activityPath(a) }}</span>
+                  </span>
+                </span>
+              </button>
+            </div>
           </section>
 
           <section class="toolbar">
@@ -1083,7 +1075,6 @@ useWindowDrag(topBarEl)
                 pop-auto-width
               />
             </div>
-            <span class="toolbar-count num" :class="{ filtered: hasActiveFilters }">{{ resultSummary }}</span>
             <div class="toolbar-right">
               <div class="view-toggle" role="group" :aria-label="t('projectlist.viewToggle')">
                 <button
@@ -1110,11 +1101,8 @@ useWindowDrag(topBarEl)
               <button v-if="hasActiveFilters" class="clear-btn miyo-btn" type="button" @click="closeFilters">
                 <Icon name="x" :size="12" /> {{ t('projectlist.clearFilters') }}
               </button>
-              <button class="miyo-btn" type="button" @click="showTeamMgr = true">
-                <Icon name="users" :size="14" /> {{ t('team.manage') }}
-              </button>
-              <button class="miyo-btn miyo-btn-primary" type="button" @click="showCreate = true">
-                <Icon name="plus" :size="14" /> {{ t('projectlist.newProject') }}
+              <button class="miyo-btn miyo-btn-sm" type="button" @click="showTeamMgr = true">
+                <Icon name="users" :size="13" /> {{ t('team.manage') }}
               </button>
             </div>
           </section>
@@ -1137,7 +1125,6 @@ useWindowDrag(topBarEl)
                   >
                     <Icon name="chevron-down" :size="13" />
                   </button>
-                  <span class="team-avatar"><Icon name="users" :size="12" /></span>
                   <h2 class="team-name">{{ g.team.name }}</h2>
                   <!-- 单团队视角：括号计数；全部分组：等宽胶囊 Badge -->
                   <span v-if="isSingleTeamView" class="team-count-text">
@@ -1334,16 +1321,23 @@ useWindowDrag(topBarEl)
 
 /* ---------- 顶部栏（高度对齐全局顶栏阶梯 44px：PageHeader .miyo-topbar 单源） ---------- */
 .dash-top {
-  height: 44px;
+  height: var(--topbar-h);
   flex-shrink: 0;
   display: flex;
   align-items: center;
-  gap: 16px;
+  gap: 12px;
   padding: 0 16px;
   border-bottom: 1px solid var(--border);
   background: var(--bg-panel);
   cursor: grab;
   user-select: none;
+}
+
+/* 顶栏下的紧凑工作台导航条（Dashboard Shell 专属；替代常驻左侧导航） */
+.dash-subnav {
+  flex-shrink: 0;
+  border-bottom: 1px solid var(--border);
+  background: var(--bg-panel);
 }
 
 /* 标签条在顶栏内占满品牌与设置之间 */
@@ -1394,7 +1388,6 @@ useWindowDrag(topBarEl)
   color: var(--text-on-accent);
   border-radius: var(--radius-md);
   background: var(--grad-primary);
-  box-shadow: 0 2px 8px var(--primary-glow);
 }
 
 .top-title {
@@ -1424,26 +1417,31 @@ useWindowDrag(topBarEl)
   align-items: center;
 }
 
-/* ---------- 主体：导航 + 内容 ---------- */
+/* ---------- 主体：内容区（全宽 + 最大宽度约束，不再有常驻侧栏） ---------- */
 .dash-body {
   flex: 1;
   min-height: 0;
   display: flex;
+  flex-direction: column;
+  background: var(--bg-app);
 }
 
 /* 统一左右内边距；纵向节奏由 flex gap 统一控制（不允许横向滚动）。
    窄窗口收紧内边距，把宽度让给卡片（卡片列数由 --card-min 与容器宽度算出）。 */
 .dash-main {
   --dash-pad: 28px;
-  --card-min: 290px;
+  --card-min: 236px;
   flex: 1;
+  width: 100%;
+  max-width: 1440px;
+  margin: 0 auto;
   min-width: 0;
   overflow-y: auto;
   overflow-x: hidden;
-  padding: 24px var(--dash-pad) 32px;
+  padding: 16px var(--dash-pad) 28px;
   display: flex;
   flex-direction: column;
-  gap: 16px;
+  gap: 12px;
   scroll-behavior: smooth;
 }
 @media (max-width: 1280px) {
@@ -1459,7 +1457,7 @@ useWindowDrag(topBarEl)
 @media (max-width: 720px) {
   .dash-main {
     --dash-pad: 12px;
-    --card-min: 240px;
+    --card-min: 210px;
   }
 }
 
@@ -1485,19 +1483,179 @@ useWindowDrag(topBarEl)
   }
 }
 
+/* ---------- 首页标题区：Projects + 紧凑单行统计 + 主操作 ---------- */
+.dash-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px 20px;
+  flex-wrap: wrap;
+  padding: 2px 0 4px;
+}
+.dash-head-copy {
+  flex: 1 1 420px;
+  min-width: 0;
+}
+.dash-title-row {
+  display: flex;
+  align-items: baseline;
+  gap: 8px 12px;
+  flex-wrap: wrap;
+  min-width: 0;
+}
+.dash-title {
+  margin: 0;
+  font-size: var(--fs-xl);
+  font-weight: 600;
+  letter-spacing: -0.01em;
+  color: var(--text-1);
+  line-height: 1.2;
+}
+.dash-count {
+  font-size: var(--fs-xs);
+  color: var(--text-3);
+  white-space: nowrap;
+}
+.dash-stats {
+  display: flex;
+  align-items: center;
+  gap: 4px 14px;
+  flex-wrap: wrap;
+  padding-left: 14px;
+  border-left: 1px solid var(--border);
+  min-width: 0;
+}
+.dash-stat {
+  font-size: var(--fs-xs);
+  color: var(--text-3);
+  white-space: nowrap;
+}
+.dash-stat b {
+  margin-left: 3px;
+  font-family: var(--font-mono);
+  font-weight: 600;
+  color: var(--text-1);
+  font-variant-numeric: tabular-nums;
+}
+.dash-sub {
+  margin: 4px 0 0;
+  font-size: var(--fs-xs);
+  color: var(--text-3);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.dash-head-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  flex-shrink: 0;
+}
+@media (max-width: 1180px) {
+  .dash-stats {
+    border-left: 0;
+    padding-left: 0;
+  }
+}
+
+/* ---------- 最近活动：单行摘要条（默认折叠，有数据时按需展开） ---------- */
+.recent-strip {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+.recent-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 22px;
+  padding: 0 2px;
+  min-width: 0;
+}
+.recent-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  flex-shrink: 0;
+  font-size: var(--fs-xs);
+  font-weight: 600;
+  color: var(--text-2);
+  white-space: nowrap;
+}
+.recent-summary {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: var(--fs-xs);
+  color: var(--text-3);
+}
+.recent-summary.muted {
+  color: var(--text-3);
+}
+.recent-spacer {
+  flex: 1;
+}
+.recent-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  flex-shrink: 0;
+  padding: 2px 4px;
+  border: none;
+  border-radius: var(--radius-sm);
+  background: none;
+  color: var(--text-3);
+  font: inherit;
+  font-size: var(--fs-xs);
+  cursor: pointer;
+}
+.recent-toggle:hover {
+  color: var(--text-1);
+  background: var(--bg-hover);
+}
+.recent-toggle svg {
+  transition: transform var(--dur) var(--ease);
+}
+.recent-strip.open .recent-toggle svg {
+  transform: rotate(180deg);
+}
+.recent-loading {
+  padding: 0 10px 6px;
+}
+.recent-error {
+  padding: 0 10px 6px;
+  font-size: var(--fs-xs);
+  color: var(--danger);
+}
+.recent-timeline {
+  margin-top: 0;
+  padding: 2px 4px 6px;
+  border-top: 1px solid var(--border);
+}
+
 /* 卡片统一：圆角 / 描边 / 无渐变无投影（hover 仅提亮描边） */
 .stat-card {
   display: flex;
   align-items: flex-start;
   gap: 14px;
-  padding: 18px 20px;
-  border-radius: var(--radius-xl);
+  padding: 12px 16px;
+  border-radius: var(--radius-md);
   border: 1px solid var(--border);
   background: var(--bg-panel);
   transition: border-color var(--dur) var(--ease);
 }
 .stat-card:hover {
   border-color: var(--border-strong);
+}
+.recent-card .stat-icon {
+  width: 30px;
+  height: 30px;
+  border-radius: var(--radius);
+}
+.recent-card .stat-label {
+  line-height: 1.6;
 }
 
 /* 图标底座：圆角方块 + 分色微光（indigo / violet / amber 三档） */
@@ -1600,16 +1758,15 @@ useWindowDrag(topBarEl)
   white-space: nowrap;
 }
 
-/* 分区小标题：Obsidian 式小字 caps */
+/* 分区小标题：中性小标题（不做全大写/大字距装饰） */
 .stat-label {
   display: inline-flex;
   align-items: center;
   gap: 5px;
-  font-size: var(--fs-xxs);
-  font-weight: 700;
-  letter-spacing: 0.09em;
-  text-transform: uppercase;
-  color: var(--text-3);
+  font-size: var(--fs-xs);
+  font-weight: var(--fw-semibold);
+  line-height: 1.5;
+  color: var(--text-2);
 }
 
 /* 卡片标题行：标题左，状态/重试右 */
@@ -1790,10 +1947,10 @@ useWindowDrag(topBarEl)
 .add-card {
   display: flex;
   align-items: center;
-  gap: 12px;
-  padding: 14px 18px;
-  border: 1px dashed var(--border-strong);
-  border-radius: var(--radius-xl);
+  gap: 8px;
+  padding: 6px 10px;
+  border: 1px dashed var(--border);
+  border-radius: var(--radius);
   background: transparent;
   transition:
     border-color var(--dur) var(--ease),
@@ -1968,15 +2125,19 @@ useWindowDrag(topBarEl)
    长内容把轨道撑出容器（曾导致横向滚动条、卡片被切出屏幕）。 */
 .card-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(var(--card-min, 290px), 1fr));
-  gap: 16px;
+  grid-template-columns: repeat(auto-fill, minmax(var(--card-min, 236px), 1fr));
+  gap: 10px;
 }
 
 /* ---------- 列表模式：紧凑行 ---------- */
 .team-list {
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  margin-top: 6px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  overflow: hidden;
+  background: var(--bg-panel);
 }
 
 /* ---------- 团队分组：轻量 Divider（无大卡片外壳，网格直接铺在主背景上） ---------- */
@@ -1994,9 +2155,20 @@ useWindowDrag(topBarEl)
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: 12px 0 10px;
-  margin-top: 4px;
+  padding: 6px 2px 5px;
+  margin-top: 2px;
   border-bottom: 1px solid var(--border);
+}
+.team-divider-actions {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  opacity: 0;
+  transition: opacity var(--dur) var(--ease);
+}
+.team-group:hover .team-divider-actions,
+.team-divider:focus-within .team-divider-actions {
+  opacity: 1;
 }
 .team-divider-left {
   display: flex;
@@ -2042,8 +2214,8 @@ useWindowDrag(topBarEl)
   height: 22px;
   flex-shrink: 0;
   border-radius: var(--radius-sm);
-  background: var(--accent-tint);
-  color: var(--accent);
+  background: var(--bg-hover);
+  color: var(--text-3);
 }
 .team-name {
   margin: 0;
@@ -2055,12 +2227,9 @@ useWindowDrag(topBarEl)
   white-space: nowrap;
 }
 .team-badge {
-  padding: 1px 8px;
   font-size: var(--fs-xxs);
   font-family: var(--font-mono);
   color: var(--text-3);
-  background: var(--bg-hover);
-  border-radius: var(--radius-pill);
 }
 /* 单团队视角的括号计数：纯弱化文本，无胶囊底 */
 .team-count-text {
@@ -2081,16 +2250,16 @@ useWindowDrag(topBarEl)
 /* ---------- 加载骨架（与卡片网格同列型） ---------- */
 .sk-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(var(--card-min, 290px), 1fr));
-  gap: 16px;
+  grid-template-columns: repeat(auto-fill, minmax(var(--card-min, 236px), 1fr));
+  gap: 10px;
 }
 .sk-card {
   display: flex;
   align-items: flex-start;
-  gap: 14px;
-  padding: 18px 20px;
+  gap: 12px;
+  padding: 12px 14px;
   border: 1px solid var(--border);
-  border-radius: var(--radius-xl);
+  border-radius: var(--radius-md);
   background: var(--bg-panel);
 }
 .sk-lines {

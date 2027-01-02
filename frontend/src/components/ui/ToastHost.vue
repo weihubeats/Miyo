@@ -142,7 +142,8 @@ function onAction(item: ToastItem): void {
   font-size: var(--fs-xs);
   color: var(--miyo-text-secondary);
   line-height: 1.45;
-  word-break: break-all;
+  word-break: break-word;
+  overflow-wrap: anywhere;
 }
 
 .miyo-toast-close {
@@ -160,6 +161,10 @@ function onAction(item: ToastItem): void {
 .miyo-toast-close:hover {
   color: var(--miyo-text);
   background: var(--miyo-hover);
+}
+.miyo-toast-close:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 1px;
 }
 
 /* Toast 动作按钮视觉走全局 miyo-btn-sm，仅保留在 Toast 内的 flex 布局职责 */

@@ -951,7 +951,7 @@ onBeforeUnmount(() => {
 .top-bar {
   display: flex;
   align-items: center;
-  height: 44px;
+  height: var(--topbar-h);
   padding: 0 12px;
   gap: 12px;
   flex-shrink: 0;

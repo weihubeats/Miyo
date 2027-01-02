@@ -16,7 +16,6 @@ import { invoke } from '@tauri-apps/api/core'
 import PageHeader from '@/components/navigation/PageHeader.vue'
 import Icon from '@/components/ui/Icon.vue'
 import IconButton from '@/components/ui/IconButton.vue'
-import SearchInput from '@/components/ui/SearchInput.vue'
 import Modal from '@/components/ui/Modal.vue'
 import StatusBadge, { type StatusTone } from '@/components/ui/StatusBadge.vue'
 import SegmentedControl from '@/components/ui/SegmentedControl.vue'
@@ -36,6 +35,10 @@ import type { PluginCatalogView } from '@/types/generated/PluginCatalogView'
 import type { PluginManifest } from '@/types/generated/PluginManifest'
 import type { PluginView } from '@/types/generated/PluginView'
 import PluginDetailDrawer from '@/domains/plugins/components/PluginDetailDrawer.vue'
+import PluginMarketCard from '@/domains/plugins/components/PluginMarketCard.vue'
+import PluginMarketFilters from '@/domains/plugins/components/PluginMarketFilters.vue'
+import PluginMarketDetailDrawer from '@/domains/plugins/components/PluginMarketDetailDrawer.vue'
+import type { MarketCardItem } from '@/domains/plugins/components/marketTypes'
 
 const router = useRouter()
 const route = useRoute()
@@ -49,6 +52,7 @@ const IPC_PREFIX = 'plugin:miyo|'
 type CenterTab = 'installed' | 'market'
 /** 页签持久化：刷新后回到上次视图（非法值回已安装）。 */
 const tab = ref<CenterTab>((() => {
+  if (route.query.tab === 'market') return 'market'
   try {
     return localStorage.getItem('miyo.plugins-tab') === 'market' ? 'market' : 'installed'
   } catch {
@@ -62,6 +66,14 @@ watch(tab, (v) => {
     // 写失败静默
   }
 })
+
+/** 支持 /plugins?tab=market 深链（工作台切换器「浏览插件市场」入口）。 */
+function applyTabQuery(): void {
+  if (route.query.tab !== 'market') return
+  tab.value = 'market'
+  void router.replace({ path: route.path, query: { ...route.query, tab: undefined } })
+}
+watch(() => route.query.tab, applyTabQuery)
 const tabItems = computed(() => [
   { value: 'installed', label: t('plugins.tabInstalled') },
   { value: 'market', label: t('plugins.tabMarket') },
@@ -69,6 +81,7 @@ const tabItems = computed(() => [
 
 /** 守卫重定向（停用插件路由访问被拦到这里）：提示 + 清参数。 */
 onMounted(() => {
+  applyTabQuery()
   void manager.refreshInstalled()
   void loadCatalog()
   void loadMarketIndex()
@@ -130,10 +143,11 @@ const marketItems = computed(() => {
       return (
         e.name.toLowerCase().includes(q) ||
         e.id.toLowerCase().includes(q) ||
-        e.description.toLowerCase().includes(q)
+        e.description.toLowerCase().includes(q) ||
+        e.authors.some((author) => author.toLowerCase().includes(q))
       )
     })
-    .map((entry) => {
+    .map<MarketCardItem>((entry) => {
       const catalogEntry = catalog.value.find((c) => c.manifest.id === entry.id) ?? null
       const installedView = installedList.find((e) => e.view.id === entry.id) ?? null
       const compatible =
@@ -147,10 +161,15 @@ const marketItems = computed(() => {
         compatible,
         platformSupported: isMarketPlatformSupported(entry, hostPlatform.value),
         downloadUrl: resolveMarketDownloadUrl(entry, hostPlatform.value),
+        builtin: Boolean(catalogEntry),
       }
     })
 })
 
+function clearMarketFilters(): void {
+  marketQuery.value = ''
+  marketCategory.value = 'all'
+}
 async function copyDownloadUrl(url: string): Promise<void> {
   try {
     await navigator.clipboard.writeText(url)
@@ -161,12 +180,6 @@ async function copyDownloadUrl(url: string): Promise<void> {
 }
 
 // ---------- 安装 / 更新 / 卸载 ----------
-
-/** 版本可比（market 条目已装且目录版本更新）。 */
-function updateAvailable(entry: PluginCatalogView): boolean {
-  if (!entry.installed || !entry.installed_version) return false
-  return entry.installed_version !== entry.manifest.version
-}
 
 const installing = ref(false)
 async function onInstall(entry: PluginCatalogView): Promise<void> {
@@ -450,6 +463,36 @@ function closeDetail(): void {
   detailOpen.value = false
   detailId.value = null
 }
+
+// ---------- 市场插件详情抽屉 ----------
+const marketDetailOpen = ref(false)
+const marketDetail = ref<MarketCardItem | null>(null)
+function openMarketDetail(item: MarketCardItem): void {
+  marketDetail.value = item
+  marketDetailOpen.value = true
+}
+function closeMarketDetail(): void {
+  marketDetailOpen.value = false
+  marketDetail.value = null
+}
+async function installMarketEntry(entry: PluginCatalogView): Promise<void> {
+  closeMarketDetail()
+  await onInstall(entry)
+}
+async function updateMarketEntry(entry: PluginCatalogView): Promise<void> {
+  closeMarketDetail()
+  await onUpdate(entry)
+}
+async function remoteInstallMarketEntry(entry: MarketEntryView, url: string): Promise<void> {
+  closeMarketDetail()
+  await onRemoteInstall(entry, url)
+}
+function viewInstalledFromMarket(pluginId: string): void {
+  closeMarketDetail()
+  tab.value = 'installed'
+  detailId.value = pluginId
+  detailOpen.value = true
+}
 </script>
 
 <template>
@@ -554,151 +597,51 @@ function closeDetail(): void {
       </section>
 
       <!-- 市场 -->
-      <section v-else class="pg-list" aria-label="market">
-        <div class="pg-market-tools">
-          <SearchInput
-            v-model="marketQuery"
-            size="md"
-            class="pg-market-search"
-            :placeholder="t('plugins.marketSearch')"
-          />
-          <!-- 索引信任徽章：官方签名 / 随应用静态分发 -->
-          <span
-            class="pg-market-trust"
-            :class="{ official: marketTrust === 'official' }"
-            :title="marketTrust === 'official' ? t('plugins.marketTrustOfficialHint') : t('plugins.marketTrustUnsignedHint')"
-          >
-            {{ marketTrust === 'official' ? t('plugins.marketTrustOfficial') : t('plugins.marketTrustUnsigned') }}
-          </span>
-          <div class="pg-market-cats">
-            <button
-              v-for="c in categories"
-              :key="c"
-              class="pg-cat-chip"
-              :class="{ active: marketCategory === c }"
-              type="button"
-              @click="marketCategory = c"
-            >
-              {{ c === 'all' ? t('plugins.marketAllCategories') : t(`plugins.category${c.charAt(0).toUpperCase() + c.slice(1)}`) }}
-            </button>
-          </div>
+      <section v-else class="pg-list pg-market-list" aria-label="market">
+        <PluginMarketFilters
+          v-model:query="marketQuery"
+          v-model:category="marketCategory"
+          :categories="categories"
+          :total-count="marketEntries.length"
+          :result-count="marketItems.length"
+          :trust="marketTrust"
+          @clear="clearMarketFilters"
+        />
+        <div v-if="catalogLoading" class="pg-loading" role="status" aria-live="polite">
+          <Spinner />
+          <span>{{ t('plugins.loadingMarket') }}</span>
         </div>
-        <div v-if="catalogLoading" class="pg-loading"><Spinner /></div>
         <EmptyState
-          v-else-if="marketItems.length === 0"
+          v-else-if="marketEntries.length === 0"
           icon="package"
           :title="t('plugins.emptyMarket')"
           :description="t('plugins.emptyMarketHint')"
         />
-        <article v-for="item in marketItems" v-else :key="item.entry.id" class="pg-card">
-          <div class="pg-card-main pg-card-static">
-            <span class="pg-icon pg-icon--fallback" aria-hidden="true">
-              <Icon name="package" :size="18" />
-            </span>
-            <div class="pg-card-text">
-              <div class="pg-card-title">
-                <span class="pg-name">{{ item.entry.name }}</span>
-                <span class="pg-ver">v{{ item.entry.version }}</span>
-                <span class="pg-src">{{ t(`plugins.category${item.entry.category.charAt(0).toUpperCase() + item.entry.category.slice(1)}`) }}</span>
-                <StatusBadge
-                  v-if="item.installed"
-                  tone="ok"
-                  :label="t('plugins.installedBadge')"
-                />
-                <StatusBadge
-                  v-else-if="!item.compatible"
-                  tone="fail"
-                  :label="t('plugins.incompatible', { v: item.entry.min_app_version })"
-                />
-                <StatusBadge
-                  v-else-if="!item.platformSupported"
-                  tone="fail"
-                  :label="t('plugins.platformUnsupported')"
-                />
-              </div>
-              <p class="pg-desc">{{ item.entry.description }}</p>
-              <div class="pg-meta">
-                <span>{{ item.entry.authors.join(', ') || '—' }}</span>
-                <span>·</span>
-                <span>{{ item.entry.permissions.length }} {{ t('plugins.permCount') }}</span>
-              </div>
-              <!-- 权限声明：安装前明示（最小知情） -->
-              <div class="pg-perms-row">
-                <span
-                  v-for="p in item.entry.permissions"
-                  :key="p"
-                  class="pg-perm-chip"
-                  :class="`risk-${lookupPermission(p)?.risk ?? 'low'}`"
-                  :title="t(lookupPermission(p)?.labelKey ?? 'plugins.permUnknown')"
-                >
-                  {{ t(lookupPermission(p)?.labelKey ?? 'plugins.permUnknown') }}
-                </span>
-              </div>
-            </div>
-          </div>
-          <div class="pg-card-actions">
-            <template v-if="item.catalogEntry">
-              <template v-if="!item.catalogEntry.installed">
-                <button
-                  class="miyo-btn miyo-btn-sm miyo-btn-primary"
-                  type="button"
-                  :disabled="installing || !item.compatible"
-                  @click="onInstall(item.catalogEntry)"
-                >
-                  {{ t('plugins.installAction') }}
-                </button>
-              </template>
-              <template v-else>
-                <button
-                  v-if="updateAvailable(item.catalogEntry)"
-                  class="miyo-btn miyo-btn-sm miyo-btn-primary"
-                  type="button"
-                  :disabled="installing"
-                  @click="onUpdate(item.catalogEntry)"
-                >
-                  {{ t('plugins.updateAction', { v: item.catalogEntry.manifest.version }) }}
-                </button>
-                <StatusBadge v-else tone="ok" :label="t('plugins.upToDate')" />
-              </template>
-            </template>
-            <template v-else-if="item.installed">
-              <StatusBadge tone="ok" :label="t('plugins.installedBadge')" />
-              <IconButton
-                name="copy"
-                :size="15"
-                :title="t('plugins.copyDownloadUrl')"
-                :disabled="!item.downloadUrl"
-                @click="copyDownloadUrl(item.downloadUrl)"
-              />
-            </template>
-            <template v-else>
-              <button
-                class="miyo-btn miyo-btn-sm miyo-btn-primary"
-                type="button"
-                :disabled="
-                  remoteInspecting !== null ||
-                  !item.downloadUrl ||
-                  !item.compatible ||
-                  !item.platformSupported
-                "
-                @click="onRemoteInstall(item.entry, item.downloadUrl)"
-              >
-                {{
-                  remoteInspecting === item.entry.id
-                    ? t('plugins.remoteDownloading')
-                    : t('plugins.remoteInstall')
-                }}
-              </button>
-              <IconButton
-                name="copy"
-                :size="15"
-                :title="t('plugins.copyDownloadUrl')"
-                :disabled="!item.downloadUrl"
-                @click="copyDownloadUrl(item.downloadUrl)"
-              />
-            </template>
-          </div>
-        </article>
+        <EmptyState
+          v-else-if="marketItems.length === 0"
+          icon="search"
+          :title="t('plugins.marketNoResultsTitle')"
+          :description="t('plugins.marketNoResultsHint')"
+        >
+          <button class="miyo-btn miyo-btn-sm" type="button" @click="clearMarketFilters">
+            {{ t('plugins.marketClearFilters') }}
+          </button>
+        </EmptyState>
+        <template v-else>
+          <PluginMarketCard
+            v-for="item in marketItems"
+            :key="item.entry.id"
+            :item="item"
+            :app-version="manager.appVersionCached()"
+            :installing="installing"
+            :remote-busy="remoteInspecting === item.entry.id"
+            @install="onInstall"
+            @update="onUpdate"
+            @remote-install="onRemoteInstall"
+            @copy="copyDownloadUrl"
+            @details="openMarketDetail"
+          />
+        </template>
         <p class="pg-market-guide">{{ t('plugins.marketSourceGuide') }}</p>
       </section>
     </main>
@@ -709,6 +652,22 @@ function closeDetail(): void {
       :plugin-id="detailId"
       @close="closeDetail"
       @changed="() => { void manager.refreshInstalled(); void loadCatalog() }"
+    />
+
+    <!-- 市场插件详情抽屉 -->
+    <PluginMarketDetailDrawer
+      :open="marketDetailOpen"
+      :item="marketDetail"
+      :app-version="manager.appVersionCached()"
+      :host-platform="hostPlatform"
+      :installing="installing"
+      :remote-busy="remoteInspecting !== null && remoteInspecting === marketDetail?.entry.id"
+      @close="closeMarketDetail"
+      @install="installMarketEntry"
+      @update="updateMarketEntry"
+      @remote-install="remoteInstallMarketEntry"
+      @copy="copyDownloadUrl"
+      @view-installed="viewInstalledFromMarket"
     />
 
     <!-- 卸载确认 -->
@@ -857,51 +816,12 @@ function closeDetail(): void {
   display: flex;
   flex-direction: column;
   gap: 12px;
-  max-width: 860px;
+  max-width: 1040px;
   margin: 0 auto;
 }
 
-.pg-market-tools {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
-  align-items: center;
-  gap: 10px 12px;
-  margin-bottom: 4px;
-  padding: 12px;
-  border: 1px solid var(--border);
-  border-radius: var(--radius-lg);
-  background: var(--bg-elevated);
-}
-/* 搜索框：统一 SearchInput，仅保留通栏占位 */
-.pg-market-search {
-  width: 100%;
-}
-.pg-market-cats {
-  grid-column: 1 / -1;
-  display: flex;
-  gap: 6px;
-  flex-wrap: wrap;
-  padding-top: 2px;
-}
-.pg-cat-chip {
-  border: 1px solid transparent;
-  background: transparent;
-  color: var(--text-2);
-  border-radius: var(--radius-pill);
-  padding: 5px 12px;
-  font-size: var(--fs-xs);
-  line-height: 1.2;
-  cursor: pointer;
-  transition: background var(--dur) var(--ease), color var(--dur) var(--ease), border-color var(--dur) var(--ease);
-}
-.pg-cat-chip:hover {
-  background: var(--bg-hover);
-  color: var(--text-1);
-}
-.pg-cat-chip.active {
-  background: var(--accent);
-  border-color: var(--accent);
-  color: var(--text-on-accent, #fff);
+.pg-market-list {
+  gap: 14px;
 }
 .pg-market-guide {
   font-size: var(--fs-xs);
@@ -911,8 +831,12 @@ function closeDetail(): void {
 }
 .pg-loading {
   display: flex;
+  align-items: center;
   justify-content: center;
+  gap: 8px;
   padding: 40px 0;
+  color: var(--text-3);
+  font-size: var(--fs-xs);
 }
 
 /* 卡片：与项目卡同族视觉（elevated 面板 + 悬停提升） */
@@ -1026,27 +950,6 @@ function closeDetail(): void {
   display: flex;
   align-items: center;
   gap: 10px;
-}
-
-/* 市场索引信任徽章 */
-.pg-market-trust {
-  flex-shrink: 0;
-  justify-self: end;
-  display: inline-flex;
-  align-items: center;
-  height: 24px;
-  padding: 0 10px;
-  border-radius: var(--radius-pill);
-  border: 1px solid var(--border);
-  font-size: var(--fs-2xxs);
-  color: var(--text-3);
-  background: var(--bg-hover);
-  cursor: help;
-}
-.pg-market-trust.official {
-  border-color: color-mix(in srgb, var(--success) 45%, transparent);
-  color: var(--success);
-  background: var(--success-tint);
 }
 
 /* 卸载「保留插件数据」勾选行 */
@@ -1172,6 +1075,20 @@ function closeDetail(): void {
   align-items: center;
   gap: 6px;
   white-space: nowrap;
+}
+
+@media (max-width: 640px) {
+  .pg-body {
+    padding: 12px 12px 32px;
+  }
+  .pg-import-btn {
+    width: var(--h-md);
+    padding: 0;
+    justify-content: center;
+  }
+  .pg-import-btn span {
+    display: none;
+  }
 }
 
 </style>

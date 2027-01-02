@@ -14,7 +14,18 @@
  */
 import { computed, ref } from 'vue'
 import { defineStore } from 'pinia'
-import type { CustomThemeConfig, ThemeBase, ThemeConfigV1, ThemeEventDetail, ThemeId, ThemeMode, ThemeStyle } from '@/theme/types'
+import type {
+  CustomThemeConfig,
+  ThemeBase,
+  ThemeConfigV1,
+  ThemeConfigV2,
+  ThemeDensity,
+  ThemeEventDetail,
+  ThemeFont,
+  ThemeId,
+  ThemeMode,
+  ThemeStyle,
+} from '@/theme/types'
 import { DEFAULT_CONFIG, DEFAULT_CUSTOM, isThemeId, parseThemeConfig, themeBase } from '@/theme/presets'
 import { applyCustomTheme } from '@/theme/apply'
 
@@ -25,7 +36,17 @@ const LEGACY_KEY = 'miyo.theme.mode'
 /** 全局主题切换事件（CodeMirror 等编辑器监听）。 */
 export const THEME_EVENT = 'miyo:theme'
 
-export type { CustomThemeConfig, ThemeBase, ThemeConfigV1, ThemeId, ThemeMode, ThemeStyle }
+export type {
+  CustomThemeConfig,
+  ThemeBase,
+  ThemeConfigV1,
+  ThemeConfigV2,
+  ThemeDensity,
+  ThemeFont,
+  ThemeId,
+  ThemeMode,
+  ThemeStyle,
+}
 
 function systemPrefersDark(): boolean {
   try {
@@ -35,7 +56,7 @@ function systemPrefersDark(): boolean {
   }
 }
 
-function persist(config: ThemeConfigV1): void {
+function persist(config: ThemeConfigV2): void {
   try {
     localStorage.setItem(STORAGE_KEY, JSON.stringify(config))
   } catch {
@@ -44,12 +65,12 @@ function persist(config: ThemeConfigV1): void {
 }
 
 /** 旧版三态键 → 新配置的一次性迁移（读后即删）。 */
-function migrateLegacyMode(systemDark: boolean): ThemeConfigV1 | null {
+function migrateLegacyMode(systemDark: boolean): ThemeConfigV2 | null {
   try {
     const legacy = localStorage.getItem(LEGACY_KEY)
     if (!legacy) return null
     localStorage.removeItem(LEGACY_KEY)
-    const next: ThemeConfigV1 = { ...DEFAULT_CONFIG }
+    const next: ThemeConfigV2 = { ...DEFAULT_CONFIG }
     if (legacy === 'system') {
       next.mode = 'system'
       next.current = systemDark ? 'dark' : 'light'
@@ -64,7 +85,7 @@ function migrateLegacyMode(systemDark: boolean): ThemeConfigV1 | null {
   }
 }
 
-function loadConfig(systemDark: boolean): ThemeConfigV1 {
+function loadConfig(systemDark: boolean): ThemeConfigV2 {
   try {
     const raw = localStorage.getItem(STORAGE_KEY)
     if (raw) {
@@ -89,6 +110,8 @@ function applyToDom(
   base: ThemeBase,
   themeId: ThemeId,
   style: ThemeStyle,
+  density: ThemeDensity,
+  font: ThemeFont,
   custom: CustomThemeConfig | null,
 ): void {
   const root = document.documentElement
@@ -96,24 +119,26 @@ function applyToDom(
   root.setAttribute('data-theme', base)
   root.setAttribute('data-theme-id', themeId)
   root.setAttribute('data-style', style)
+  root.setAttribute('data-density', density)
   root.classList.toggle('dark', base === 'dark')
   root.classList.toggle('light', base === 'light')
-  applyCustomTheme(root, themeId === 'custom' ? custom : null)
+  applyCustomTheme(root, themeId === 'custom' ? custom : null, { density, font })
   scheduleGuardRemoval(root)
   window.dispatchEvent(new CustomEvent<ThemeEventDetail>(THEME_EVENT, { detail: { mode: base, themeId } }))
 }
 
 export const useThemeStore = defineStore('theme', () => {
   const systemDark = ref(systemPrefersDark())
-  const config = ref<ThemeConfigV1>(loadConfig(systemDark.value))
+  const config = ref<ThemeConfigV2>(loadConfig(systemDark.value))
 
   // 防御：custom 槽位缺失时不得指向 custom
   if (config.value.current === 'custom' && !config.value.custom) config.value.current = 'dark'
 
-  // 旧键迁移 / 首次启动：立即落盘新配置。否则迁移读后即删的旧键 + 未持久化的
-  // 新键会让用户在下一次启动时回落默认主题。
+  // 旧键迁移 / 首次启动 / v1→v2 升级：立即落盘规范化后的配置。否则迁移读后
+  // 即删的旧键 + 未持久化的新键会让用户在下一次启动时回落默认主题；v1 的
+  // custom.density/font 也需要写回顶层维度，避免下次启动重新迁移。
   try {
-    if (localStorage.getItem(STORAGE_KEY) === null) persist(config.value)
+    persist(config.value)
   } catch {
     // 存储不可用：仅本次会话生效
   }
@@ -132,10 +157,32 @@ export const useThemeStore = defineStore('theme', () => {
   /** 视觉风格（与颜色主题正交的第二维度）。 */
   const style = computed<ThemeStyle>(() => config.value.style)
 
+  /** 界面密度（独立维度：对任何颜色主题 / 风格生效）。 */
+  const density = computed<ThemeDensity>(() => config.value.density)
+
+  /** 界面字体（独立维度：只影响 UI 字体，代码区保持 JetBrains Mono）。 */
+  const font = computed<ThemeFont>(() => config.value.font)
+
   /** 切换视觉风格并持久化（data-style 由 apply 统一写 DOM，守卫类防闪烁）。 */
   function setStyle(next: ThemeStyle): void {
     if (next !== 'studio' && next !== 'minimal' && next !== 'soft') return
     config.value = { ...config.value, style: next }
+    persist(config.value)
+    apply()
+  }
+
+  /** 切换界面密度并持久化。 */
+  function setDensity(next: ThemeDensity): void {
+    if (next !== 'compact' && next !== 'comfortable' && next !== 'relaxed') return
+    config.value = { ...config.value, density: next }
+    persist(config.value)
+    apply()
+  }
+
+  /** 切换界面字体并持久化。 */
+  function setFont(next: ThemeFont): void {
+    if (next !== 'default' && next !== 'system') return
+    config.value = { ...config.value, font: next }
     persist(config.value)
     apply()
   }
@@ -145,7 +192,7 @@ export const useThemeStore = defineStore('theme', () => {
 
   /** 应用当前生效主题到 DOM。 */
   function apply(): void {
-    applyToDom(resolved.value, themeId.value, style.value, custom.value)
+    applyToDom(resolved.value, themeId.value, style.value, density.value, font.value, custom.value)
   }
 
   /** 系统偏好变化 → 同步 systemDark，仅 system 模式需要实时重刷。 */
@@ -242,12 +289,16 @@ export const useThemeStore = defineStore('theme', () => {
     mode: computed<ThemeMode>(() => config.value.mode),
     themeId,
     style,
+    density,
+    font,
     custom,
     resolved,
     systemDark,
     setMode,
     setThemeId,
     setStyle,
+    setDensity,
+    setFont,
     updateCustom,
     resetBackground,
     resetTheme,

@@ -106,12 +106,12 @@ function onKeydown(event: KeyboardEvent): void {
   justify-content: center;
 }
 .tabs.size-md .tab {
-  height: 34px;
+  height: calc(34px * var(--density));
   padding: 0 12px;
   font-size: var(--fs-sm);
 }
 .tabs.size-sm .tab {
-  height: 30px;
+  height: calc(30px * var(--density));
   padding: 0 10px;
   font-size: var(--fs-xs);
 }

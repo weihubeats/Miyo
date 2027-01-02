@@ -57,6 +57,8 @@
       "sdk_version": 1,
       "changelog": "…",
       "download_url": "https://github.com/…",
+      // 可选：卡片 / 详情图标（IconName 或 data:image/* 内联品牌图标）
+      "icon": "data:image/svg+xml;base64,…",
       // 可选：按平台下载（含原生二进制的插件）。键与 manifest.platforms 同口径
       // （macos-arm64 / macos-x64 / linux-x64 / windows-x64 等）；宿主通过
       // plugin_market_index 下发当前平台键，前端优先取 downloads[platform]，

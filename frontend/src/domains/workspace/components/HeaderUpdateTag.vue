@@ -177,10 +177,7 @@ onBeforeUnmount(() => {
 </template>
 
 <style scoped>
-/* 投影走 primary 光晕（原深紫阴影字面量在浅色下糊成暗紫脏影） */
-.miyo-update-tag {
-  box-shadow: 0 1px 3px var(--primary-glow);
-}
+/* 扁平标签：不叠加光晕/阴影 */
 
 /* 火箭微亮呼吸：prefers-reduced-motion 由 style.css 全局兜底关闭 */
 .miyo-update-tag-icon {

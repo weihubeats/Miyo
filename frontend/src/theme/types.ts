@@ -26,8 +26,8 @@ export type ThemeMode = 'system' | 'manual'
 /** 自定义背景类型：default 跟随主题色板 / 纯色 / 渐变 / 本地图片。 */
 export type BackgroundType = 'default' | 'color' | 'gradient' | 'image'
 
-/** 界面密度：紧凑 / 标准 / 宽松（缩放控件高度与间距档，字号不受影响）。 */
-export type ThemeDensity = 'compact' | 'default' | 'cozy'
+/** 界面密度：紧凑 / 标准 / 宽松（缩放控件高度、表格行高与间距档，字号不受影响）。 */
+export type ThemeDensity = 'compact' | 'comfortable' | 'relaxed'
 
 /** 界面字体：default 内置 IBM Plex Sans / system 跟随操作系统。 */
 export type ThemeFont = 'default' | 'system'
@@ -86,15 +86,13 @@ export interface CustomThemeConfig {
   radius: number
   /** 字号缩放（默认 1，0.85..1.3，作用于 --fs-* 全档）。 */
   fontScale: number
-  /** 界面密度（默认 'default'，映射 --density 系数缩放控件高度与间距档）。 */
-  density: ThemeDensity
-  /** 界面字体（默认 'default' = 内置 IBM Plex Sans）。 */
-  font: ThemeFont
 }
 
-/** 持久化主题配置（localStorage `miyo.theme.config`）。 */
-export interface ThemeConfigV1 {
-  version: 1
+/** 持久化主题配置 v2（localStorage `miyo.theme.config`）。
+ *  四个独立维度：颜色主题（current/last*）、界面风格（style）、
+ *  界面密度（density）、字体（font）；custom 只承载自定义颜色/背景/圆角/字号。 */
+export interface ThemeConfigV2 {
+  version: 2
   mode: ThemeMode
   /** manual 模式生效主题。 */
   current: ThemeId
@@ -102,10 +100,17 @@ export interface ThemeConfigV1 {
   lastLight: ThemeId
   /** system 模式系统深色时生效主题。 */
   lastDark: ThemeId
-  /** 视觉风格（v1 后增字段；旧配置缺省回退 'studio'，无需迁移）。 */
+  /** 视觉风格（与颜色主题正交）。 */
   style: ThemeStyle
+  /** 界面密度（与颜色/风格正交，对任何主题生效）。 */
+  density: ThemeDensity
+  /** 界面字体（只影响 UI 字体，代码区仍为 JetBrains Mono）。 */
+  font: ThemeFont
   custom: CustomThemeConfig | null
 }
+
+/** 兼容别名：旧代码/测试引用的 v1 名称指向当前持久化结构。 */
+export type ThemeConfigV1 = ThemeConfigV2
 
 /** 主题切换全局事件 detail（CodeMirror 等编辑器监听；mode = 二值 base）。 */
 export interface ThemeEventDetail {

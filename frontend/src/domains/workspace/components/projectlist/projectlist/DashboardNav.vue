@@ -1,14 +1,12 @@
 <script setup lang="ts">
 /**
- * DashboardNav：仪表板左侧导航。
+ * DashboardNav：Dashboard Shell 的紧凑工作台导航条（顶栏下方横向排布）。
  *
- * - 仅保留已实现的全局入口：仪表板（本页）、实时调试（/realtime 独立路由视图，
- *   此前只能从工作区工具抽屉进入）；
+ * - 仅保留已实现的全局入口（仪表板 / 集成测试 / 实时调试 / AI 测试 / 插件中心）；
  * - 插件导航项由 PluginManager 动态注册（激活态才出现；停用 / 卸载即消失）；
+ * - 不再占用左侧固定宽度：横向导航条 + 溢出可横滚，项目内容区独占整宽；
  * - 项目内模块（接口树 / 场景 / 历史 / 文档）随项目走工作区，不在导航重复；
  * - 设置入口在顶栏右上角（齿轮按钮）、团队管理在工具栏，导航不再重复。
- * 注意：此前「仪表板 / API 项目」曾是两个同路由入口（navActive 恒双真，
- * 两个紫 pill 同时高亮），已合并为单一入口。
  */
 import { computed } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
@@ -123,36 +121,38 @@ function iconOf(item: NavEntry): IconName {
 
 <style scoped>
 .dash-nav {
-  /* 两个入口的极简导航：收窄给内容区让位 */
-  width: 176px;
-  flex-shrink: 0;
+  /* 紧凑横向工作台导航条：替代常驻左侧栏，窄窗可横向滚动 */
+  width: 100%;
   display: flex;
-  flex-direction: column;
-  gap: 2px;
-  padding: 16px 10px;
-  border-right: 1px solid var(--border);
-  background: var(--bg-panel);
-  overflow-y: auto;
+  align-items: center;
+  gap: 4px;
+  padding: 6px 16px;
+  background: transparent;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+.dash-nav::-webkit-scrollbar {
+  display: none;
 }
 
 .nav-item {
   display: flex;
   align-items: center;
-  gap: 10px;
-  height: 36px;
-  padding: 0 12px;
+  gap: 8px;
+  height: 30px;
+  flex: none;
+  padding: 0 10px;
   border: none;
-  border-radius: var(--radius-lg);
+  border-radius: var(--radius);
   background: none;
   color: var(--text-2);
-  font-size: var(--fs-sm);
+  font-size: var(--fs-xs);
   font-family: inherit;
   text-align: left;
   cursor: pointer;
   transition:
     background var(--dur) var(--ease),
-    color var(--dur) var(--ease),
-    box-shadow var(--dur) var(--ease);
+    color var(--dur) var(--ease);
 }
 .nav-item:hover {
   background: var(--bg-hover);

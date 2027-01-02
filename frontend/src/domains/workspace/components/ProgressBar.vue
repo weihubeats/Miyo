@@ -2,7 +2,7 @@
 /**
  * ProgressBar：全局顶部加载进度条（配合 composables/useProgress.ts）。
  *
- * 固定悬浮在窗口顶部，2px 高，miyo- 品牌蓝渐变 + 前进流光动画（NProgress 风格）。
+ * 固定悬浮在窗口顶部，2px 高，accent 实色条（扁平工作台风格，无流光动画）。
  * 在 App 根组件挂载一次：
  * ```html
  * <ProgressBar />
@@ -39,28 +39,8 @@ const t = locale.t
 .miyo-progress-bar {
   height: 100%;
   border-radius: 0 2px 2px 0;
-  background: linear-gradient(90deg, var(--miyo-accent-weak), var(--miyo-accent) 60%, var(--miyo-info));
+  background: var(--accent);
   transition: width 0.2s ease;
-}
-
-.miyo-progress-bar::after {
-  content: '';
-  position: absolute;
-  top: 0;
-  right: 0;
-  bottom: 0;
-  width: 96px;
-  background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.35), transparent);
-  animation: miyo-progress-shine 1s linear infinite;
-}
-
-@keyframes miyo-progress-shine {
-  from {
-    transform: translateX(-96px);
-  }
-  to {
-    transform: translateX(100vw);
-  }
 }
 
 .miyo-progress-enter-active,

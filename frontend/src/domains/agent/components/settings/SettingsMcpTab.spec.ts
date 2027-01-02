@@ -253,4 +253,21 @@ describe('SettingsMcpTab', () => {
     expect(wrapper.text()).toContain('已安装（最新）')
     wrapper.unmount()
   })
+
+  it('旧版接入状态缺少 hasLegacyRustfox 字段时仍可正常渲染', async () => {
+    const legacyStatus = {
+      ...integrationFixture,
+      clients: integrationFixture.clients.map(({ hasLegacyRustfox: _drop, ...rest }) => rest),
+      skill: (() => {
+        const { hasLegacyRustfox: _drop, ...rest } = integrationFixture.skill
+        return rest
+      })(),
+    } as unknown as AgentIntegrationStatus
+    apiMock.getAgentIntegrationStatus.mockResolvedValueOnce(legacyStatus)
+    const wrapper = mountTab()
+    await flushPromises()
+    expect(wrapper.text()).toContain('全局接入 AI 客户端')
+    expect(wrapper.text()).toContain('Cursor')
+    wrapper.unmount()
+  })
 })

@@ -355,7 +355,7 @@ defineExpose({ close })
 }
 .cs-trigger:hover:not(:disabled) {
   background: var(--bg-elevated);
-  border-color: var(--border-strong);
+  border-color: var(--input-border-hover);
 }
 .cs-trigger:focus-visible {
   outline: 2px solid var(--accent);
@@ -366,8 +366,8 @@ defineExpose({ close })
   box-shadow: 0 0 0 2px var(--accent-tint);
 }
 .cs.disabled .cs-trigger {
-  opacity: 0.45;
-  cursor: default;
+  opacity: var(--opacity-disabled);
+  cursor: not-allowed;
 }
 
 .cs-value {
@@ -446,7 +446,7 @@ defineExpose({ close })
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-  height: 30px;
+  height: calc(30px * var(--density));
   padding: 0 12px;
   cursor: pointer;
   font-size: var(--fs-xs);

@@ -42,28 +42,33 @@ apply.ts 写内联 CSS 变量表达。**组件内禁止出现 `html[data-theme]`
 | `--bg-card` | 卡片/输入井底 | surface-secondary |
 | `--bg-elevated` | 浮层/菜单底 | — |
 | `--bg-code` | 代码井底 | — |
-| `--bg-hover` / `--bg-active` | hover / 选中态 | surface-hover |
+| `--bg-hover` / `--bg-active` / `--bg-selected` | hover / 按压 / 选中态 | surface-hover |
+| `--focus-ring` | 键盘焦点环 | — |
 | `--border` / `--border-strong` | 常规/强调描边 | border |
 | `--text-1/2/3` | 主/次/三级文本 | foreground / muted |
 | `--text-value` | 数据数值档 | — |
 | `--accent` / `--accent-hover` / `--accent-tint` | 强调色家族 | primary |
-| `--primary` / `--grad-primary`（±hover/glow） | 主行动按钮渐变真源 | — |
+| `--primary` / `--grad-primary`（±hover） | 主行动实色真源（`--grad-*` 仅兼容别名） | — |
 | `--success / --warning / --danger / --info / --orange` | 语义状态色 | success/warning/danger/info |
 | `--get/post/put/patch/delete/grpc` | HTTP 方法语义色 | — |
 | `--*-tint` | 各语义色柔底 | — |
 | `--text-on-accent` | 彩色底上的文字/白色元素（按钮字、开关旋钮、徽章） | — |
 
-**设计决策（专业感走查结论，2026-11）**：主行动色一律**扁平 accent 实色**——
-`--grad-primary/hover` 的值为同色双 stop（token 名保留兼容），`--primary-glow`
-降到噪底级（0.10~0.14），按钮无内高光/无上浮；**激活态 = tint 底 + accent 字 +
-左缘指示条**（DashboardNav / EndpointTree），禁止「渐变 pill + 白字 + 光晕」的
-营销页语言。新主题色板直接给 accent 实色即可。
+**设计决策（Professional Developer Workbench，2027-01 重构）**：
+- 视觉方向对齐 Linear / JetBrains IDE / Postman / Raycast：**中性表面 + 细描边 + 克制强调色**。
+- 主行动色一律**扁平 accent 实色**：`--grad-primary/hover` 仅作历史消费点兼容别名（实色，
+  不再是渐变）；`--primary-glow` 强制 transparent，禁止发光 / 渐变按钮 / 装饰背景。
+- 预览 swatch（presets.ts）与 style.css 色值必须同步；强调色在 `--bg-card` 与 `--bg-app`
+  上的对比度均需 ≥ 4.5:1（`designSystem.spec.ts` 强制）。
+- 项目卡、更新卡、面板：纯色表面 + hairline 描边；**只有 Modal / Popover / Drawer / 菜单**
+  有投影；`--card-shadow`、`--shadow-panel`、`--projcard-shadow` 恒为 none。
+- 禁止：装饰性渐变、大面积彩色光晕、彩色卡片底、磨砂透明容器、到处使用彩色边框。
 
-**色彩活度决策（沉闷走查结论，2026-11）**：八套主题的中性色**必须携带主题色相**
-（石墨=蓝紫调灰、海盐=蓝调灰、森林=绿调灰…禁止纯中性灰；浅色主题 app 底与
-边框带 4~6% 色相），accent 饱和度取「鲜明但不到荧光」档（深色主题可更亮，
-浅色主题文字用色保 ≥4.5:1 对比）。表面明度阶梯 app < panel < card < elevated
-保持 ≥3% 差距。预览 swatch（presets.ts）与 style.css 色值必须同步。
+**色彩约束（2027-01 修订）**：八套内置主题共享同一套**中性表面**（深色继承 `:root`，
+浅色继承 `[data-theme='light']`），主题只覆盖 `--accent` 家族 / `--focus-ring` /
+`--grad-primary` / `--code-caret`。任何主题块覆盖 `--bg-*` / `--text-*` 表面 Token
+都在 `designSystem.spec.ts` 中被拦截。accent 取「鲜明但不到荧光」档，深/浅两套
+基线上的文字对比度均 ≥ 4.5:1。表面明度阶梯 app < panel < card < elevated 保持 ≥3% 差距。
 
 Tailwind 工具类走 `@theme` 映射（`bg-panel`、`text-ink2`、`border-line`、
 `text-method-get` …）。方法色组合唯一来源：`utils/methodTone.ts` 映射表，
@@ -91,9 +96,15 @@ Tailwind 工具类走 `@theme` 映射（`bg-panel`、`text-ink2`、`border-line`
 
 - 控件高度：`--h-xs/sm/md/lg` = 24/28/32/36px（**随密度缩放**，见 §3.2）
 - 间距：`--sp-1..6` = 4/8/12/16/20/24px（**随密度缩放**）
-- 圆角：`--radius-sm/md/lg/xl` = 4/6/8/10/16px（--radius=6px；胶囊用 `--radius-pill`，
-  禁写 9999px/999px 字面量）
+- 圆角：`--radius-sm/radius/md/lg/xl` = 4/6/8/8/12px（--radius=6px；普通按钮/输入框/
+  列表选中区域一律 6px；胶囊仅限徽章/标签等小元素 `--radius-pill`，禁写 9999px/999px 字面量）
 - 字号：`--fs-2xxs..xl` = 10/11/12/13/14/16/20px（正文 13）
+- 字体角色（组件优先消费语义名）：`--fs-page-title`(16/600) / `--fs-section-title`(14/500) /
+  `--fs-body`(13) / `--fs-aux`(12) / `--fs-caption`(11)；行高 `--lh-tight/normal/code`；
+  字重 `--fw-regular/medium/semibold`。全局工具类 `.miyo-page-title` / `.miyo-section-title` /
+  `.miyo-body-text` / `.miyo-aux-text` / `.miyo-caption-text` / `.miyo-data`。
+- 表单基线：跳过 Tailwind preflight 后由 `style.css` 基础层补 `button` reset
+  （透明底、无边框、继承字体），`button:focus-visible` 统一走 `--focus-ring`。
 - 图标：Icon.vue 统一 24 网格 viewBox，常用 12/13/14/16
 
 ### 2.3 交互状态
@@ -124,9 +135,9 @@ Tailwind 工具类走 `@theme` 映射（`bg-panel`、`text-ink2`、`border-line`
 
 | 风格 | 视觉语言 |
 | --- | --- |
-| **Developer Studio**（默认） | IDE 质感：hairline 分割、实体卡片（--card-border 描边）、紧凑层级、shadow-sm 卡影 —— 即 :root 组件 token 基线 |
-| **Minimal** | 卡片/次级按钮**无边框无阴影**（bg 用 text-1 与 panel 的 color-mix 构建对比），输入框降为轻描边，浮层/弹窗阴影减档，顶栏 hairline 减淡 |
-| **Soft** | 圆角整体 +2px（--radius-shift）、卡底带 6% accent tint（color-mix）、边框 60% 弱化、阴影升为主题柔影档、按钮实底无边框 |
+| **Developer Studio**（默认） | 工作台基线：hairline 分割、实体卡片（--card-border 描边）、紧凑层级、无卡影 —— 即 :root 组件 token 基线 |
+| **Minimal** | 卡片/次级按钮**无边框无阴影**，输入框降为轻描边，以表面层级与留白构建层级 |
+| **Soft** | 圆角整体 +2px（--radius-shift）、抬升表面（--bg-elevated 按钮底），中性描边，无投影（不再 accent tint 卡底） |
 
 约束（防风格块破坏主题）：
 - 风格块只覆盖**组件语义 token 与 --radius-shift**，不碰主题色板 token；
@@ -138,12 +149,16 @@ Tailwind 工具类走 `@theme` 映射（`bg-panel`、`text-ink2`、`border-line`
 
 ### 3.1 内置主题（8 个，深 3 + 浅 5 成对）
 
-| 深色 | 浅色 | 色相 |
+| 深色 | 浅色 | 强调色（中性表面统一） |
 | --- | --- | --- |
-| 石墨深色 `dark` | 极简浅色 `light` | 中性灰 + 靛紫强调 |
-| 海盐蓝 `ocean` | 海盐浅蓝 `ocean-light` | 蓝灰 + 海蓝强调 |
-| 森林绿 `forest-dark` | 森林浅绿 `forest` | 绿灰 + 林绿强调 |
-| — | 暖沙色 `sand` / 紫雾色 `lavender` | 追加浅色（向后兼容保留） |
+| 石墨深色 `dark` | 极简浅色 `light` | 靛紫 `#9a97f6` / `#6757ea` |
+| 海盐蓝 `ocean` | 海盐浅蓝 `ocean-light` | 海蓝 `#7aa7ec` / `#2e6da8` |
+| 森林绿 `forest-dark` | 森林浅绿 `forest` | 林绿 `#53bd85` / `#2d7a49` |
+| — | 暖沙色 `sand` / 紫雾色 `lavender` | 暖棕 `#8f5626` / 紫 `#6f56c8`（向后兼容保留） |
+
+> 自 2027-01 起，内置主题**不再改写页面/面板/文本等中性表面**（统一采用石墨深色与
+> 极简浅色基线），只切换强调色与交互反馈色。任何主题块覆盖表面 Token 会被
+> `designSystem.spec.ts` 拦截。
 
 模式：跟随系统（`mode: system`，深浅记忆对 lastDark/lastLight）或手动固定。
 切换实时生效（写 DOM + `theme-switching` 守卫类禁用全局过渡防闪烁），
@@ -169,7 +184,10 @@ density/font 为 v1 后增字段，旧配置缺省即默认，无需迁移。设
 导入 / 导出 / 恢复默认主题。
 
 **可读性约束**：背景图模式下面板仍保持实体底（降不透明但不透明化代码井），
-编辑器对比度由 `--code-*` 独立控制，不受背景自定义影响。
+编辑器对比度由 `--code-*` 独立控制，不受背景自定义影响。AppBackground 固定层
+叠一层 `--bg-scrim` 遮罩（深/浅成对），保证工具栏与空状态文字可读；自定义
+纯色/渐变/图片背景会同步派生 `--sidebar-bg` / `--sidebar-search-bg`（避免侧栏与
+主区拼缝）；`colors.border` 同步覆盖 `--sidebar-border`。
 
 ## 4. 公共组件（components/ui/ + navigation/）
 
@@ -223,6 +241,8 @@ token 化、装饰性 glow 清零。
 | 测试 | 守护内容 |
 | --- | --- |
 | `themePattern.spec.ts` | 组件内禁 `html[data-theme]` 覆写、禁恒深底/亮紫字面量 |
+| `designSystem.spec.ts` | Professional Workbench 规范：语义 Token 齐全、深浅基线 + 6 主题强调色 WCAG AA 对比度、圆角 4/6/8/12、4px 间距/控件阶梯、字体角色、面板无阴影、禁装饰渐变、风格 Token |
+| `tests/e2e/09-design-system.spec.ts` | 运行时计算样式断言：对比度、卡片无投影、圆角、键盘焦点环、主题只换强调色、soft 圆角 |
 | `i18nPattern.spec.ts` | 禁硬编码中英文用户可见文案 |
 | `stores/theme.spec.ts` | 主题切换/持久化/迁移/自定义槽位/密度字体/**视觉风格**/导入导出 |
 | `stores/locale.spec.ts` | zh/en 键集 1:1 |

@@ -119,6 +119,9 @@ defineExpose({ focus, select })
     border-color var(--dur) var(--ease),
     box-shadow var(--dur) var(--ease);
 }
+.si:hover:not(.si-disabled):not(:focus-within) {
+  border-color: var(--input-border-hover);
+}
 .si:focus-within {
   border-color: var(--accent);
   box-shadow: 0 0 0 2px var(--accent-tint);
@@ -168,5 +171,9 @@ defineExpose({ focus, select })
 .si-clear:hover {
   background: var(--bg-hover);
   color: var(--text-1);
+}
+.si-clear:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 1px;
 }
 </style>

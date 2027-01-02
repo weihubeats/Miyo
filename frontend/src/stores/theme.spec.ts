@@ -233,23 +233,62 @@ describe('theme store', () => {
       expect(store.custom!.radius).toBe(12)
     })
 
-    it('密度与字体：updateCustom 写内联 --density/--font-ui，恢复默认档清除内联', () => {
+    it('密度与字体是全局独立维度：对任何主题生效，不依赖自定义主题', () => {
       const store = useThemeStore()
       store.init()
-      store.setThemeId('custom')
       const root = document.documentElement
-      store.updateCustom({ density: 'compact', font: 'system' })
-      expect(store.custom!.density).toBe('compact')
-      expect(store.custom!.font).toBe('system')
-      expect(root.style.getPropertyValue('--density')).toBe('0.9')
+      // 内置主题（非 custom）下同样生效
+      store.setThemeId('ocean')
+      store.setDensity('compact')
+      store.setFont('system')
+      expect(store.density).toBe('compact')
+      expect(store.font).toBe('system')
+      expect(root.getAttribute('data-density')).toBe('compact')
+      expect(root.style.getPropertyValue('--density')).toBe('0.88')
       expect(root.style.getPropertyValue('--font-ui')).toContain('-apple-system')
+      expect(JSON.parse(localStorage.getItem('miyo.theme.config')!).density).toBe('compact')
+      // 切颜色主题 / 切风格不影响密度与字体
+      store.setThemeId('forest')
+      store.setStyle('soft')
+      expect(store.density).toBe('compact')
+      expect(store.font).toBe('system')
       // 回到默认档：内联清除，样式表基准值生效
-      store.updateCustom({ density: 'default', font: 'default' })
+      store.setDensity('comfortable')
+      store.setFont('default')
       expect(root.style.getPropertyValue('--density')).toBe('')
       expect(root.style.getPropertyValue('--font-ui')).toBe('')
     })
 
-    it('旧配置缺 density/font 字段时回退默认值（向后兼容）', () => {
+    it('旧版 v1 配置的 custom.density / custom.font 迁移为顶层维度（向后兼容）', () => {
+      localStorage.setItem(
+        'miyo.theme.config',
+        JSON.stringify({
+          version: 1,
+          mode: 'manual',
+          current: 'custom',
+          custom: {
+            version: 1,
+            base: 'dark',
+            colors: {},
+            background: { type: 'default' },
+            cardOpacity: 1,
+            radius: 6,
+            fontScale: 1,
+            density: 'compact',
+            font: 'system',
+          },
+        }),
+      )
+      const store = useThemeStore()
+      store.init()
+      expect(store.config.version).toBe(2)
+      expect(store.density).toBe('compact')
+      expect(store.font).toBe('system')
+      expect(store.custom!.base).toBe('dark')
+      expect(document.documentElement.style.getPropertyValue('--density')).toBe('0.88')
+    })
+
+    it('旧配置缺 density/font 字段时回退 comfortable/default', () => {
       localStorage.setItem(
         'miyo.theme.config',
         JSON.stringify({
@@ -261,8 +300,8 @@ describe('theme store', () => {
       )
       const store = useThemeStore()
       store.init()
-      expect(store.custom!.density).toBe('default')
-      expect(store.custom!.font).toBe('default')
+      expect(store.density).toBe('comfortable')
+      expect(store.font).toBe('default')
     })
   })
 
@@ -346,6 +385,15 @@ describe('theme store', () => {
       // 字段级未知值宽松回退（向前兼容），整体结构（version/形状）严格拒绝
       expect(store.importConfig('{"version":1,"current":"nonexistent"}')).toBe(true)
       expect(store.themeId).toBe('dark')
+      // 旧版 density 值 cozy/default 映射为 relaxed/comfortable
+      expect(
+        store.importConfig(
+          JSON.stringify({ version: 1, mode: 'manual', current: 'dark', custom: { version: 1, base: 'dark', density: 'cozy', font: 'system' } }),
+        ),
+      ).toBe(true)
+      expect(store.density).toBe('relaxed')
+      expect(store.font).toBe('system')
+      expect(JSON.parse(store.exportConfig()).version).toBe(2)
     })
   })
 })

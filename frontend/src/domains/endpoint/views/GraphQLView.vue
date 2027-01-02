@@ -583,25 +583,28 @@ async function copyCode() {
       </div>
     </div>
 
-    <div v-if="statusText" class="resp-head">
-      <div class="hint-inline" :class="statusClass">{{ statusText }}</div>
-    </div>
-
-    <div v-if="responseErrors.length" class="resp-errors">
-      <div v-for="(err, i) in responseErrors" :key="i" class="resp-error">
-        <span class="err-msg">{{ err.message }}</span>
-        <span v-if="err.locations" class="hint-inline">{{ t('graphql.errLocations', { v: err.locations }) }}</span>
-        <span v-if="err.path" class="hint-inline">{{ t('graphql.errPath', { v: err.path }) }}</span>
+    <section class="gql-response" :class="{ 'has-response': !!response }">
+      <div v-if="!response" class="resp-bar">
+        <span class="resp-title">{{ t('graphql.responseTitle') }}</span>
+        <span v-if="statusText" class="hint-inline" :class="statusClass">{{ statusText }}</span>
       </div>
-    </div>
 
-    <!-- 响应渲染复用 ResponsePanel（Tree/Pretty/Raw/Headers + 查找 + 复制/下载） -->
-    <div v-if="response" class="gql-resp">
-      <ResponsePanel :response="response" />
-    </div>
-    <div v-else class="resp-empty">
-      <p class="hint">{{ t('graphql.respEmpty') }}</p>
-    </div>
+      <div v-if="responseErrors.length" class="resp-errors">
+        <div v-for="(err, i) in responseErrors" :key="i" class="resp-error">
+          <span class="err-msg">{{ err.message }}</span>
+          <span v-if="err.locations" class="hint-inline">{{ t('graphql.errLocations', { v: err.locations }) }}</span>
+          <span v-if="err.path" class="hint-inline">{{ t('graphql.errPath', { v: err.path }) }}</span>
+        </div>
+      </div>
+
+      <!-- 响应渲染复用 ResponsePanel（Tree/Pretty/Raw/Headers + 查找 + 复制/下载） -->
+      <div v-if="response" class="gql-resp">
+        <ResponsePanel :response="response" />
+      </div>
+      <div v-else class="resp-empty">
+        <p class="hint">{{ t('graphql.respEmpty') }}</p>
+      </div>
+    </section>
     </div>
 
     <!-- 历史 -->
@@ -668,8 +671,11 @@ async function copyCode() {
 .gql-body {
   flex: 1;
   min-height: 0;
-  overflow-y: auto;
+  overflow: hidden;
   padding: var(--s-3);
+  display: flex;
+  flex-direction: column;
+  gap: var(--s-3);
 }
 
 .miyo-input-sm {
@@ -724,6 +730,7 @@ async function copyCode() {
 }
 
 .gql-grid {
+  flex: 0 0 auto;
   display: grid;
   grid-template-columns: 1fr 1fr;
   gap: var(--s-3);
@@ -732,11 +739,24 @@ async function copyCode() {
 /* ---- 窄窗回退（<1080px）：查询 / 变量两栏改单栏上下堆叠，顶部工具条允许换行、
    URL 输入给足回绕宽度，避免 1080px 以下两栏各挤半屏 / 按钮横向溢出（≥1080px 不变） ---- */
 @media (max-width: 1080px) {
+  .gql-body {
+    overflow-y: auto;
+  }
   .gql-grid {
     grid-template-columns: 1fr;
   }
   .gql-url {
     flex: 1 1 260px;
+  }
+  .hl-wrap {
+    height: 200px;
+  }
+  .gql-response {
+    flex: none;
+    height: 340px;
+  }
+  .gql-response:not(.has-response) {
+    height: 220px;
   }
 }
 
@@ -771,7 +791,7 @@ async function copyCode() {
   background: var(--miyo-input-bg);
   border: 1px solid var(--border);
   border-radius: var(--r-s);
-  height: 300px;
+  height: clamp(200px, 34vh, 340px);
   overflow: hidden;
 }
 
@@ -861,13 +881,6 @@ async function copyCode() {
 }
 
 /* ---------- 响应区 ---------- */
-.resp-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  margin-top: var(--s-4);
-}
-
 .status-ok {
   color: var(--success);
 }
@@ -877,8 +890,44 @@ async function copyCode() {
   font-weight: 700;
 }
 
+.gql-response {
+  flex: 1 1 auto;
+  min-height: 200px;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--s-2);
+}
+
+.gql-response:not(.has-response) {
+  border: 1px solid var(--border);
+  border-radius: var(--r-s);
+  background: var(--bg-card);
+  overflow: hidden;
+}
+
+.resp-bar {
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--s-2);
+  min-height: 34px;
+  padding: 0 var(--s-3);
+  border-bottom: 1px solid var(--border);
+}
+
+.resp-title {
+  font-size: var(--fs-xs);
+  font-weight: 600;
+  color: var(--text-2);
+}
+
 .resp-errors {
-  margin-top: var(--s-2);
+  padding: 0 var(--s-3);
+  flex: none;
+  max-height: 40%;
+  overflow: auto;
   display: flex;
   flex-direction: column;
   gap: 6px;
@@ -901,11 +950,16 @@ async function copyCode() {
   font-size: var(--fs-xs);
 }
 
+.gql-response.has-response .resp-errors {
+  padding: 0;
+}
+
 .gql-resp {
-  margin-top: var(--s-2);
-  height: 420px;
+  flex: 1 1 auto;
+  min-height: 0;
   display: flex;
   flex-direction: column;
+  overflow: hidden;
 }
 
 .resp-body {
@@ -937,7 +991,11 @@ async function copyCode() {
 }
 
 .resp-empty {
-  margin-top: var(--s-4);
+  flex: 1 1 auto;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: var(--s-4);
   text-align: center;
 }
 
@@ -945,7 +1003,7 @@ async function copyCode() {
   color: var(--text-3);
   font-size: var(--fs-xs);
   text-align: center;
-  margin-top: var(--s-2);
+  margin: 0;
 }
 
 /* ---------- 历史 ---------- */

@@ -174,7 +174,7 @@ function onBlur(): void {
   color: var(--text-3);
 }
 .cni-input:hover:not(:disabled) {
-  border-color: var(--border-strong);
+  border-color: var(--input-border-hover);
 }
 .cni-input:focus {
   border-color: var(--accent);
@@ -182,7 +182,7 @@ function onBlur(): void {
 }
 .cni.disabled .cni-input {
   opacity: var(--opacity-disabled);
-  cursor: default;
+  cursor: not-allowed;
 }
 
 /* ---- inset 基调：深陷半透明底（设置面板用）；双主题值走 --inset-input-* ---- */
@@ -234,6 +234,10 @@ function onBlur(): void {
 .cni-step:active:not(:disabled) {
   background: var(--accent-tint);
   color: var(--accent);
+}
+.cni-step:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: -1px;
 }
 .cni-step:disabled {
   opacity: var(--opacity-disabled);

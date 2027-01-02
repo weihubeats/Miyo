@@ -183,6 +183,7 @@ onBeforeUnmount(() => {
   position: fixed;
   z-index: var(--z-popconfirm);
   width: 288px;
+  max-width: calc(100vw - 16px);
   background: var(--menu-bg);
   border: 1px solid var(--menu-border);
   border-radius: var(--radius-lg);

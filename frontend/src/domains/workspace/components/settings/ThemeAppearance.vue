@@ -17,7 +17,8 @@ import { useLocaleStore } from '@/stores/locale'
 import { useToast } from '@/composables/useToast'
 import { BUILTIN_THEMES } from '@/theme/presets'
 import { processImageFile, type ImageProcessErrorCode } from '@/theme/backgroundImage'
-import type { BackgroundType, CustomColors, ImageBackground, ThemeId, ThemeStyle } from '@/theme/types'
+import type { BackgroundType, CustomColors, ImageBackground, ThemeBase, ThemeId, ThemeStyle } from '@/theme/types'
+import { mix, withAlpha } from '@/theme/apply'
 import ThemeCard from './ThemeCard.vue'
 import StyleCard from './StyleCard.vue'
 
@@ -55,12 +56,15 @@ interface GridItem {
   label: string
   swatch: { app: string; card: string; accent: string }
   imageSrc: string | null
+  base: ThemeBase
+  previewVars?: Record<string, string>
 }
 
 const gridItems = computed<GridItem[]>(() => {
   const custom = theme.custom
+  const customBase: ThemeBase = custom?.base === 'dark' ? 'dark' : 'light'
   const baseSwatch =
-    BUILTIN_THEMES.find((p) => p.id === (custom?.base === 'dark' ? 'dark' : 'light'))?.swatch ?? {
+    BUILTIN_THEMES.find((p) => p.id === (customBase === 'dark' ? 'dark' : 'light'))?.swatch ?? {
       app: '#f4f5f6',
       card: '#ffffff',
       accent: '#6d5ce6',
@@ -74,9 +78,48 @@ const gridItems = computed<GridItem[]>(() => {
     : baseSwatch
   const customImage =
     custom?.background.type === 'image' ? custom.background.image?.data ?? null : null
+  // 自定义主题预览：把用户覆盖值折成内联 CSS 变量，与真实界面同一批 Token
+  const customVars: Record<string, string> | undefined = custom
+    ? (() => {
+        const { app, card, accent } = customSwatch
+        const dark = customBase === 'dark'
+        const panel = mix(app, card, 0.35)
+        return {
+          '--bg-app': app,
+          '--bg-panel': panel,
+          '--bg-card': card,
+          '--bg-elevated': mix(card, dark ? '#ffffff' : '#000000', 0.06),
+          '--bg-code': mix(app, card, 0.35),
+          '--bg-hover': withAlpha(custom.colors.text ?? (dark ? '#e9eaf4' : '#202124'), 0.06),
+          '--border': custom.colors.border ?? (dark ? '#34343f' : '#e4e4e7'),
+          '--border-strong': custom.colors.border ?? (dark ? '#474755' : '#d4d4d8'),
+          '--text-1': custom.colors.text ?? (dark ? '#e9eaf4' : '#202124'),
+          '--text-2': mix(custom.colors.text ?? (dark ? '#e9eaf4' : '#202124'), app, 0.3),
+          '--text-3': mix(custom.colors.text ?? (dark ? '#e9eaf4' : '#202124'), app, 0.55),
+          '--accent': accent,
+          '--accent-tint': withAlpha(accent, dark ? 0.16 : 0.12),
+          '--grad-primary': mix(accent, '#000000', dark ? 0.25 : 0.1),
+          '--sidebar-bg': dark ? mix(app, '#000000', 0.18) : panel,
+        }
+      })()
+    : undefined
   return [
-    ...BUILTIN_THEMES.map((p) => ({ id: p.id as ThemeId, label: labelOf(p.id), swatch: p.swatch, imageSrc: null })),
-    { id: 'custom', label: t('settings.themeNameCustom'), swatch: customSwatch, imageSrc: customImage },
+    ...BUILTIN_THEMES.map((p) => ({
+      id: p.id as ThemeId,
+      label: labelOf(p.id),
+      swatch: p.swatch,
+      imageSrc: null,
+      base: p.base,
+      previewVars: undefined,
+    })),
+    {
+      id: 'custom',
+      label: t('settings.themeNameCustom'),
+      swatch: customSwatch,
+      imageSrc: customImage,
+      base: custom ? customBase : 'dark',
+      previewVars: customVars,
+    },
   ]
 })
 
@@ -299,21 +342,21 @@ const fontScalePct = computed({
   set: (v: number) => theme.updateCustom({ fontScale: v / 100 }),
 })
 
-/* ---- 密度 / 字体（数组随语言刷新，必须包 computed） ---- */
+/* ---- 密度 / 字体：全局独立维度（不依赖自定义主题） ---- */
 const densityOptions = computed(() => [
   { value: 'compact', label: t('settings.themeDensityCompact') },
-  { value: 'default', label: t('settings.themeDensityDefault') },
-  { value: 'cozy', label: t('settings.themeDensityCozy') },
+  { value: 'comfortable', label: t('settings.themeDensityDefault') },
+  { value: 'relaxed', label: t('settings.themeDensityCozy') },
 ])
 const fontOptions = computed(() => [
   { value: 'default', label: t('settings.themeFontDefault') },
   { value: 'system', label: t('settings.themeFontSystem') },
 ])
 const setDensity = (v: string): void => {
-  theme.updateCustom({ density: v === 'compact' ? 'compact' : v === 'cozy' ? 'cozy' : 'default' })
+  theme.setDensity(v === 'compact' ? 'compact' : v === 'relaxed' ? 'relaxed' : 'comfortable')
 }
 const setFont = (v: string): void => {
-  theme.updateCustom({ font: v === 'system' ? 'system' : 'default' })
+  theme.setFont(v === 'system' ? 'system' : 'default')
 }
 
 /* ---- 导入 / 导出 / 恢复默认 ---- */
@@ -385,6 +428,9 @@ function targetNumber(e: Event): number {
         :label="item.label"
         :swatch="item.swatch"
         :image-src="item.imageSrc"
+        :theme-id="item.id"
+        :base="item.base"
+        :preview-vars="item.previewVars"
         :selected="theme.themeId === item.id"
         :tabbable="theme.themeId === item.id || item.id === gridItems[0].id"
         @select="selectTheme(item.id)"
@@ -415,6 +461,24 @@ function targetNumber(e: Event): number {
         :tabbable="theme.style === item.id || item.id === 'studio'"
         @select="selectStyle(item.id)"
       />
+    </div>
+
+    <!-- 界面密度（独立维度：不依赖是否启用自定义主题） -->
+    <div class="mt-4 flex items-center justify-between gap-4">
+      <div class="min-w-0">
+        <div class="text-sm font-medium text-ink1">{{ t('settings.themeDensity') }}</div>
+        <p class="mt-0.5 text-xs text-ink2">{{ t('settings.densityDesc') }}</p>
+      </div>
+      <SegmentedControl class="shrink-0" :model-value="theme.density" :options="densityOptions" @change="setDensity" />
+    </div>
+
+    <!-- 字体与排版（独立维度：代码区保持 JetBrains Mono） -->
+    <div class="mt-4 flex items-center justify-between gap-4">
+      <div class="min-w-0">
+        <div class="text-sm font-medium text-ink1">{{ t('settings.themeFont') }}</div>
+        <p class="mt-0.5 text-xs text-ink2">{{ t('settings.typographyDesc') }}</p>
+      </div>
+      <SegmentedControl class="shrink-0" :model-value="theme.font" :options="fontOptions" @change="setFont" />
     </div>
 
     <!-- 自定义主题编辑器（选中自定义时展开） -->
@@ -630,15 +694,6 @@ function targetNumber(e: Event): number {
           <span class="ce-val num">{{ fontScalePct }}%</span>
         </div>
       </div>
-      <div class="ce-row">
-        <span class="ce-label">{{ t('settings.themeDensity') }}</span>
-        <SegmentedControl size="sm" :model-value="custom.density" :options="densityOptions" @change="setDensity" />
-      </div>
-      <div class="ce-row">
-        <span class="ce-label">{{ t('settings.themeFont') }}</span>
-        <SegmentedControl size="sm" :model-value="custom.font" :options="fontOptions" @change="setFont" />
-      </div>
-
       <div class="mt-3 flex justify-end">
         <button type="button" class="miyo-btn miyo-btn-sm" @click="theme.resetBackground()">
           {{ t('settings.themeBgReset') }}

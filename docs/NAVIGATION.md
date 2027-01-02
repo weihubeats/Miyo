@@ -7,16 +7,24 @@
 
 ## 1. 页面分级
 
-| 分级 | 页面 | 导航形态 |
-|---|---|---|
-| 根 | `/projects` 仪表板 | 无返回钮（Brand + 顶部标签 + 左侧导航） |
-| 容器 | `/workspace` API 工作区 | 自有完整导航（Brand + 工作台切换器 + 项目页签 + 工具组），不套 PageHeader |
-| 普通子页面 | `/plugins` | PageHeader（Brand + 返回钮 + 操作区） |
-| 独立调试工作台 | `/realtime` `/graphql` `/integration` `/ai-test` `/java-debug` | PageHeader 同骨架，中部 slot 放工作台上下文（模式切换 / 连接状态 / 面包屑） |
-| 插件宿主 | `/p/*` 等插件路由 | PluginIframeHost 顶部走 PageHeader（沙箱徽章 + 返回钮 + 插件中心快捷钮） |
+### 三种标准页面外壳（2027-01 重构）
 
-工作台与普通子页顶栏结构同构（Brand + 工作台切换器 + BackButton + 上下文 + 操作区），
-因此合并为单一 `PageHeader` 实现——再拆 `WorkspaceHeader` 只会造出两份同构代码重新漂移。
+| Shell | 页面 | 导航形态 |
+|---|---|---|
+| **A. Dashboard Shell** | `/projects` 项目首页 | 44px 顶栏（Brand + 项目 Tab + 更新/设置）+ 顶栏下紧凑工作台导航条（`DashboardNav` 横向，不再常驻左侧栏）+ 最大 1440px 居中内容区 |
+| **B. Developer Workspace Shell** | `/workspace` API 调试 | 44px 顶栏（Brand + WorkbenchSwitcher + 项目页签 + 工具/环境组）+ 左侧接口树（可折叠、可拖宽、状态持久化）+ 编辑器/响应区；不套 PageHeader |
+| **C. Standalone Workbench Shell** | `/realtime` `/graphql` `/integration` `/ai-test` `/plugins` `/java-debug` `/p/*` | 统一 `PageHeader`：Brand(页面标题) + 工作台切换器 + BackButton + 上下文 slot + 操作区 |
+
+- 三种 Shell 共用 `--topbar-h: 44px`（`style.css` 单源）；`PageHeader` 是独立工作台唯一顶栏实现，
+  返回钮与工作台切换器位置、操作区位置全站一致；
+- Dashboard 不保留常驻左侧导航（此前 176px 侧栏长期占用宽度）；`DashboardNav` 改为顶栏下的横向
+  工作台条（核心入口 + `PluginManager.activeNavItems` 插件条目），窄窗横向滚动；
+- 工作台切换器核心项收敛为：仪表板（`/projects`）、API 调试（`/workspace`）、集成测试（`/integration`）、
+  实时调试（`/realtime`）、AI 自动化测试（`/ai-test`）、插件中心（`/plugins`）；
+- 项目导航（`ProjectTabs`）与工作台导航（`WorkbenchSwitcher` / `DashboardNav`）概念分离：
+  项目 Tab 只负责当前打开的项目集合，工作台导航只负责模块入口；
+- 业务面板折叠/宽度偏好（`miyo.sidebar-collapsed` / `miyo.sidebar-width` / `miyo.sidebar-tab`）
+  继续持久化；未保存内容的离开守卫不在外壳层改动，保持原有 `onBeforeRouteLeave` + dirty 确认。
 
 ### 工作台切换（`WorkbenchSwitcher.vue`，全局唯一实现）
 

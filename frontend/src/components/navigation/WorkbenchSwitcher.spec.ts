@@ -26,8 +26,8 @@ beforeEach(async () => {
   await router.push('/projects')
 })
 
-function mountSwitcher(): ReturnType<typeof mount> {
-  return mount(WorkbenchSwitcher, { global: { plugins: [router] } })
+function mountSwitcher(props: Record<string, unknown> = {}): ReturnType<typeof mount> {
+  return mount(WorkbenchSwitcher, { props, global: { plugins: [router] } })
 }
 
 async function openMenu(wrapper: ReturnType<typeof mount>): Promise<void> {
@@ -53,7 +53,7 @@ describe('WorkbenchSwitcher 工作台切换', () => {
 
     await openMenu(wrapper)
     const labels = wrapper.findAll('.wb-item .wb-item-label').map((n) => n.text())
-    expect(labels).toEqual(['API 调试', '集成测试', '实时调试', 'AI 自动化测试', '插件中心'])
+    expect(labels).toEqual(['仪表板', 'API 调试', '集成测试', '实时调试', 'AI 自动化测试', '插件中心'])
 
     await itemByText(wrapper, '集成测试').trigger('click')
     await vi.waitFor(() => expect(router.currentRoute.value.path).toBe('/integration'))
@@ -61,6 +61,14 @@ describe('WorkbenchSwitcher 工作台切换', () => {
     // 菜单关闭，原页成为返回历史（浏览器 / Tauri 返回不回归）
     expect(wrapper.find('.wb-menu').exists()).toBe(false)
     expect(router.options.history.state.back).toBe('/workspace')
+    wrapper.unmount()
+  })
+
+  it('带通用标签时触发器显示「工作台」，避免与页面标题重复', async () => {
+    await router.push('/plugins')
+    const wrapper = mountSwitcher({ genericLabel: true })
+    expect(wrapper.find('.wb-trigger-label').text()).toBe('工作台')
+    expect(wrapper.find('.wb-trigger').attributes('aria-label')).toBe('切换工作台')
     wrapper.unmount()
   })
 
@@ -153,6 +161,21 @@ describe('WorkbenchSwitcher 工作台切换', () => {
     await itemByText(wrapper, 'AI 自动化测试').trigger('click')
     await vi.waitFor(() => expect(router.currentRoute.value.path).toBe('/ai-test'))
     await flushPromises()
+    expect(wrapper.find('.wb-menu').exists()).toBe(false)
+    wrapper.unmount()
+  })
+
+  it('无启用插件时显示空状态，并可跳转到插件市场页签', async () => {
+    await router.push('/workspace')
+    const wrapper = mountSwitcher()
+    await openMenu(wrapper)
+    expect(wrapper.text()).toContain('暂无已启用的插件工作台')
+    const browse = wrapper.find('.wb-empty-action')
+    expect(browse.text()).toContain('浏览插件市场')
+    await browse.trigger('click')
+    await vi.waitFor(() =>
+      expect(router.currentRoute.value.fullPath).toBe('/plugins?tab=market'),
+    )
     expect(wrapper.find('.wb-menu').exists()).toBe(false)
     wrapper.unmount()
   })

@@ -104,11 +104,14 @@ function onKeydown(event: KeyboardEvent): void {
 let lastFocused: HTMLElement | null = null
 /** escStack 卸载函数（打开期间持有）。 */
 let offEsc: (() => void) | null = null
+/** 是否处于已打开状态：挂载即关闭的实例不得清理别的弹层持有的滚动锁。 */
+let active = false
 
 watch(
   () => props.open,
   (open) => {
     if (open) {
+      active = true
       lastFocused = document.activeElement as HTMLElement | null
       document.body.style.overflow = 'hidden'
       document.addEventListener('keydown', onKeydown)
@@ -121,7 +124,8 @@ watch(
           focusables()[0]?.focus()
         })
       }
-    } else {
+    } else if (active) {
+      active = false
       document.body.style.overflow = ''
       document.removeEventListener('keydown', onKeydown)
       offEsc?.()
@@ -130,6 +134,8 @@ watch(
       lastFocused = null
     }
   },
+  // 挂载即打开（如按条件渲染的 Modal）时同样要锁定滚动、压 Esc 栈并聚焦
+  { immediate: true },
 )
 
 // 打开中卸载兜底：原来只在 watch(open=false) 时清理，打开状态下直接卸载
@@ -187,15 +193,16 @@ onBeforeUnmount(() => {
   display: flex;
   align-items: center;
   justify-content: center;
-  padding: 24px;
+  padding: 24px 16px;
   background: var(--mask);
 }
 
 .m-dialog {
   display: flex;
   flex-direction: column;
-  max-width: 92vw;
-  max-height: 84vh;
+  min-width: 0;
+  max-width: min(92vw, calc(100vw - 32px));
+  max-height: min(84vh, calc(100dvh - 48px));
   border-radius: var(--modal-radius);
   border: 1px solid var(--modal-border);
   background: var(--modal-bg);
@@ -205,34 +212,46 @@ onBeforeUnmount(() => {
 }
 
 .m-head {
+  flex: none;
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 12px;
-  padding: 14px 16px 0;
+  padding: 12px 16px;
+  border-bottom: 1px solid var(--border);
 }
 
 .m-title {
   margin: 0;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
   font-size: var(--fs-lg);
   font-weight: 600;
   color: var(--text-1);
 }
 
 .m-body {
-  padding: 12px 16px 16px;
+  flex: 1 1 auto;
+  min-height: 0;
+  padding: 16px;
   overflow-y: auto;
+  overscroll-behavior: contain;
   color: var(--text-2);
   font-size: var(--fs-sm);
 }
 
 .m-foot {
+  flex: none;
   display: flex;
+  align-items: center;
   justify-content: flex-end;
   gap: 8px;
-  /* 底部操作栏：hairline 分隔（浅色 = slate-200，深色 = 深灰线），双主题自适配 */
+  /* 底部操作栏：hairline 分隔，双主题自适配；固定不随内容滚动 */
   border-top: 1px solid var(--border);
-  padding: 12px 16px 14px;
+  padding: 12px 16px;
+  background: var(--modal-bg);
 }
 
 /* 进 var(--dur-slow)=200ms / 出 80%×200=160ms（动画规范：弹窗进 180~220ms、出 150~180ms）；transform 仅轻微位移 */

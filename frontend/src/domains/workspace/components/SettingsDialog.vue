@@ -912,7 +912,7 @@ const projectSummary = computed(() => {
           v-for="tab in tabs"
           :key="tab.id"
           type="button"
-          class="relative flex h-9 w-full items-center gap-2.5 rounded-xl border-none px-3 text-left text-sm transition-all duration-150"
+          class="relative flex h-9 w-full items-center gap-2.5 rounded-md border-none px-3 text-left text-sm transition-all duration-150"
           :class="
             activeTab === tab.id
               ? 'bg-accent-tint font-semibold text-accent'
@@ -1077,7 +1077,7 @@ const projectSummary = computed(() => {
                 <div class="mt-5 border-t border-line">
                   <button
                     type="button"
-                    class="flex w-full items-center justify-between gap-4 pt-5 text-left"
+                    class="su-link-row flex w-full items-center justify-between gap-4 pt-5 text-left"
                     @click="activeTab = 'shortcuts'"
                   >
                     <div class="max-w-md">
@@ -1095,7 +1095,7 @@ const projectSummary = computed(() => {
                 <div class="mt-5 border-t border-line">
                   <button
                     type="button"
-                    class="flex w-full items-center justify-between gap-4 pt-5 text-left"
+                    class="su-link-row flex w-full items-center justify-between gap-4 pt-5 text-left"
                     @click="openAbout"
                   >
                     <div class="max-w-md">
@@ -1106,7 +1106,7 @@ const projectSummary = computed(() => {
                   </button>
                 </div>
                 <!-- 发现新版本：高亮卡片提权（渐变底 + 紫色版本号 + 主紫行动按钮） -->
-                <div v-if="pendingVersion" class="su-update-card mt-5 rounded-xl border border-accent/30 p-4">
+                <div v-if="pendingVersion" class="su-update-card mt-5 rounded-md border border-accent/30 p-4">
                   <div class="flex items-center justify-between gap-4">
                     <div class="max-w-md">
                       <div class="text-sm font-semibold text-ink1">
@@ -1797,8 +1797,9 @@ const projectSummary = computed(() => {
   /* 表面比通用 elevated 深一档 + 更重投影；双主题值走 --dialog-* 别名 */
   --bg-elevated: var(--dialog-bg);
   --border-strong: var(--dialog-border-strong);
-  --radius-lg: 16px;
+  --radius-lg: var(--radius);
   --shadow-lg: var(--dialog-shadow);
+  border-radius: var(--radius-md);
 }
 
 /* 弹窗骨架：主体贴边（侧栏分隔线与选中底直达面板边缘，不再被 m-body 内距
@@ -1813,9 +1814,17 @@ const projectSummary = computed(() => {
   padding: 0;
 }
 
-/* 通用设置「发现新版本」高亮卡片：深色 = 紫→锌渐变，浅色 = 浅紫→浅灰渐变
-   （深色系半透渐变在浅底上会压暗文字），双主题值走 --update-card-bg。 */
+/* 通用设置「发现新版本」高亮卡片：纯色 surface + accent 描边（双主题走 --update-card-bg） */
 .su-update-card {
   background: var(--update-card-bg);
+}
+
+/* 设置页内可点击整行（快捷键 / 关于）：中性 hover，不写死背景 */
+.su-link-row {
+  border-radius: var(--radius);
+  transition: background var(--dur) var(--ease);
+}
+.su-link-row:hover {
+  background: var(--bg-hover);
 }
 </style>

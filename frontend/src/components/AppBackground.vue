@@ -43,6 +43,13 @@ const layerStyle = computed(() => {
   z-index: 0;
   pointer-events: none;
 }
+/* 背景图遮罩：保证图片上的工具栏 / 空状态文本可读（颜色由主题 Token 给出） */
+.app-bg::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: var(--bg-scrim);
+}
 .app-bg-bleed {
   inset: -32px;
 }

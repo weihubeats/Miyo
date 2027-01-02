@@ -2,16 +2,15 @@
 /**
  * ProjectListRow：项目列表行（列表模式）。
  *
- * 项目数量较多时的紧凑视图：一行展示 图标 + 名称 + 状态（/最近失败点）+
- * API 数 + 场景数 + 请求成功率 + 更新时间 + 更多操作；整行可点击进入项目。
- * 分组归属由外层团队分组头呈现（同一分组结构，不重复造数据关系）。
+ * 适合项目较多时的紧凑视图：中性缩写 + 名称 + 一行描述 + API 数 / 场景数 /
+ * 更新时间 + 行尾更多操作。整行可点击进入项目，团队归属由外层分组头呈现。
  */
 import { computed } from 'vue'
 import Icon from '@/components/ui/Icon.vue'
 import IconButton from '@/components/ui/IconButton.vue'
 import { useLocaleStore } from '@/stores/locale'
 import type { Project, ProjectQualityStat } from '@/types/miyoApi.d'
-import { avatarStyle, initials, timeAgo } from '@/domains/workspace/components/projectlist/projectlist/projectMeta'
+import { timeAgo } from '@/domains/workspace/components/projectlist/projectlist/projectMeta'
 
 const locale = useLocaleStore()
 const t = locale.t
@@ -29,14 +28,6 @@ const props = defineProps<{
   /** 运行质量聚合（list_project_quality；未加载为 null） */
   quality?: ProjectQualityStat | null
 }>()
-
-/** 请求成功率文案（无请求记录显示 —，不虚构 0%）。 */
-const reqRateText = computed(() => {
-  const ok = props.okCount ?? 0
-  const fail = props.failCount ?? 0
-  if (ok + fail === 0) return '—'
-  return `${Math.round((ok / (ok + fail)) * 100)}%`
-})
 
 /** 最近运行失败红点（场景或用例）。 */
 const hasRecentFail = computed(() => {
@@ -64,9 +55,9 @@ const emit = defineEmits<{
     @keydown.enter.prevent="emit('open')"
     @keydown.space.prevent="emit('open')"
   >
-    <span class="row-avatar" :style="avatarStyle(project.name)">{{ initials(project.name) }}</span>
     <div class="row-name-wrap">
       <span class="row-name" v-tooltip-overflow="project.name">{{ project.name }}</span>
+      <span v-if="project.description" class="row-desc">{{ project.description }}</span>
       <span v-if="active" class="row-status">
         <span class="status-dot" aria-hidden="true"></span>
         {{ t('pcard.statusActive') }}
@@ -79,17 +70,19 @@ const emit = defineEmits<{
       ></span>
     </div>
     <span class="row-col row-metric" :title="t('pcard.apiCount', { n: count })">
-      <Icon name="plug" :size="12" />{{ count }}
+      {{ t('pcard.apiCount', { n: count }) }}
     </span>
     <span class="row-col row-metric row-scenario" :title="t('pcard.scenarioCount', { n: scenarioCount })">
-      <Icon name="play" :size="11" />{{ scenarioCount }}
-    </span>
-    <span class="row-col row-metric row-rate" :title="t('pcard.reqRate', { rate: reqRateText })">
-      <Icon name="gauge" :size="11" />{{ reqRateText }}
+      {{ t('pcard.scenarioCount', { n: scenarioCount }) }}
     </span>
     <span class="row-col row-time">{{ timeAgo(project.updated_at) }}</span>
     <div class="row-more" data-no-drag @click.stop>
-      <IconButton name="more-horizontal" :size="15" :title="t('common.moreActions')" @click="emit('toggle-menu')" />
+      <IconButton
+        name="more-horizontal"
+        :size="15"
+        :title="t('common.moreActions')"
+        @click="emit('toggle-menu')"
+      />
       <div v-if="menuOpen" class="more-menu" role="menu">
         <button class="menu-item" type="button" @click="emit('rename')">
           <Icon name="pencil" :size="13" /> {{ t('common.rename') }}
@@ -108,41 +101,25 @@ const emit = defineEmits<{
 <style scoped>
 .proj-row {
   display: grid;
-  grid-template-columns: 30px minmax(0, 1fr) 64px 64px 56px 92px 30px;
+  grid-template-columns: minmax(0, 1fr) 70px 70px 76px 28px;
   align-items: center;
-  gap: 12px;
-  padding: 8px 12px;
-  border-radius: var(--radius-lg);
-  border: 1px solid transparent;
-  background: var(--projcard-bg);
+  gap: 10px;
+  min-height: 36px;
+  padding: 5px 10px;
+  border-bottom: 1px solid var(--border);
+  background: transparent;
   cursor: pointer;
-  transition:
-    border-color var(--dur) var(--ease),
-    background var(--dur) var(--ease);
+  transition: background var(--dur) var(--ease);
+}
+.proj-row:last-child {
+  border-bottom: none;
 }
 .proj-row:hover {
-  border-color: color-mix(in srgb, var(--accent) 40%, transparent);
-  background: var(--projcard-hover-bg);
+  background: var(--bg-hover);
 }
 .proj-row:focus-visible {
-  border-color: var(--accent);
   outline: 2px solid var(--focus-ring);
-  outline-offset: 1px;
-}
-
-.row-avatar {
-  width: 30px;
-  height: 30px;
-  flex-shrink: 0;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  border-radius: var(--radius);
-  border: 1px solid rgba(255, 255, 255, 0.12);
-  font-size: var(--fs-xxs);
-  font-weight: 700;
-  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.35);
-  user-select: none;
+  outline-offset: -2px;
 }
 
 .row-name-wrap {
@@ -151,8 +128,9 @@ const emit = defineEmits<{
   gap: 8px;
   min-width: 0;
 }
-
 .row-name {
+  flex: 0 0 auto;
+  max-width: 34%;
   min-width: 0;
   font-size: var(--fs-sm);
   font-weight: 600;
@@ -161,18 +139,24 @@ const emit = defineEmits<{
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-
+.row-desc {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: var(--fs-xxs);
+  color: var(--text-3);
+}
 .row-status {
   flex-shrink: 0;
   display: inline-flex;
   align-items: center;
-  gap: 5px;
+  gap: 4px;
   font-size: var(--fs-xxs);
-  font-weight: 600;
-  padding: 1px 7px;
-  border-radius: var(--radius-pill);
-  background: var(--success-tint);
-  color: var(--success);
+  font-weight: 500;
+  color: var(--accent);
+  white-space: nowrap;
 }
 .row-status .status-dot {
   width: 5px;
@@ -180,17 +164,14 @@ const emit = defineEmits<{
   border-radius: 50%;
   background: currentColor;
 }
-
-/* 最近运行失败红点（场景/用例最近一次运行有失败） */
 .row-faildot {
   flex-shrink: 0;
-  width: 7px;
-  height: 7px;
+  width: 6px;
+  height: 6px;
   border-radius: 50%;
   background: var(--danger);
 }
 
-/* 指标列：等宽字体 + 右对齐，跨行纵向对齐 */
 .row-col {
   font-family: var(--font-mono);
   font-size: var(--fs-xxs);
@@ -199,14 +180,11 @@ const emit = defineEmits<{
   white-space: nowrap;
 }
 .row-metric {
-  display: inline-flex;
-  align-items: center;
-  justify-content: flex-end;
-  gap: 5px;
   font-variant-numeric: tabular-nums;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 .row-time {
-  text-align: right;
   overflow: hidden;
   text-overflow: ellipsis;
 }
@@ -216,7 +194,6 @@ const emit = defineEmits<{
   display: flex;
   justify-content: flex-end;
 }
-
 .more-menu {
   position: absolute;
   top: 28px;
@@ -230,7 +207,6 @@ const emit = defineEmits<{
   box-shadow: var(--shadow-lg);
   animation: menu-in 120ms var(--ease);
 }
-
 .menu-item {
   display: flex;
   align-items: center;
@@ -257,7 +233,6 @@ const emit = defineEmits<{
 .menu-item.danger:hover {
   background: var(--danger-tint);
 }
-
 @keyframes menu-in {
   from {
     opacity: 0;
@@ -269,28 +244,22 @@ const emit = defineEmits<{
   }
 }
 
-/* 窄窗口：先收场景列，再收成功率 / 时间列（列表仍有名称 + API 数可用） */
-@media (max-width: 1200px) {
+@media (max-width: 1120px) {
   .proj-row {
-    grid-template-columns: 30px minmax(0, 1fr) 64px 56px 92px 30px;
+    grid-template-columns: minmax(0, 1fr) 64px 64px 28px;
   }
-  .row-scenario {
-    display: none;
-  }
-}
-@media (max-width: 1024px) {
-  .proj-row {
-    grid-template-columns: 30px minmax(0, 1fr) 64px 92px 30px;
-  }
-  .row-rate {
+  .row-time {
     display: none;
   }
 }
 @media (max-width: 900px) {
-  .proj-row {
-    grid-template-columns: 30px minmax(0, 1fr) 64px 30px;
+  .row-desc {
+    display: none;
   }
-  .row-time {
+  .proj-row {
+    grid-template-columns: minmax(0, 1fr) 64px 28px;
+  }
+  .row-scenario {
     display: none;
   }
 }

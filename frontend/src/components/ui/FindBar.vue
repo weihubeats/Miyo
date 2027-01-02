@@ -218,7 +218,8 @@ function onReplaceKeydown(e: KeyboardEvent): void {
 .findbar-input {
   flex: 1 1 auto;
   min-width: 0;
-  padding: 4px 8px;
+  height: var(--h-xs);
+  padding: 0 8px;
   border: 1px solid var(--border-strong);
   border-radius: var(--radius-sm);
   background: var(--bg-code);
@@ -226,9 +227,16 @@ function onReplaceKeydown(e: KeyboardEvent): void {
   font-size: var(--fs-xs);
   color: var(--text-1);
   outline: none;
+  transition:
+    border-color var(--dur) var(--ease),
+    box-shadow var(--dur) var(--ease);
+}
+.findbar-input:hover:not(:focus) {
+  border-color: var(--input-border-hover);
 }
 .findbar-input:focus {
   border-color: var(--accent);
+  box-shadow: 0 0 0 2px var(--accent-tint);
 }
 
 .findbar-count {
@@ -248,8 +256,8 @@ function onReplaceKeydown(e: KeyboardEvent): void {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 24px;
-  height: 24px;
+  width: var(--h-xs);
+  height: var(--h-xs);
   padding: 0;
   border: none;
   border-radius: var(--radius);
@@ -261,9 +269,17 @@ function onReplaceKeydown(e: KeyboardEvent): void {
   background: var(--bg-hover);
   color: var(--text-1);
 }
+.findbar-btn:active:not(:disabled) {
+  background: var(--bg-active);
+}
+.findbar-btn:focus-visible,
+.findbar-replace-btn:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 1px;
+}
 .findbar-btn:disabled {
   opacity: var(--opacity-disabled);
-  cursor: default;
+  cursor: not-allowed;
 }
 
 .findbar-close:hover {
@@ -295,8 +311,11 @@ function onReplaceKeydown(e: KeyboardEvent): void {
   border-color: var(--accent);
   color: var(--accent);
 }
+.findbar-replace-btn:active:not(:disabled) {
+  background: var(--accent-tint);
+}
 .findbar-replace-btn:disabled {
   opacity: var(--opacity-disabled);
-  cursor: default;
+  cursor: not-allowed;
 }
 </style>

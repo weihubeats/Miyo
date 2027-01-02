@@ -1,23 +1,36 @@
 <script setup lang="ts">
 /**
- * ThemeCard：主题预览卡（主题网格的 radiogroup 选项）。
+ * ThemeCard：颜色主题预览卡（主题网格的 radiogroup 选项）。
  *
- * - 用真实色板渲染迷你窗口模型：页面背景铺底 + 卡片窗体 + 强调色条与文本行；
- * - 自定义主题卡可展示背景图缩略（imageSrc 存在时铺满预览区，色板退居兜底）；
- * - 选中态 = 强调色描边 + 名称行内对勾（克制，无大面积高亮）；
- * - 交互：点击选中；焦点管理（roving tabindex）由父级网格统一处理。
+ * - 预览区渲染真实 Mini Workbench（侧栏 / 顶栏 / 请求行 / 参数页签 / 200 响应 /
+ *   JSON），全部消费全局语义 Token；
+ * - 内置主题通过 ?data-theme + ?data-theme-id 作用域化到卡片子树（与真实页面
+ *   同一套 CSS 变量块）；自定义主题通过 previewVars 注入覆盖值；
+ * - 选中态 = 强调色描边 + 名称行内对勾；交互与 roving tabindex 由父级网格处理。
  */
+import type { ThemeBase, ThemeId } from '@/theme/types'
 import Icon from '@/components/ui/Icon.vue'
+import MiniWorkbench from './MiniWorkbench.vue'
 
-defineProps<{
-  label: string
-  swatch: { app: string; card: string; accent: string }
-  selected: boolean
-  /** 本卡是否持有焦点漫游位（父级 roving tabindex）。 */
-  tabbable?: boolean
-  /** 自定义主题背景图 dataURL（可选）。 */
-  imageSrc?: string | null
-}>()
+withDefaults(
+  defineProps<{
+    label: string
+    /** 色板（用于旧版/回退渲染与自定义主题覆盖值）。 */
+    swatch: { app: string; card: string; accent: string }
+    selected: boolean
+    /** 本卡是否持有焦点漫游位（父级 roving tabindex）。 */
+    tabbable?: boolean
+    /** 自定义主题背景图 dataURL（可选）。 */
+    imageSrc?: string | null
+    /** 预览作用域主题 id（内置主题直接命中 style.css 的 [data-theme-id] 块）。 */
+    themeId?: ThemeId
+    /** 预览作用域深浅基调（data-theme）。 */
+    base?: ThemeBase
+    /** 自定义主题覆盖变量（内联 CSS 变量）。 */
+    previewVars?: Record<string, string>
+  }>(),
+  { tabbable: false, imageSrc: null, themeId: undefined, base: 'dark', previewVars: undefined },
+)
 
 const emit = defineEmits<{ select: [] }>()
 </script>
@@ -32,17 +45,17 @@ const emit = defineEmits<{ select: [] }>()
     :class="{ selected }"
     @click="emit('select')"
   >
-    <span class="tc-preview" :style="{ background: swatch.app }">
-      <span
-        v-if="imageSrc"
-        class="tc-image"
-        :style="{ backgroundImage: `url('${imageSrc}')` }"
-      />
-      <span class="tc-window" :style="{ background: swatch.card }">
-        <span class="tc-bar" :style="{ background: swatch.accent }" />
-        <span class="tc-line" :style="{ background: swatch.accent, opacity: 0.35 }" />
-        <span class="tc-line short" :style="{ background: swatch.accent, opacity: 0.2 }" />
-      </span>
+    <span
+      class="tc-preview"
+      :class="{ 'has-image': !!imageSrc }"
+      :data-theme="base"
+      :data-theme-id="themeId"
+      :style="[
+        previewVars,
+        imageSrc ? { backgroundImage: `url('${imageSrc}')` } : undefined,
+      ]"
+    >
+      <MiniWorkbench class="tc-mini" />
     </span>
     <span class="tc-meta">
       <span class="tc-name">{{ label }}</span>
@@ -80,52 +93,21 @@ const emit = defineEmits<{ select: [] }>()
   background: var(--accent-tint);
 }
 
-/* 迷你窗口模型：背景铺满，卡片窗体浮起，强调条 + 两行「文本」
-   注意：必须用 flex（而非 block）+ 显式 width——WebKit 对 display:flex 的
-   <button> 内的 display:block 子元素不做伸展，宽度塌缩为 0（预览只剩
-   边框塌成的一条细竖线，Chromium 正常），已实证；与 tc-meta 同用 flex 规避。 */
+/* 预览：必须用 flex + 显式 width——WebKit 对 flex <button> 内 block 子元素不做
+   伸展，宽度会塌缩（已实证）。 */
 .tc-preview {
   position: relative;
   display: flex;
-  flex-direction: column;
   width: 100%;
-  height: 52px;
+  height: 108px;
   border-radius: var(--radius-sm);
   overflow: hidden;
   border: 1px solid var(--border);
-}
-.tc-image {
-  position: absolute;
-  inset: 0;
   background-size: cover;
   background-position: center;
 }
-.tc-window {
-  position: absolute;
-  left: 10px;
-  right: 10px;
-  top: 12px;
-  bottom: 8px;
-  border-radius: var(--radius-sm);
-  border: 1px solid var(--border);
-  box-shadow: var(--shadow-sm);
-  padding: 6px 7px;
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-}
-.tc-bar {
-  width: 34%;
-  height: 5px;
-  border-radius: var(--radius-pill);
-}
-.tc-line {
-  width: 78%;
-  height: 3px;
-  border-radius: var(--radius-pill);
-}
-.tc-line.short {
-  width: 46%;
+.tc-preview.has-image .tc-mini {
+  opacity: 0.86;
 }
 
 .tc-meta {

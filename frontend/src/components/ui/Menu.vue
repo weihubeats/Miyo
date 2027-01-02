@@ -351,6 +351,7 @@ defineExpose({ openAt, close })
   align-items: center;
   gap: 10px;
   width: 100%;
+  min-height: calc(30px * var(--density));
   padding: 6px 12px;
   border: none;
   background: none;
@@ -366,6 +367,15 @@ defineExpose({ openAt, close })
 .miyo-menu-item.active {
   background: var(--bg-hover);
   color: var(--text-1);
+}
+/* 键盘当前项与鼠标悬停区分开：更实的底色 + 细描边 */
+.miyo-menu-item.active {
+  background: var(--bg-active);
+  box-shadow: inset 0 0 0 1px var(--border-strong);
+}
+.miyo-menu-item:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: -2px;
 }
 .miyo-menu-item.checked {
   background: color-mix(in srgb, var(--accent) 14%, transparent);

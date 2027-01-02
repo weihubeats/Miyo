@@ -10,7 +10,7 @@
  *   2. 读取基调主题在样式表中的原值（面板/卡片底色，用于派生透明度）；
  *   3. 写入用户覆盖值与派生值（accent 家族 / 文本梯度 / 圆角 / 字号 / 密度 / 字体）。
  */
-import type { CustomThemeConfig } from './types'
+import type { CustomThemeConfig, ThemeDensity, ThemeFont } from './types'
 
 interface Rgb {
   r: number
@@ -77,11 +77,16 @@ const SINGLE_KEYS = ['--density', '--font-ui'] as const
 const SYSTEM_FONT_STACK =
   "-apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'HarmonyOS Sans SC', 'Microsoft YaHei', sans-serif"
 
-/** 密度档 → --density 系数（style.css 的控件高度与间距档乘以该值缩放）。 */
-const DENSITY_FACTOR: Record<CustomThemeConfig['density'], string> = {
-  compact: '0.9',
-  default: '1',
-  cozy: '1.1',
+/** 密度档 → --density 系数（style.css 的控件高度、行高与间距档乘以该值缩放）。 */
+const DENSITY_FACTOR: Record<ThemeDensity, string> = {
+  compact: '0.88',
+  comfortable: '1',
+  relaxed: '1.12',
+}
+
+export interface ThemePreferences {
+  density: ThemeDensity
+  font: ThemeFont
 }
 const COLOR_KEYS = [
   '--bg-app',
@@ -104,6 +109,9 @@ const COLOR_KEYS = [
   '--primary-glow',
   '--primary-glow-hover',
   '--focus-ring',
+  '--sidebar-bg',
+  '--sidebar-border',
+  '--sidebar-search-bg',
 ] as const
 
 /** 字号 token 基准表（px），与 style.css :root 的 --fs-* 保持一致。 */
@@ -134,13 +142,21 @@ export function clearCustomTheme(root: HTMLElement): void {
  * 应用自定义主题覆盖。root 上的 data-theme/data-theme-id 必须已先写好
  * （第 2 步读的是基调主题块的样式表原值）。
  */
-export function applyCustomTheme(root: HTMLElement, custom: CustomThemeConfig | null): void {
+export function applyCustomTheme(
+  root: HTMLElement,
+  custom: CustomThemeConfig | null,
+  prefs: ThemePreferences = { density: 'comfortable', font: 'default' },
+): void {
   clearCustomTheme(root)
+  // 密度 / 字体属于全局独立维度：即使未启用自定义颜色主题也必须生效
+  if (prefs.density !== 'comfortable') setVar(root, '--density', DENSITY_FACTOR[prefs.density])
+  if (prefs.font === 'system') setVar(root, '--font-ui', SYSTEM_FONT_STACK)
   if (!custom) return
 
   const style = getComputedStyle(root)
   const computedCard = style.getPropertyValue('--bg-card').trim()
   const computedPanel = style.getPropertyValue('--bg-panel').trim()
+  const computedSidebar = style.getPropertyValue('--sidebar-bg').trim()
   const dark = custom.base === 'dark'
   const cardOpacity = Math.min(1, Math.max(0, custom.cardOpacity))
 
@@ -148,17 +164,25 @@ export function applyCustomTheme(root: HTMLElement, custom: CustomThemeConfig | 
   const bg = custom.background
   if (bg.type === 'image') {
     setVar(root, '--bg-app', 'transparent')
-    // 背景图模式：面板/卡片按用户透明度降不透明，让图片透出主工作区
+    // 背景图模式：面板/卡片按用户透明度降不透明，让图片透出主工作区；
+    // 侧栏同步降不透明，避免自定义背景与基础色侧栏之间出现拼缝。
+    const alpha = Math.max(0.35, cardOpacity)
     if (cardOpacity < 1) {
-      const alpha = Math.max(0.2, cardOpacity)
       if (parseHex(computedPanel)) setVar(root, '--bg-panel', withAlpha(computedPanel, alpha))
       if (parseHex(computedCard)) setVar(root, '--bg-card', withAlpha(computedCard, alpha))
     }
+    if (parseHex(computedSidebar)) setVar(root, '--sidebar-bg', withAlpha(computedSidebar, alpha))
   } else if (bg.type === 'color' && bg.color) {
     setVar(root, '--bg-app', bg.color)
+    setVar(root, '--sidebar-bg', dark ? mix(bg.color, '#000000', 0.18) : bg.color)
+    setVar(root, '--sidebar-search-bg', dark ? lighten(bg.color, 0.06) : mix(bg.color, '#ffffff', 0.4))
   } else if (bg.type === 'gradient' && bg.gradient) {
     const { from, to, angle } = bg.gradient
     setVar(root, '--bg-app', `linear-gradient(${angle}deg, ${from}, ${to})`)
+    // 侧栏取渐变端点均值 + 同基调压暗/提亮，保证渐变主题下壳层与主区同族。
+    const mid = mix(from, to, 0.5)
+    setVar(root, '--sidebar-bg', dark ? mix(mid, '#000000', 0.18) : mid)
+    setVar(root, '--sidebar-search-bg', dark ? lighten(mid, 0.06) : mix(mid, '#ffffff', 0.4))
   }
 
   /* ---- 用户颜色覆盖 + 派生 ---- */
@@ -172,6 +196,7 @@ export function applyCustomTheme(root: HTMLElement, custom: CustomThemeConfig | 
   if (colors.border) {
     setVar(root, '--border', colors.border)
     setVar(root, '--border-strong', dark ? lighten(colors.border, 0.15) : darken(colors.border, 0.12))
+    setVar(root, '--sidebar-border', colors.border)
   }
 
   if (colors.text) {
@@ -192,10 +217,10 @@ export function applyCustomTheme(root: HTMLElement, custom: CustomThemeConfig | 
     setVar(root, '--primary', accent)
     const primarySolid = darken(accent, dark ? 0.25 : 0.1)
     const primaryHover = darken(accent, dark ? 0.32 : 0.16)
-    setVar(root, '--grad-primary', `linear-gradient(135deg, ${primarySolid}, ${primarySolid})`)
-    setVar(root, '--grad-primary-hover', `linear-gradient(135deg, ${primaryHover}, ${primaryHover})`)
-    setVar(root, '--primary-glow', withAlpha(accent, dark ? 0.14 : 0.1))
-    setVar(root, '--primary-glow-hover', withAlpha(accent, dark ? 0.2 : 0.14))
+    setVar(root, '--grad-primary', primarySolid)
+    setVar(root, '--grad-primary-hover', primaryHover)
+    setVar(root, '--primary-glow', 'transparent')
+    setVar(root, '--primary-glow-hover', 'transparent')
     setVar(root, '--focus-ring', withAlpha(accent, 0.45))
   }
 
@@ -210,11 +235,5 @@ export function applyCustomTheme(root: HTMLElement, custom: CustomThemeConfig | 
   }
   if (custom.fontScale !== 1) {
     for (const key of FS_KEYS) setVar(root, key, `${Math.round(FS_BASE[key] * custom.fontScale * 10) / 10}px`)
-  }
-  if (custom.density !== 'default') {
-    setVar(root, '--density', DENSITY_FACTOR[custom.density])
-  }
-  if (custom.font === 'system') {
-    setVar(root, '--font-ui', SYSTEM_FONT_STACK)
   }
 }

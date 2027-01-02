@@ -6,6 +6,10 @@
  */
 export type MarketEntryView = { id: string, name: string, version: string, authors: Array<string>, description: string, category: string, permissions: Array<string>, min_app_version: string, sdk_version: number, changelog: string, download_url: string, 
 /**
+ * 卡片 / 详情图标：IconName 或 data:image/* 内联图标（可选）。
+ */
+icon?: string | null, 
+/**
  * 按平台下载地址（平台键 → https URL；含平台二进制的插件使用）。
  */
 downloads?: { [key in string]: string } | null, };

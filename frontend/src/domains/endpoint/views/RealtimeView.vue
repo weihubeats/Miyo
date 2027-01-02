@@ -852,7 +852,7 @@ defineExpose({
          data-window 规则预留，仅主窗生效）；
          弹出子窗（非主窗口）无 Brand / 返回语境，仅保留工作台上下文与状态 -->
     <PageHeader
-      :title="t('realtime.windowTitle')"
+      :title="t('realtime.title')"
       :hide-brand="!isMainWindow"
       :hide-back="!isMainWindow"
       @back="goBack"

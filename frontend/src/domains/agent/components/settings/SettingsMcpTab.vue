@@ -279,7 +279,7 @@ function clientStatusText(client: AgentMcpClientStatus): string {
 }
 
 function clientActionLabel(client: AgentMcpClientStatus): string {
-  if (client.hasLegacyRustfox) return t('settings.mcpIntegrationMigrateBtn')
+  if (client.hasLegacyRustfox ?? false) return t('settings.mcpIntegrationMigrateBtn')
   if (client.miyoConfigured) return t('settings.mcpIntegrationUpdateBtn')
   return t('settings.mcpIntegrationInstallBtn')
 }
@@ -363,7 +363,7 @@ onMounted(() => {
       v-for="client in integration.clients"
       :key="client.id"
       class="mcp-perm-row"
-      :class="{ 'mcp-perm-row-hr': client.hasLegacyRustfox }"
+      :class="{ 'mcp-perm-row-hr': client.hasLegacyRustfox ?? false }"
     >
       <div class="min-w-0">
         <div class="flex flex-wrap items-center gap-2">
@@ -374,7 +374,7 @@ onMounted(() => {
           >
             {{ clientStatusText(client) }}
           </span>
-          <span v-if="client.hasLegacyRustfox" class="mcp-risk-chip">
+          <span v-if="client.hasLegacyRustfox ?? false" class="mcp-risk-chip">
             {{ t('settings.mcpIntegrationLegacyTag') }}
           </span>
         </div>
@@ -392,7 +392,7 @@ onMounted(() => {
 
     <div
       class="mcp-perm-row"
-      :class="{ 'mcp-perm-row-hr': integration.skill.hasLegacyRustfox }"
+      :class="{ 'mcp-perm-row-hr': integration.skill.hasLegacyRustfox ?? false }"
     >
       <div class="min-w-0">
         <div class="flex flex-wrap items-center gap-2">
@@ -409,7 +409,7 @@ onMounted(() => {
                   : t('settings.mcpIntegrationSkillNotInstalled')
             }}
           </span>
-          <span v-if="integration.skill.hasLegacyRustfox" class="mcp-risk-chip">
+          <span v-if="integration.skill.hasLegacyRustfox ?? false" class="mcp-risk-chip">
             {{ t('settings.mcpIntegrationLegacyTag') }}
           </span>
         </div>

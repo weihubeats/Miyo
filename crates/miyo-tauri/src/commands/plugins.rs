@@ -1216,6 +1216,9 @@ pub struct MarketEntryView {
     pub sdk_version: u32,
     pub changelog: String,
     pub download_url: String,
+    /// 卡片 / 详情图标：IconName 或 data:image/* 内联图标（可选）。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub icon: Option<String>,
     /// 按平台下载地址（平台键 → https URL；含平台二进制的插件使用）。
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub downloads: Option<std::collections::BTreeMap<String, String>>,
@@ -1896,6 +1899,10 @@ mod tests {
         assert_eq!(kafka.min_app_version, manifest.min_app_version);
         assert_eq!(kafka.sdk_version, manifest.sdk_version);
         assert_eq!(kafka.permissions, manifest.permissions);
+        assert!(kafka
+            .icon
+            .as_deref()
+            .is_some_and(|icon| icon.starts_with("data:image/svg+xml;base64,")));
         let downloads = kafka.downloads.as_ref().expect("缺少 downloads 平台映射");
         for platform in ["macos-arm64", "macos-x64", "linux-x64", "windows-x64"] {
             let url = downloads
@@ -1933,6 +1940,10 @@ mod tests {
         assert_eq!(xxl.min_app_version, manifest.min_app_version);
         assert_eq!(xxl.sdk_version, manifest.sdk_version);
         assert_eq!(xxl.permissions, manifest.permissions);
+        assert!(xxl
+            .icon
+            .as_deref()
+            .is_some_and(|icon| icon.starts_with("data:image/webp;base64,")));
         let downloads = xxl.downloads.as_ref().expect("缺少 downloads 平台映射");
         for platform in ["macos-arm64", "macos-x64", "linux-x64", "windows-x64"] {
             let url = downloads
