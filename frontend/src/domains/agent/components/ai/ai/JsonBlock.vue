@@ -6,6 +6,7 @@
 import { computed, ref } from 'vue'
 import { useLocaleStore } from '@/stores/locale'
 import { copyText } from '@/utils/clipboard'
+import { measurePerf } from '@/utils/perfMetrics'
 import Icon from '@/components/ui/Icon.vue'
 
 const props = defineProps<{
@@ -20,11 +21,17 @@ let resetTimer: ReturnType<typeof setTimeout> | undefined
 
 const pretty = computed(() => {
   if (typeof props.value === 'string') return props.value
-  try {
-    return JSON.stringify(props.value ?? null, null, 2)
-  } catch {
-    return String(props.value)
-  }
+  return measurePerf(
+    'json_block.render',
+    () => {
+      try {
+        return JSON.stringify(props.value ?? null, null, 2)
+      } catch {
+        return String(props.value)
+      }
+    },
+    { count: 1 },
+  )
 })
 
 const preview = computed(() => {

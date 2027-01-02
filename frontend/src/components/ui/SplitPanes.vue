@@ -22,8 +22,10 @@ const props = withDefaults(
     widthOn?: 'first' | 'second'
     /** 收起次栏（小窗口 / 手动折叠辅助面板）：首栏占满，分割线隐藏。 */
     secondHidden?: boolean
+    /** 收起首栏：次栏占满，分割线隐藏（AI 工作台左侧上下文面板）。 */
+    firstHidden?: boolean
   }>(),
-  { min: 220, max: 0, stackBelow: 0, widthOn: 'first', secondHidden: false },
+  { min: 220, max: 0, stackBelow: 0, widthOn: 'first', secondHidden: false, firstHidden: false },
 )
 
 const emit = defineEmits<{
@@ -118,9 +120,13 @@ function onDividerKeydown(e: KeyboardEvent): void {
   <div
     ref="rootEl"
     class="sp"
-    :class="[`width-${widthOn}`, { stacked, 'second-hidden': secondHidden }]"
+    :class="[`width-${widthOn}`, { stacked, 'second-hidden': secondHidden, 'first-hidden': firstHidden }]"
   >
-    <div class="sp-first" :style="widthOn === 'first' ? firstStyle : undefined">
+    <div
+      v-if="!firstHidden"
+      class="sp-first"
+      :style="widthOn === 'first' ? firstStyle : undefined"
+    >
       <slot name="first" />
     </div>
     <div
@@ -179,6 +185,9 @@ function onDividerKeydown(e: KeyboardEvent): void {
 }
 /* 收起次栏：首栏占满（与堆叠态区分，不改变方向） */
 .sp.second-hidden .sp-first {
+  flex: 1;
+}
+.sp.first-hidden .sp-second {
   flex: 1;
 }
 

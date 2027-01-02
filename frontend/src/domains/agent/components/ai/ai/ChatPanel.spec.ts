@@ -21,6 +21,12 @@ const apiFns = {
   listScenarios: vi.fn(async (_pid: string) => [] as unknown[]),
   aiListSessions: vi.fn(async (_pid: string) => [] as unknown[]),
   aiGetSession: vi.fn(async (_sid: string) => [] as unknown[]),
+  aiGetSessionPage: vi.fn(async (_args?: unknown) => ({
+    messages: [] as unknown[],
+    hasMore: false,
+    nextCursor: null as number | null,
+    previousCursor: null as number | null,
+  })),
   aiChatSend: vi.fn(async (_args: unknown) => {}),
   aiChatApprove: vi.fn(async (_sid: string, _callId: string, _ok: boolean) => {}),
   aiChatCancel: vi.fn(async (_sid: string) => {}),
@@ -80,6 +86,12 @@ describe('ChatPanel 交互', () => {
   beforeEach(async () => {
     vi.clearAllMocks()
     apiFns.aiGetSession.mockResolvedValue([])
+    apiFns.aiGetSessionPage.mockResolvedValue({
+      messages: [],
+      hasMore: false,
+      nextCursor: null,
+      previousCursor: null,
+    })
     apiFns.aiChatApprove.mockResolvedValue(undefined)
     setActivePinia(createPinia())
     useLocaleStore().setMode('zh')
@@ -179,18 +191,23 @@ describe('ChatPanel 交互', () => {
   it('会话切换：高亮当前会话并加载其消息', async () => {
     const store = useAiTestStore()
     store.sessions = [session('s-1', '会话一'), session('s-2', '会话二')] as never
-    apiFns.aiGetSession.mockResolvedValue([
-      {
-        id: 'm1',
-        seq: 1,
-        role: 'user',
-        content: '会话二内容',
-        tool_calls: null,
-        tool_call_id: null,
-        artifact: null,
-        created_at: '2026-01-01T00:00:00.000Z',
-      },
-    ])
+    apiFns.aiGetSessionPage.mockResolvedValue({
+      messages: [
+        {
+          id: 'm1',
+          seq: 1,
+          role: 'user',
+          content: '会话二内容',
+          tool_calls: null,
+          tool_call_id: null,
+          artifact: null,
+          created_at: '2026-01-01T00:00:00.000Z',
+        },
+      ],
+      hasMore: false,
+      nextCursor: 1 as number | null,
+      previousCursor: 1 as number | null,
+    })
     const wrapper = mount(ChatPanel, { attachTo: document.body })
     await nextTick()
     await wrapper.findAll('.chat-head-actions button')[1]!.trigger('click')
@@ -198,7 +215,9 @@ describe('ChatPanel 交互', () => {
     await rows[1]!.trigger('click')
     await flushPromises()
     expect(store.activeSessionId).toBe('s-2')
-    expect(apiFns.aiGetSession).toHaveBeenCalledWith('s-2')
+    expect(apiFns.aiGetSessionPage).toHaveBeenCalledWith(
+      expect.objectContaining({ sessionId: 's-2', projectId: 'p-1' }),
+    )
     expect(wrapper.text()).toContain('会话二内容')
     wrapper.unmount()
   })
@@ -343,6 +362,63 @@ describe('ChatPanel 交互', () => {
     expect(wrapper.find('.pending-card').exists()).toBe(true)
     expect(wrapper.text()).toContain('写操作')
     expect(denyBtn.attributes('disabled')).toBeUndefined()
+    wrapper.unmount()
+  })
+
+  it('滚动到顶部加载更早消息并保持滚动锚点', async () => {
+    const store = useAiTestStore()
+    const latest = Array.from({ length: 50 }, (_, i) => ({
+      id: `m-${51 + i}`,
+      seq: 51 + i,
+      role: 'user',
+      content: `历史 ${51 + i}`,
+      tool_calls: null,
+      tool_call_id: null,
+      artifact: null,
+      created_at: '2026-01-01T00:00:00.000Z',
+    }))
+    const older = Array.from({ length: 50 }, (_, i) => ({
+      id: `m-${1 + i}`,
+      seq: 1 + i,
+      role: 'user',
+      content: `历史 ${1 + i}`,
+      tool_calls: null,
+      tool_call_id: null,
+      artifact: null,
+      created_at: '2026-01-01T00:00:00.000Z',
+    }))
+    apiFns.aiGetSessionPage
+      .mockResolvedValueOnce({ messages: latest, hasMore: true, nextCursor: 100, previousCursor: 51 })
+      .mockResolvedValueOnce({ messages: older, hasMore: false, nextCursor: 50, previousCursor: 1 })
+    await store.selectSession('s-1')
+    await flushPromises()
+
+    const wrapper = mount(ChatPanel, { attachTo: document.body })
+    await nextTick()
+    const el = wrapper.find('.chat-scroll').element as HTMLElement
+    let scrollTop = 0
+    Object.defineProperty(el, 'scrollHeight', {
+      configurable: true,
+      get: () => store.messages.length * 20,
+    })
+    Object.defineProperty(el, 'clientHeight', { configurable: true, value: 300 })
+    Object.defineProperty(el, 'scrollTop', {
+      configurable: true,
+      get: () => scrollTop,
+      set: (v: number) => {
+        scrollTop = v
+      },
+    })
+    el.scrollTop = 0
+    el.dispatchEvent(new Event('scroll'))
+    await flushPromises()
+    await nextTick()
+
+    expect(apiFns.aiGetSessionPage).toHaveBeenLastCalledWith(
+      expect.objectContaining({ sessionId: 's-1', beforeSeq: 51, limit: 50 }),
+    )
+    expect(store.messages).toHaveLength(100)
+    expect(scrollTop).toBe(1000)
     wrapper.unmount()
   })
 })

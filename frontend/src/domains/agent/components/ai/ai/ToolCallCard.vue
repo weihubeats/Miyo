@@ -18,14 +18,50 @@ const props = defineProps<{
   durationMs?: number | null
   /** 显式错误原因（优先于从 result 推断） */
   error?: string | null
+  /** 显式状态（等待 / 运行 / 成功 / 失败 / 待审批 / 取消）；缺省从 ok 推断 */
+  status?: 'pending' | 'running' | 'success' | 'failed' | 'approval' | 'cancelled'
 }>()
 const t = useLocaleStore().t
 const expanded = ref(false)
 
 const running = computed(() => props.ok == null)
-const stateLabel = computed(() =>
-  running.value ? t('ai.toolRunning') : props.ok ? t('ai.toolDone') : t('ai.toolFailed'),
-)
+const resolvedStatus = computed(() => {
+  if (props.status) return props.status
+  if (running.value) return 'running'
+  if (props.ok) return 'success'
+  const text = `${props.error ?? ''} ${typeof props.result === 'string' ? props.result : ''}`.toLowerCase()
+  if (text.includes('cancel') || text.includes(t('ai.toolCancelled').toLowerCase())) return 'cancelled'
+  return 'failed'
+})
+const stateLabel = computed(() => {
+  switch (resolvedStatus.value) {
+    case 'pending':
+      return t('ai.toolPending')
+    case 'approval':
+      return t('ai.toolApproval')
+    case 'success':
+      return t('ai.toolDone')
+    case 'failed':
+      return t('ai.toolFailed')
+    case 'cancelled':
+      return t('ai.toolCancelled')
+    default:
+      return t('ai.toolRunning')
+  }
+})
+const statusIcon = computed(() => {
+  switch (resolvedStatus.value) {
+    case 'pending':
+    case 'approval':
+      return 'clock'
+    case 'success':
+      return 'check'
+    case 'cancelled':
+      return 'x'
+    default:
+      return 'x'
+  }
+})
 
 function isRecord(v: unknown): v is Record<string, unknown> {
   return !!v && typeof v === 'object' && !Array.isArray(v)
@@ -101,13 +137,13 @@ const hasDetails = computed(() => props.args !== undefined || props.result !== u
 </script>
 
 <template>
-  <div class="tc-card" :class="{ running, failed: ok === false }">
+  <div class="tc-card" :class="`status-${resolvedStatus}`">
     <div class="tc-head">
       <span class="tc-glyph"><Icon name="terminal" :size="12" /></span>
       <span class="tc-name mono">{{ name }}</span>
-      <span class="tc-state" :class="running ? 'is-running' : ok ? 'is-ok' : 'is-fail'">
-        <span v-if="running" class="tc-spin" />
-        <Icon v-else :name="ok ? 'check' : 'x'" :size="11" />
+      <span class="tc-state" :class="`is-${resolvedStatus}`">
+        <span v-if="resolvedStatus === 'running'" class="tc-spin" />
+        <Icon v-else :name="statusIcon" :size="11" />
         {{ stateLabel }}
       </span>
       <span v-if="durationLabel" class="tc-duration">{{ durationLabel }}</span>
@@ -161,8 +197,15 @@ const hasDetails = computed(() => props.args !== undefined || props.result !== u
   min-width: 220px;
   max-width: 100%;
 }
-.tc-card.failed {
+.tc-card.status-failed {
   border-color: color-mix(in srgb, var(--danger) 45%, var(--border));
+}
+.tc-card.status-approval {
+  border-color: color-mix(in srgb, var(--warning) 55%, var(--border));
+  background: color-mix(in srgb, var(--warning-tint) 45%, var(--bg-panel));
+}
+.tc-card.status-cancelled {
+  opacity: 0.78;
 }
 .tc-head {
   display: flex;
@@ -196,13 +239,22 @@ const hasDetails = computed(() => props.args !== undefined || props.result !== u
   font-size: var(--fs-2xxs);
 }
 .tc-state.is-running {
+  color: var(--accent);
+}
+.tc-state.is-pending {
   color: var(--text-3);
 }
-.tc-state.is-ok {
+.tc-state.is-success {
   color: var(--success);
 }
-.tc-state.is-fail {
+.tc-state.is-failed {
   color: var(--danger);
+}
+.tc-state.is-approval {
+  color: var(--warning);
+}
+.tc-state.is-cancelled {
+  color: var(--text-3);
 }
 .tc-duration {
   flex: none;
