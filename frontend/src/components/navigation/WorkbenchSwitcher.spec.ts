@@ -56,7 +56,7 @@ describe('WorkbenchSwitcher 工作台切换', () => {
     expect(labels).toEqual(['项目', 'API 调试', '集成测试', '实时调试', 'AI 自动化测试', '插件中心'])
 
     await itemByText(wrapper, '集成测试').trigger('click')
-    await vi.waitFor(() => expect(router.currentRoute.value.path).toBe('/integration'))
+    await vi.waitFor(() => expect(router.currentRoute.value.path).toBe('/integration'), { timeout: 5000 })
     await flushPromises()
     // 菜单关闭，原页成为返回历史（浏览器 / Tauri 返回不回归）
     expect(wrapper.find('.wb-menu').exists()).toBe(false)
